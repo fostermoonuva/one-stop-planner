@@ -1,16 +1,45 @@
 import { useState, useRef, useEffect } from "react";
 import {
-  Home, BarChart3, Utensils, Target,
-  Plus, X, Check, ChevronLeft, ChevronRight,
+  Home, Apple, Utensils, Target,
+  Plus, X, Check,
   Dumbbell, Trash2,
   Play, Calendar, Wallet,
-  ChevronDown, Moon, Sparkles,
+  ChevronDown, Moon, Settings,
 } from "lucide-react";
-import { AccountMenu } from "../components/AccountMenu";
+import { SettingsView } from "../components/SettingsView";
 import ExecutiveCommandCenter from "../components/ExecutiveCommandCenter";
 import FitnessView from "../components/FitnessView";
+import { NutritionView } from "../components/NutritionView";
+import { CalendarView } from "../components/CalendarView";
+import { GoalsView } from "../components/GoalsView";
 import InsightsView from "../components/InsightsView";
-import { CompassStarLogo } from "../components/CompassStarLogo";
+import { CompassStarLogo, CompassStarOutlineIcon } from "../components/CompassStarLogo";
+import {
+  ActiveWorkoutOverlay,
+  PastWorkoutModal,
+  WorkoutTypeSelector,
+  WORKOUT_TYPE_META,
+} from "../components/WorkoutTrackers";
+import { AddFoodModal } from "../components/AddFoodModal";
+import {
+  DEFAULT_NUTRITION_GOALS,
+  type FoodItem,
+  type NutritionGoals,
+  type SavedMeal,
+} from "../data/commonFoods";
+import {
+  type WorkoutType,
+  type LiftEquipment,
+  type LiftLaterality,
+  type MuscleGroup,
+  type StretchTargetArea,
+  type SportSessionType,
+  type LibraryExercise,
+  type LibraryStretch,
+  FEEL_SCORE_LABELS,
+  formatCardioMetrics,
+  formatLateralityLabel,
+} from "../lib/exerciseLibrary";
 import {
   detectCrossDomainTrends,
   getActiveDismissedIds,
@@ -50,9 +79,9 @@ export interface AppProps {
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-export type Screen     = "home" | "fitness" | "calendar" | "goals" | "budget" | "insights";
+export type Screen     = "home" | "fitness" | "nutrition" | "calendar" | "goals" | "budget" | "insights" | "settings";
 export type TodayTab   = "all" | "events" | "tasks" | "goals" | "active";
-export type ModalKind  = "event" | "task" | "meal" | "goal" | "startWorkout" | "groups";
+export type ModalKind  = "event" | "task" | "meal" | "goal" | "startWorkout" | "pastWorkout" | "groups";
 export type DetailKind = "event" | "task" | "goal" | "meal" | "workout";
 export type MealType  = "breakfast" | "lunch" | "dinner" | "snack";
 export type GoalUnit  = "minutes" | "times";
@@ -61,14 +90,106 @@ export interface Subtask    { id: string; title: string; dueDate: string; done: 
 export interface Group      { id: string; name: string; color: string; }
 export interface CalEvent   { id: string; title: string; startDate: string; endDate: string; startTime: string; endTime: string; groupId: string; notes: string; repeatDays: number[]; alertOption?: EventAlertOption; alertTimestamp?: string; }
 export interface CalTask    { id: string; title: string; dueDate: string; dueTime: string; groupId: string; notes: string; done: boolean; repeatDays: number[]; subtasks: Subtask[]; alertOption?: TaskAlertOption; }
-export interface CalMeal    { id: string; name: string; description: string; mealType: MealType; date: string; time: string; calories: number; protein: number; carbs: number; fat: number; }
+export interface CalMeal {
+  id: string;
+  name: string;
+  description: string;
+  mealType: MealType;
+  date: string;
+  time: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  foodId?: string;
+  servings?: number;
+  servingUnit?: string;
+  baseCalories?: number;
+  baseProtein?: number;
+  baseCarbs?: number;
+  baseFat?: number;
+  savedMealId?: string;
+}
 export type WSetType = "normal" | "warmup" | "dropset" | "failure";
 export interface WSet       { wt: number; reps: number; done: boolean; type?: WSetType; }
-export interface WExercise  { id: string; name: string; sets: WSet[]; }
-export interface CalWorkout { id: string; name: string; date: string; startTime: string; endTime: string; exercises: WExercise[]; }
-export interface CalGoal    { id: string; title: string; days: number[]; amount: number; unit: GoalUnit; groupId: string; }
+export interface WExercise {
+  id: string;
+  name: string;
+  exerciseId?: string;
+  equipment?: LiftEquipment;
+  laterality?: LiftLaterality;
+  muscleGroup?: MuscleGroup;
+  sets: WSet[];
+}
+export interface CardioSessionData {
+  activity: string;
+  distanceMiles?: number;
+  floors?: number;
+  inclineOrResistance?: string;
+  effort?: number;
+  calories?: number;
+  notes?: string;
+  avgPaceMinPerMile?: number;
+  avgSpeedMph?: number;
+  floorsPerMin?: number;
+}
+export interface StretchEntry {
+  id: string;
+  stretchId?: string;
+  name: string;
+  targetArea?: StretchTargetArea;
+  feelScore: 1 | 2 | 3 | 4 | 5;
+  holdSeconds?: number;
+}
+export interface SportSessionData {
+  sport: string;
+  sessionType: SportSessionType;
+  intensity: number;
+  notes?: string;
+}
+export interface CalWorkout {
+  id: string;
+  name: string;
+  workoutType?: WorkoutType;
+  date: string;
+  startTime: string;
+  endTime: string;
+  exercises: WExercise[];
+  cardio?: CardioSessionData;
+  stretches?: StretchEntry[];
+  sport?: SportSessionData;
+  notes?: string;
+}
+export type GoalType = "habit" | "target";
+export type GoalTargetMode = "numeric" | "milestones";
+export interface GoalMilestone { id: string; title: string; done: boolean; }
+export interface CalGoal {
+  id: string;
+  title: string;
+  days: number[];
+  amount: number;
+  unit: GoalUnit;
+  groupId: string;
+  goalType?: GoalType;
+  targetMode?: GoalTargetMode;
+  currentValue?: number;
+  targetValue?: number;
+  targetUnit?: string;
+  milestones?: GoalMilestone[];
+  targetDate?: string;
+}
 export interface GoalLog    { id: string; goalId: string; date: string; }
-export interface ActiveWO   { name: string; startedAt: string; exercises: WExercise[]; customDate?: string; customStartTime?: string; }
+export interface ActiveWO {
+  name: string;
+  workoutType?: WorkoutType;
+  startedAt: string;
+  pausedAt?: string | null;
+  accumulatedPausedMs?: number;
+  exercises: WExercise[];
+  cardio?: CardioSessionData;
+  stretches?: StretchEntry[];
+  sport?: SportSessionData;
+}
 export interface TLItem     { id: string; title: string; startMin: number; endMin: number; type: string; color: string; subtitle?: string; done?: boolean; subtaskDone?: number; subtaskTotal?: number; }
 export interface LayItem extends TLItem { col: number; totalCols: number; }
 
@@ -100,12 +221,13 @@ export type EntityType = keyof typeof ENTITY_COLORS;
 
 // ─── Sidebar Navigation ───────────────────────────────────────────────────────
 const SIDEBAR_ITEMS: { id: Screen; icon: React.ElementType; label: string }[] = [
-  { id: "home",     icon: Home,      label: "Home" },
-  { id: "calendar", icon: BarChart3, label: "Calendar" },
-  { id: "fitness",  icon: Dumbbell,  label: "Fitness" },
-  { id: "goals",    icon: Target,    label: "Goals" },
-  { id: "budget",   icon: Wallet,    label: "Budget" },
-  { id: "insights", icon: Sparkles,  label: "Insights" },
+  { id: "home",      icon: Home,                   label: "Home" },
+  { id: "calendar",  icon: Calendar,               label: "Calendar" },
+  { id: "fitness",   icon: Dumbbell,               label: "Fitness" },
+  { id: "nutrition", icon: Apple,                  label: "Nutrition" },
+  { id: "goals",     icon: Target,                 label: "Goals" },
+  { id: "budget",    icon: Wallet,                 label: "Budget" },
+  { id: "insights",  icon: CompassStarOutlineIcon, label: "Insights" },
 ];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -130,7 +252,8 @@ export const taskApplies = (t: CalTask, d: Date) => {
   if (t.repeatDays.length > 0) return k >= t.dueDate && t.repeatDays.includes(dow);
   return t.dueDate === k;
 };
-export const goalApplies = (g: CalGoal, d: Date) => g.days.includes(d.getDay());
+export const isHabitGoal = (g: CalGoal) => (g.goalType ?? "habit") === "habit";
+export const goalApplies = (g: CalGoal, d: Date) => isHabitGoal(g) && g.days.includes(d.getDay());
 
 export const gColor = (groups: Group[], id: string) => groups.find(g => g.id === id)?.color ?? "#6366F1";
 export const gName  = (groups: Group[], id: string) => groups.find(g => g.id === id)?.name ?? "None";
@@ -200,26 +323,6 @@ export const nextOccurrenceDate = (
 //const dayCount = (date: Date, ev: CalEvent[], ta: CalTask[]) =>
   //ev.filter(e => eventApplies(e, date)).length + ta.filter(t => taskApplies(t, date)).length;
 
-// ─── Layout Algorithm ─────────────────────────────────────────────────────────
-function computeLayout(items: TLItem[]): LayItem[] {
-  if (!items.length) return [];
-  const sorted = [...items].sort((a, b) => a.startMin - b.startMin);
-  const res: LayItem[] = sorted.map(x => ({ ...x, col: 0, totalCols: 1 }));
-  const colEnds: number[] = [];
-  for (const r of res) {
-    let placed = false;
-    for (let c = 0; c < colEnds.length; c++) {
-      if (colEnds[c] <= r.startMin) { r.col = c; colEnds[c] = r.endMin; placed = true; break; }
-    }
-    if (!placed) { r.col = colEnds.length; colEnds.push(r.endMin); }
-  }
-  for (const r of res) {
-    const mx = res.reduce((m, q) => (q !== r && q.startMin < r.endMin && q.endMin > r.startMin) ? Math.max(m, q.col + 1) : m, r.col + 1);
-    r.totalCols = mx;
-  }
-  return res;
-}
-
 // ─── Shared Small Components ──────────────────────────────────────────────────
 export const inputCls = "w-full rounded-xl px-4 py-3 text-[#303841] dark:text-[#EFE8DD] placeholder:text-[#5B6570]/65 dark:placeholder:text-[#9AA5B1]/65 text-sm outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] transition-all duration-200 focus:border-[#76ABAE]";
 export const inputSty = { caretColor: "#FF5722" } as React.CSSProperties;
@@ -273,17 +376,6 @@ export function applySubtaskCompletion(task: CalTask): CalTask {
   const stats = subtaskStats(task.subtasks);
   if (stats?.allDone) return { ...task, done: true };
   return task;
-}
-
-function TaskSubtaskBadge({ subtasks, accentColor = "#6366F1" }: { subtasks: Subtask[] | undefined; accentColor?: string }) {
-  const stats = subtaskStats(subtasks);
-  if (!stats) return null;
-  return (
-    <span className="text-[9px] font-bold px-2 py-0.5 rounded-full flex-shrink-0"
-      style={{ backgroundColor: `${accentColor}20`, color: accentColor }}>
-      {stats.done}/{stats.total}
-    </span>
-  );
 }
 
 function SubtaskEditor({
@@ -438,779 +530,7 @@ function InfoRow({ icon, label, children }: { icon: string; label: string; child
   );
 }
 
-// ─── Timeline Renderer ────────────────────────────────────────────────────────
-function Timeline({ items, nowMin, onItemClick }: { items: TLItem[]; nowMin?: number; onItemClick?: (id: string, type: string) => void; }) {
-  const laidOut = computeLayout(items);
-  const HOURS = Array.from({ length: (TL_END - TL_START) / 60 }, (_, i) => i + TL_START / 60);
-
-  return (
-    <div className="relative" style={{ height: TL_H, minHeight: TL_H }}>
-      {HOURS.map(h => (
-        <div key={h} className="absolute left-0 right-0 flex items-start gap-2" style={{ top: (h - TL_START / 60) * 60 }}>
-          <span className="w-11 text-right flex-shrink-0 leading-none" style={{ fontSize: 9, color: "#3A3A5A", fontWeight: 600, paddingTop: 1 }}>
-            {h === 12 ? "12 PM" : h > 12 ? `${h-12} PM` : h === 0 ? "12 AM" : `${h} AM`}
-          </span>
-          <div className="flex-1 border-t" style={{ borderColor: "rgba(255,255,255,.04)", marginTop: 4 }} />
-        </div>
-      ))}
-      {nowMin !== undefined && nowMin >= TL_START && nowMin < TL_END && (
-        <div className="absolute left-0 right-0 flex items-center z-20" style={{ top: nowMin - TL_START }}>
-          <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ marginLeft: 38, backgroundColor: "#6366F1" }} />
-          <div className="flex-1 h-px" style={{ backgroundColor: "#6366F1" }} />
-        </div>
-      )}
-      {laidOut.map(item => {
-        const top = item.startMin - TL_START;
-        const height = Math.max(item.endMin - item.startMin, 26);
-        const isTask = item.type === "task";
-        const isEvent = item.type === "event";
-        const isWorkout = item.type === "workout";
-        const isSolid = isEvent || isWorkout;
-        return (
-          <div key={item.id} onClick={onItemClick ? () => onItemClick(item.id, item.type) : undefined}
-            className={isTask ? "entity-task-card" : isEvent ? "entity-event-block" : undefined}
-            style={{
-              position: "absolute", top, height,
-              left: `calc(44px + ${item.col / item.totalCols} * (100% - 44px))`,
-              width: `calc(${1 / item.totalCols} * (100% - 44px) - 3px)`,
-              backgroundColor: isSolid ? `color-mix(in srgb, ${item.color} 14%, var(--card-bg))` : "var(--card-bg)",
-              border: isTask ? `1px solid var(--card-border)` : isEvent ? `1px solid color-mix(in srgb, ${item.color} 30%, transparent)` : `1px solid color-mix(in srgb, ${item.color} 30%, transparent)`,
-              borderLeft: isEvent ? `4px solid ${item.color}` : isTask ? `3px solid ${item.color}` : `3px solid ${item.color}`,
-              borderRadius: 10,
-              opacity: item.done ? 0.45 : 1,
-              overflow: "hidden",
-              cursor: onItemClick ? "pointer" : "default",
-              boxShadow: isTask ? "0 2px 12px rgba(15,23,42,.08)" : "none",
-            }}>
-            <div className="flex items-center h-full px-2 py-1 gap-1.5">
-              {isTask && (
-                <div className="w-4 h-4 rounded-full border flex-shrink-0 flex items-center justify-center"
-                  style={{ borderColor: item.color, backgroundColor: item.done ? item.color : "transparent" }}>
-                  {item.done && <Check size={8} className="text-white" />}
-                </div>
-              )}
-              <div className="flex flex-col justify-center flex-1 min-w-0">
-                <p className="text-xs font-semibold leading-tight truncate text-slate-900 dark:text-slate-50"
-                  style={{ color: item.done ? item.color : undefined, textDecoration: item.done ? "line-through" : "none" }}>
-                  {item.title}
-                </p>
-                {height > 32 && item.subtitle && (
-                  <p style={{ fontSize: 9, color: item.color, opacity: 0.72, lineHeight: 1.3 }}>{item.subtitle}</p>
-                )}
-                {/* Events always show explicit time ranges */}
-                {isEvent && (
-                  <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 9, fontWeight: 600 }}>
-                    {m2d(item.startMin)} – {m2d(item.endMin)}
-                  </p>
-                )}
-                {!isEvent && height > 44 && (
-                  <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 9 }}>{m2d(item.startMin)} – {m2d(item.endMin)}</p>
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ─── Month View ───────────────────────────────────────────────────────────────
-type UpcomingRow = {
-  key: string;
-  kind: "event" | "task";
-  date: Date;
-  title: string;
-  timeLabel?: string;
-  color: string;
-  id: string;
-};
-
-function MonthView({
-  selectedDate, setSelectedDate, calEvents, calTasks, groups,
-  onDrillDown, onOpenDetail,
-}: {
-  selectedDate: Date; setSelectedDate: (d: Date) => void;
-  calEvents: CalEvent[]; calTasks: CalTask[];
-  groups: Group[];
-  onDrillDown?: (d: Date) => void;
-  onOpenDetail?: (kind: DetailKind, id: string) => void;
-}) {
-  const [viewDate, setViewDate] = useState(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
-  const year = viewDate.getFullYear(), month = viewDate.getMonth();
-  const firstDay = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const cells: (number | null)[] = [...Array(firstDay).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
-  while (cells.length % 7 !== 0) cells.push(null);
-
-  function wlFor(day: number) {
-    const d = new Date(year, month, day);
-    const events = calEvents.filter(e => eventApplies(e, d));
-    const tasks = calTasks.filter(t => taskApplies(t, d));
-
-    const totalTasks = tasks.length;
-    const totalEvents = events.length;
-
-    // Calculate total scheduled hours from events and tasks
-    let totalMinutes = 0;
-
-    // Events have explicit start/end times
-    events.forEach(e => {
-      const startMin = t2m(e.startTime);
-      const endMin = t2m(e.endTime);
-      if (endMin > startMin) {
-        totalMinutes += endMin - startMin;
-      } else if (endMin === startMin) {
-        // Default 1 hour for events with same start/end time
-        totalMinutes += 60;
-      }
-    });
-
-    // Tasks have dueTime but no duration - assume 30 minutes each
-    tasks.forEach(t => {
-      if (t.dueTime) {
-        totalMinutes += 30; // Default task duration
-      }
-    });
-
-    const totalHours = totalMinutes / 60;
-
-    let level: "light" | "moderate" | "busy" | null = null;
-    if (totalHours === 0) level = null;
-    else if (totalHours <= 2) level = "light";
-    else if (totalHours <= 6) level = "moderate";
-    else level = "busy";
-
-    const color = level === "light" ? "#76ABAE" : level === "moderate" ? "#D99B43" : level === "busy" ? "#FF5722" : null;
-    return { level, color, totalTasks, totalEvents, totalHours };
-  }
-
-  // ── Upcoming Events & Tasks feed (next occurrence of each event/task) ──
-  const from = todayDate();
-  const upcoming: UpcomingRow[] = [];
-  calEvents.forEach(e => {
-    const d = nextOccurrenceDate(e.startDate, e.endDate, e.repeatDays, from);
-    if (!d) return;
-    upcoming.push({
-      key: `e-${e.id}`, kind: "event", date: d, id: e.id,
-      title: e.title,
-      timeLabel: e.startTime ? m2d(t2m(e.startTime)) : undefined,
-      color: gColor(groups, e.groupId),
-    });
-  });
-  calTasks.forEach(t => {
-    const d = nextOccurrenceDate(t.dueDate, undefined, t.repeatDays, from);
-    if (!d) return;
-    upcoming.push({
-      key: `t-${t.id}`, kind: "task", date: d, id: t.id,
-      title: t.title,
-      timeLabel: t.dueTime ? m2d(t2m(t.dueTime)) : undefined,
-      color: gColor(groups, t.groupId),
-    });
-  });
-  upcoming.sort((a, b) => a.date.getTime() - b.date.getTime() || (a.timeLabel ?? "").localeCompare(b.timeLabel ?? ""));
-  const visibleUpcoming = upcoming.slice(0, 30);
-
-  return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="px-4 md:px-2 pt-6 md:pt-2 pb-4 flex-shrink-0 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--divider)]">
-        <div className="flex items-center gap-3">
-          <div className="flex gap-1">
-            {[{ Icon: ChevronLeft, delta: -1 }, { Icon: ChevronRight, delta: 1 }].map(({ Icon, delta }) => (
-              <button key={delta} onClick={() => setViewDate(new Date(year, month + delta, 1))}
-                className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] active:scale-[0.97] transition-all duration-150">
-                <Icon size={14} />
-              </button>
-            ))}
-          </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Calendar</p>
-            <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-2xl md:text-3xl">{MF[month]} {year}</h1>
-          </div>
-        </div>
-        <div className="flex items-center gap-4">
-          {[["Light","#76ABAE"],["Moderate","#D99B43"],["Busy","#FF5722"]].map(([l,c]) => (
-            <div key={l} className="flex items-center gap-1.5">
-              <div className="w-2 h-2 rounded-full" style={{ backgroundColor: c }} />
-              <span className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1]">{l}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-4 md:px-2 pb-4 md:pb-6" style={{ scrollbarWidth: "none" }}>
-        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--divider)]">
-          {/* Monthly grid — integrated hairline cells */}
-          <div className="lg:col-span-8 py-5 lg:pr-7">
-            <div className="grid grid-cols-7 pb-2 border-b border-[var(--divider)]">
-              {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((d, i) => (
-                <div key={i} className="text-center text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">{d}</div>
-              ))}
-            </div>
-            <div className="grid grid-cols-7 border-l border-[var(--divider)]">
-              {cells.map((day, i) => {
-                if (!day) return <div key={i} className="min-h-[64px] md:min-h-[76px] border-r border-b border-[var(--divider)]" />;
-                const d = new Date(year, month, day);
-                const isSel = dKey(d) === dKey(selectedDate);
-                const isTod = isToday(d);
-                const info = wlFor(day);
-                const color = info?.color ?? null;
-                const isPast = dKey(d) < dKey(todayDate());
-                return (
-                  <button key={i} onClick={() => { setSelectedDate(d); if (onDrillDown) onDrillDown(d); }}
-                    className={[
-                      "relative min-h-[64px] md:min-h-[76px] p-1.5 flex flex-col items-center justify-center border-r border-b border-[var(--divider)] transition-all duration-150 active:scale-[0.97] hover:bg-[#F7F3EC] dark:hover:bg-[#26303D]",
-                      isTod ? "bg-[#76ABAE]/10" : "",
-                      isSel ? "ring-1 ring-inset ring-[#FF5722]" : "",
-                    ].join(" ")}>
-                    {/* Day number — top-right corner */}
-                    <span className={[
-                      "absolute top-1.5 right-2 leading-none text-xs tabular-nums",
-                      isTod ? "font-bold text-[#76ABAE]" : isSel ? "font-bold text-[#FF5722]" : isPast ? "text-[#5B6570]/50 dark:text-[#9AA5B1]/50" : "font-medium text-[#303841] dark:text-[#EFE8DD]",
-                    ].join(" ")}>
-                      {day}
-                    </span>
-                    {/* Centered event count badge + workload indicator */}
-                    <div className="flex flex-col items-center justify-center gap-1 mt-2">
-                      {info?.totalEvents > 0 ? (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full leading-tight bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] tabular-nums">
-                          {info.totalEvents} Event{info.totalEvents !== 1 ? "s" : ""}
-                        </span>
-                      ) : color ? (
-                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
-                      ) : null}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* ── Upcoming Events & Tasks timeline panel ── */}
-          <div className="lg:col-span-4 py-5 lg:pl-7">
-            <p className="mb-4 text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-              Upcoming Events & Tasks
-            </p>
-            {visibleUpcoming.length === 0 ? (
-              <div className="py-6 text-sm text-[#5B6570] dark:text-[#9AA5B1]">
-                Nothing upcoming
-              </div>
-            ) : (
-              <div className="relative pl-5 space-y-4">
-                <div className="absolute left-[5px] top-2 bottom-2 w-px bg-[var(--divider)]" />
-                {visibleUpcoming.map(row => {
-                  const accent = row.kind === "event" ? "#4D6D82" : "#76ABAE";
-                  return (
-                    <button key={row.key}
-                      onClick={() => onOpenDetail && onOpenDetail(row.kind, row.id)}
-                      className="relative w-full flex items-start justify-between gap-3 text-left group cursor-pointer">
-                      <span
-                        className="absolute -left-5 top-1.5 w-2.5 h-2.5 rounded-full ring-4 ring-[#EFE8DD] dark:ring-[#1B222C]"
-                        style={{ backgroundColor: accent }}
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] transition-colors truncate">{row.title}</p>
-                        <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-0.5">
-                          {upcomingLabel(row.date)} · {MF[row.date.getMonth()].slice(0, 3)} {row.date.getDate()}{row.timeLabel ? ` · ${row.timeLabel}` : ""}
-                        </p>
-                      </div>
-                      <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] flex-shrink-0"
-                        style={{ color: accent }}>
-                        {row.kind === "event" ? "Event" : "Task"}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─── Day Drill-Down (Daily View) ──────────────────────────────────────────────
-function DayDrillDown({ day, onClose, calEvents, calTasks, calWorkouts, groups, onOpenDetail }: {
-  day: Date;
-  onClose: () => void;
-  calEvents: CalEvent[];
-  calTasks: CalTask[];
-  calWorkouts: CalWorkout[];
-  groups: Group[];
-  onOpenDetail: (kind: DetailKind, id: string) => void;
-}) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const now = new Date();
-  const NowMin = now.getHours() * 60 + now.getMinutes();
-
-  const eventsOnDay = calEvents.filter(e => eventApplies(e, day));
-  const workoutsOnDay = calWorkouts.filter(w => w.date === dKey(day));
-  const dayTasks = calTasks.filter(t => taskApplies(t, day));
-  const timedTasks = dayTasks.filter(t => t.dueTime);
-
-  // Auto-scroll the timeline so 9:00 AM sits at the very top (9h × 60px/h = 540px).
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = 9 * 60;
-  }, [day]);
-
-  const items: TLItem[] = [];
-  eventsOnDay.forEach(e => {
-    const sM = t2m(e.startTime), eM = t2m(e.endTime) || sM + 60;
-    items.push({ id: e.id, title: e.title, startMin: sM, endMin: Math.max(eM, sM + 30), type: "event", color: gColor(groups, e.groupId), subtitle: e.notes ? e.notes.split("\n")[0] : gName(groups, e.groupId) || undefined });
-  });
-  timedTasks.forEach(t => {
-    const sM = t2m(t.dueTime);
-    const st = subtaskStats(t.subtasks);
-    items.push({ id: t.id, title: t.title, startMin: sM, endMin: sM + 30, type: "task", color: gColor(groups, t.groupId), done: t.done, subtitle: st ? `${st.done}/${st.total} subtasks` : undefined });
-  });
-  workoutsOnDay.forEach(w => {
-    const sM = t2m(w.startTime), eM = t2m(w.endTime) || sM + 60;
-    items.push({ id: w.id, title: w.name, startMin: sM, endMin: Math.max(eM, sM + 30), type: "workout", color: "#F97316", subtitle: `${w.exercises.length} exercise${w.exercises.length !== 1 ? "s" : ""}` });
-  });
-
-  return (
-    <ModalShell title={`${DF[day.getDay()]}, ${MF[day.getMonth()].slice(0,3)} ${day.getDate()}`} onClose={onClose}>
-      {/* ── Full 24-hour timeline (auto-scrolls to 9:00 AM) ── */}
-      <div>
-        <div className="flex items-center justify-between mb-2">
-          <p className="mb-0" style={labelSty}>Schedule · 24h</p>
-          <span style={{ fontSize: 10, color: "#6366F1", fontWeight: 600 }}>△ 9:00 AM</span>
-        </div>
-        <div
-          ref={scrollRef}
-          className="rounded-2xl border"
-          style={{
-            height: 440,
-            overflowY: "auto",
-            overflowX: "hidden",
-            backgroundColor: "var(--card-bg)",
-            borderColor: "var(--card-border)",
-            scrollbarWidth: "none",
-          }}
-        >
-          <div className="px-2.5 py-2.5">
-            {items.length > 0 ? (
-              <Timeline items={items} nowMin={isToday(day) ? NowMin : undefined}
-                onItemClick={(id, type) => onOpenDetail(type === "event" ? "event" : type === "workout" ? "workout" : "task", id)} />
-            ) : (
-              <div className="p-6 text-center" style={{ color: "#3A3A5A", fontSize: 12 }}>
-                No scheduled items for this day
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* ── Day Tasks list ── */}
-      <div>
-        <div className="flex items-center justify-between mb-2">
-          <p className="mb-0" style={labelSty}>Day Tasks</p>
-          <span className="text-[9px] font-bold px-2 py-0.5 rounded-full"
-            style={{ backgroundColor: "color-mix(in srgb, var(--color-task) 15%, transparent)", color: "var(--color-task)" }}>
-            {dayTasks.length}
-          </span>
-        </div>
-        {dayTasks.length === 0 ? (
-          <div className="rounded-2xl border border-dashed p-4 text-center"
-            style={{ borderColor: "var(--card-border)", color: "#3A3A5A", fontSize: 12 }}>
-            No tasks for this day
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {dayTasks.map(t => (
-              <div key={t.id} className="entity-task-card rounded-xl p-3" style={{ cursor: "pointer" }}
-                onClick={() => onOpenDetail("task", t.id)}>
-                <div className="flex items-center gap-2.5">
-                  <div className="w-4 h-4 rounded-full border flex-shrink-0 flex items-center justify-center"
-                    style={{ borderColor: gColor(groups, t.groupId), backgroundColor: t.done ? gColor(groups, t.groupId) : "transparent" }}>
-                    {t.done && <Check size={8} className="text-white" />}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-50 truncate"
-                      style={{ textDecoration: t.done ? "line-through" : "none", color: t.done ? "#78716C" : undefined }}>
-                      {t.title}
-                    </p>
-                    <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, marginTop: 1 }}>
-                      {t.dueTime ? `Due ${m2d(t2m(t.dueTime))}` : "Anytime"}
-                      {t.groupId && ` · ${gName(groups, t.groupId)}`}
-                    </p>
-                  </div>
-                  <TaskSubtaskBadge subtasks={t.subtasks} accentColor={gColor(groups, t.groupId)} />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </ModalShell>
-  );
-}
-
-// ─── Goals View ───────────────────────────────────────────────────────────────
-function GoalsView({ calGoals, groups, onModal, goalLogs, toggleGoalLog, onDetail }: {
-  calGoals: CalGoal[]; groups: Group[]; onModal: (m: ModalKind) => void;
-  goalLogs: GoalLog[]; toggleGoalLog: (goalId: string, date: Date) => void;
-  onDetail: (kind: DetailKind, id: string) => void;
-}) {
-  const today = todayDate();
-  const last7 = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
-
-  return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="px-4 md:px-2 pt-6 md:pt-2 pb-4 flex-shrink-0 flex items-end justify-between border-b border-[var(--divider)]">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Goals & Habits</p>
-          <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-2xl md:text-3xl">Your Goals</h1>
-        </div>
-        <button onClick={() => onModal("goal")} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white text-xs font-bold transition-all duration-150 active:scale-[0.97]">
-          <Plus size={14} /> New Goal
-        </button>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-4 md:px-2 pb-4 md:pb-6" style={{ scrollbarWidth: "none" }}>
-        {calGoals.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-14 gap-3 text-center">
-            <div className="w-14 h-14 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
-              <Target size={24} className="text-[#7B6D8D]" />
-            </div>
-            <p className="text-[#5B6570] dark:text-[#9AA5B1] text-sm">No goals yet</p>
-            <button onClick={() => onModal("goal")} className="px-5 py-2.5 rounded-full font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19] text-white transition-all duration-200 active:scale-[0.98]">
-              + Add Daily Goal
-            </button>
-          </div>
-        ) : (
-          <div className="divide-y divide-[var(--divider)]">
-            {calGoals.map(g => {
-              const c = gColor(groups, g.groupId);
-              const todayLogged = goalLogs.some(l => l.goalId === g.id && l.date === dKey(today));
-              return (
-                <div key={g.id} onClick={() => onDetail("goal", g.id)} className="py-4 cursor-pointer group">
-                  <div className="flex items-start justify-between gap-3 mb-3">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold text-sm group-hover:text-[#76ABAE] transition-colors">{g.title}</p>
-                      <p className="text-[#5B6570] dark:text-[#9AA5B1] tabular-nums text-xs mt-0.5">{g.amount} {g.unit} · {g.days.map(d => DS[d]).join(", ")}</p>
-                    </div>
-                    <div className="flex items-center gap-2.5 flex-shrink-0">
-                      {g.groupId && (
-                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]" style={{ color: c }}>
-                          {gName(groups, g.groupId)}
-                        </span>
-                      )}
-                      {goalApplies(g, today) && (
-                        <button onClick={e => { e.stopPropagation(); toggleGoalLog(g.id, today); }}
-                          className="w-7 h-7 rounded-full border-2 flex items-center justify-center active:scale-[0.97] transition-all duration-150"
-                          style={{ borderColor: "#76ABAE", backgroundColor: todayLogged ? "#76ABAE" : "transparent" }}>
-                          {todayLogged ? <Check size={13} className="text-white animate-check-pop" /> : <span className="w-2 h-2 rounded-full bg-[#76ABAE]/40" />}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex gap-1.5">
-                    {last7.map(day => {
-                      const applies = goalApplies(g, day);
-                      const logged = applies && goalLogs.some(l => l.goalId === g.id && l.date === dKey(day));
-                      const isT = dKey(day) === dKey(today);
-                      return (
-                        <div key={dKey(day)} className="flex-1 flex flex-col items-center gap-1">
-                          <div className="w-full h-1.5 rounded-full" style={{
-                            backgroundColor: logged ? "#76ABAE" : applies ? "rgba(123,109,141,0.28)" : "var(--divider)",
-                            outline: isT && applies ? "1px solid #76ABAE" : "none",
-                          }} />
-                          <span className={isT ? "text-[#76ABAE] font-bold" : "text-[#5B6570] dark:text-[#9AA5B1]"} style={{ fontSize: 9 }}>{DS[day.getDay()]}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="mt-6 pt-5 border-t border-[var(--divider)]">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Groups</p>
-            <button onClick={() => onModal("groups")} className="text-xs font-semibold text-[#76ABAE] hover:underline flex-shrink-0 active:scale-[0.98] transition-transform">Manage</button>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {groups.map(g => (
-              <div key={g.id} className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
-                <div className="w-2 h-2 rounded-full" style={{ backgroundColor: g.color }} />
-                <span className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD]">{g.name}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─── Active Workout Overlay ───────────────────────────────────────────────────
-function WorkoutOverlay({ activeWorkout, setActiveWorkout, onComplete, onCancel }: {
-  activeWorkout: ActiveWO; setActiveWorkout: (w: ActiveWO | null) => void;
-  onComplete: () => void; onCancel: () => void;
-}) {
-  const [, tick] = useState(0);
-  const [newExName, setNewExName] = useState("");
-  const [showExInput, setShowExInput] = useState(false);
-  const [confirmCancel, setConfirmCancel] = useState(false);
-  const exRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => { const id = setInterval(() => tick(t => t + 1), 1000); return () => clearInterval(id); }, []);
-  useEffect(() => { if (showExInput) exRef.current?.focus(); }, [showExInput]);
-
-  const elapsed = Math.floor((Date.now() - new Date(activeWorkout.startedAt).getTime()) / 1000);
-
-  const addEx = () => {
-    if (!newExName.trim()) return;
-    setActiveWorkout({ ...activeWorkout, exercises: [...activeWorkout.exercises, { id: uid(), name: newExName.trim(), sets: [] }] });
-    setNewExName(""); setShowExInput(false);
-  };
-
-  const addSet = (exId: string) =>
-    setActiveWorkout({
-      ...activeWorkout,
-      exercises: activeWorkout.exercises.map(ex => {
-        if (ex.id !== exId) return ex;
-        const prev = ex.sets[ex.sets.length - 1];
-        return { ...ex, sets: [...ex.sets, { wt: prev?.wt ?? 0, reps: prev?.reps ?? 0, done: false }] };
-      }),
-    });
-
-  const updateSet = (exId: string, si: number, field: "wt" | "reps", val: number) =>
-    setActiveWorkout({
-      ...activeWorkout,
-      exercises: activeWorkout.exercises.map(ex =>
-        ex.id !== exId ? ex : { ...ex, sets: ex.sets.map((s, i) => i !== si ? s : { ...s, [field]: val }) }
-      ),
-    });
-
-  const toggleSet = (exId: string, si: number) => {
-    const isNowDone = !activeWorkout.exercises.find(e => e.id === exId)?.sets[si].done;
-    setActiveWorkout({
-      ...activeWorkout,
-      exercises: activeWorkout.exercises.map(ex =>
-        ex.id !== exId ? ex : { ...ex, sets: ex.sets.map((s, i) => i !== si ? s : { ...s, done: !s.done }) }
-      ),
-    });
-    // Potential rest timer trigger here
-    if (isNowDone) {
-      console.log("Set completed - rest timer would trigger here");
-    }
-  };
-
-  const deleteSet = (exId: string, si: number) =>
-    setActiveWorkout({
-      ...activeWorkout,
-      exercises: activeWorkout.exercises.map(ex =>
-        ex.id !== exId ? ex : { ...ex, sets: ex.sets.filter((_, i) => i !== si) }
-      ),
-    });
-
-  const updateSetType = (exId: string, si: number) => {
-    const types: WSetType[] = ["normal", "warmup", "dropset", "failure"];
-    setActiveWorkout({
-      ...activeWorkout,
-      exercises: activeWorkout.exercises.map(ex =>
-        ex.id !== exId ? ex : {
-          ...ex,
-          sets: ex.sets.map((s, i) => {
-            if (i !== si) return s;
-            const curIdx = types.indexOf(s.type || "normal");
-            const nextType = types[(curIdx + 1) % types.length];
-            return { ...s, type: nextType };
-          })
-        }
-      ),
-    });
-  };
-
-  const moveExercise = (idx: number, dir: number) => {
-    const newExs = [...activeWorkout.exercises];
-    const targetIdx = idx + dir;
-    if (targetIdx < 0 || targetIdx >= newExs.length) return;
-    [newExs[idx], newExs[targetIdx]] = [newExs[targetIdx], newExs[idx]];
-    setActiveWorkout({ ...activeWorkout, exercises: newExs });
-  };
-
-  const removeExercise = (exId: string) => {
-    setActiveWorkout({
-      ...activeWorkout,
-      exercises: activeWorkout.exercises.filter(ex => ex.id !== exId)
-    });
-  };
-
-  const doneSets  = activeWorkout.exercises.reduce((a, e) => a + e.sets.filter(s => s.done).length, 0);
-  const totalSets = activeWorkout.exercises.reduce((a, e) => a + e.sets.length, 0);
-
-  return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#151B23] text-[#EFE8DD]">
-      <div className="px-5 pt-10 pb-4 flex-shrink-0 border-b border-[var(--divider)]">
-        <div className="flex items-start justify-between mb-3 gap-3">
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#FF5722]">Active Workout</p>
-            <input
-              value={activeWorkout.name}
-              onChange={e => setActiveWorkout({ ...activeWorkout, name: e.target.value })}
-              className="bg-transparent text-[#EFE8DD] font-bold tracking-tight leading-tight outline-none w-full"
-              style={{ fontSize: 20 }}
-            />
-            <div className="flex gap-2 mt-2">
-              <input
-                type="date"
-                value={activeWorkout.customDate || dKey(new Date(activeWorkout.startedAt))}
-                onChange={e => setActiveWorkout({ ...activeWorkout, customDate: e.target.value })}
-                className="bg-[#26303D] text-xs text-[#9AA5B1] rounded-full px-3 py-1 outline-none border border-[var(--divider)] focus:border-[#76ABAE]"
-              />
-              <input
-                type="time"
-                value={activeWorkout.customStartTime || nowHHMM()}
-                onChange={e => setActiveWorkout({ ...activeWorkout, customStartTime: e.target.value })}
-                className="bg-[#26303D] text-xs text-[#9AA5B1] rounded-full px-3 py-1 outline-none border border-[var(--divider)] focus:border-[#76ABAE]"
-              />
-            </div>
-          </div>
-          <div className="rounded-2xl px-3.5 py-2.5 text-center bg-[#26303D] border border-[var(--divider)]">
-            <p className="font-mono font-bold leading-none tabular-nums text-[#FF5722]" style={{ fontSize: 20 }}>{fmtT(Math.max(0, elapsed))}</p>
-            <p className="text-[10px] font-semibold text-[#9AA5B1] mt-1">elapsed</p>
-          </div>
-        </div>
-        {totalSets > 0 && (
-          <div className="grid grid-cols-3 gap-4 pt-3 border-t border-[var(--divider)]">
-            {[
-              { l: "Sets", v: `${doneSets}/${totalSets}`, c: "#76ABAE" },
-              { l: "Exercises", v: `${activeWorkout.exercises.length}`, c: "#7B6D8D" },
-              { l: "Volume", v: `${activeWorkout.exercises.reduce((a, e) => a + e.sets.filter(s=>s.done).reduce((b,s)=>b+s.wt*s.reps,0),0)} lb`, c: "#E67E5A" },
-            ].map(s => (
-              <div key={s.l}>
-                <p className="tabular-nums font-bold text-sm" style={{ color: s.c }}>{s.v}</p>
-                <p className="text-xs text-[#9AA5B1]">{s.l}</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="flex-1 overflow-y-auto px-5 pb-36 divide-y divide-[var(--divider)]" style={{ scrollbarWidth: "none" }}>
-        {activeWorkout.exercises.length === 0 && !showExInput && (
-          <div className="flex flex-col items-center justify-center h-48 gap-3">
-            <p className="text-sm text-[#9AA5B1]">Add your first exercise</p>
-          </div>
-        )}
-        {activeWorkout.exercises.map((ex, exIdx) => (
-          <div key={ex.id} className="py-5">
-            <div className="flex items-center justify-between mb-3">
-              <input
-                value={ex.name}
-                onChange={e => {
-                  setActiveWorkout({
-                    ...activeWorkout,
-                    exercises: activeWorkout.exercises.map(exercise => exercise.id === ex.id ? { ...exercise, name: e.target.value } : exercise)
-                  });
-                }}
-                className="bg-transparent text-[#EFE8DD] font-bold text-base outline-none flex-1"
-              />
-              <div className="flex items-center gap-2">
-                <button onClick={() => moveExercise(exIdx, -1)} className="p-1 text-[#9AA5B1] hover:text-[#EFE8DD] disabled:opacity-20" disabled={exIdx === 0}>
-                  <ChevronLeft size={16} className="rotate-90" />
-                </button>
-                <button onClick={() => moveExercise(exIdx, 1)} className="p-1 text-[#9AA5B1] hover:text-[#EFE8DD] disabled:opacity-20" disabled={exIdx === activeWorkout.exercises.length - 1}>
-                  <ChevronRight size={16} className="rotate-90" />
-                </button>
-                <button onClick={() => removeExercise(ex.id)} className="p-1 text-[#FF5722]/70 hover:text-[#FF5722]">
-                  <Trash2 size={16} />
-                </button>
-              </div>
-            </div>
-            {ex.sets.length > 0 && (
-              <div className="grid grid-cols-[3.5rem_1fr_1fr_3.5rem] gap-2 mb-2 px-1">
-                {["Type","lbs","Reps","✓"].map(h => (
-                  <p key={h} className="text-[10px] text-[#9AA5B1] font-semibold uppercase tracking-wider text-center">{h}</p>
-                ))}
-              </div>
-            )}
-            <div className="space-y-2">
-              {ex.sets.map((s, si) => {
-                const typeLabels: Record<WSetType, string> = { normal: "N", warmup: "W", dropset: "D", failure: "F" };
-                const typeColors: Record<WSetType, string> = { normal: "#9AA5B1", warmup: "#D99B43", dropset: "#76ABAE", failure: "#FF5722" };
-                return (
-                  <div key={si} className={`grid grid-cols-[3.5rem_1fr_1fr_3.5rem] gap-2 items-center py-2 px-2 rounded-xl group relative ${
-                    s.done ? "bg-[#76ABAE]/15" : "bg-[#26303D]/60"
-                  }`}>
-                    <button
-                      onClick={() => updateSetType(ex.id, si)}
-                      className="w-8 h-6 rounded-full flex items-center justify-center mx-auto text-[10px] font-bold tabular-nums active:scale-[0.98] transition-transform"
-                      style={{ backgroundColor: `${typeColors[s.type || "normal"]}20`, color: typeColors[s.type || "normal"], border: `1px solid ${typeColors[s.type || "normal"]}40` }}
-                    >
-                      {typeLabels[s.type || "normal"]}{si + 1}
-                    </button>
-                    <input type="number" value={s.wt || ""} onChange={e => updateSet(ex.id, si, "wt", Number(e.target.value))}
-                      className="text-[#EFE8DD] font-bold text-sm text-center rounded-xl py-1.5 outline-none bg-[#1B222C] border border-[var(--divider)] tabular-nums w-full" placeholder="0" />
-                    <input type="number" value={s.reps || ""} onChange={e => updateSet(ex.id, si, "reps", Number(e.target.value))}
-                      className="text-[#EFE8DD] font-bold text-sm text-center rounded-xl py-1.5 outline-none bg-[#1B222C] border border-[var(--divider)] tabular-nums w-full" placeholder="0" />
-                    <div className="flex items-center gap-1 justify-center">
-                      <button onClick={() => toggleSet(ex.id, si)}
-                        className={`w-7 h-7 rounded-full flex items-center justify-center transition-all duration-150 active:scale-[0.97] ${
-                          s.done ? "bg-[#76ABAE] text-white" : "bg-white/10"
-                        }`}>
-                        {s.done ? <Check size={12} className="animate-check-pop" /> : <span className="w-2 h-2 rounded-full border border-[#9AA5B1] block" />}
-                      </button>
-                      <button onClick={() => deleteSet(ex.id, si)} className="absolute -right-2 p-1 text-[#FF5722]/0 group-hover:text-[#FF5722]/75 transition-colors">
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-              <button onClick={() => addSet(ex.id)}
-                className="w-full py-2 rounded-full border border-dashed border-[var(--divider)] text-xs font-semibold text-[#9AA5B1] hover:border-[#76ABAE] active:scale-[0.98] transition-all">
-                + Add Set
-              </button>
-            </div>
-          </div>
-        ))}
-        <div className="py-5">
-          {showExInput ? (
-            <div className="space-y-2">
-              <input ref={exRef} value={newExName} onChange={e => setNewExName(e.target.value)}
-                className="w-full rounded-xl px-4 py-3 text-[#EFE8DD] placeholder:text-[#9AA5B1] text-sm outline-none border border-[var(--divider)] bg-[#26303D] focus:border-[#76ABAE]" placeholder="Exercise name (e.g. Bench Press)"
-                onKeyDown={e => { if (e.key === "Enter") addEx(); if (e.key === "Escape") setShowExInput(false); }} />
-              <div className="flex gap-2">
-                <button onClick={addEx} className="flex-1 py-2.5 rounded-full font-bold text-sm bg-[#76ABAE] text-[#151B23] active:scale-[0.98] transition-transform">Add</button>
-                <button onClick={() => { setShowExInput(false); setNewExName(""); }}
-                  className="flex-1 py-2.5 rounded-full font-semibold text-sm bg-[#26303D] text-[#9AA5B1] active:scale-[0.98] transition-transform">Cancel</button>
-              </div>
-            </div>
-          ) : (
-            <button onClick={() => setShowExInput(true)}
-              className="w-full py-3 rounded-full border border-dashed border-[var(--divider)] font-semibold text-sm text-[#9AA5B1] bg-[#26303D]/50 hover:border-[#76ABAE] active:scale-[0.98] transition-all">
-              + Add Exercise
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="absolute bottom-0 left-0 right-0 px-5 pb-8 pt-4 space-y-2"
-        style={{ background: "linear-gradient(to top, #151B23 65%, transparent)" }}>
-        <button onClick={onComplete}
-          className="w-full py-3.5 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white font-bold text-base transition-all duration-200 active:scale-[0.98]">
-          Finish Workout
-        </button>
-        {confirmCancel ? (
-          <div className="flex gap-2">
-            <button onClick={onCancel} className="flex-1 py-3 rounded-full font-bold text-sm bg-[#FF5722]/20 text-[#FF5722] active:scale-[0.98] transition-transform">Cancel Workout</button>
-            <button onClick={() => setConfirmCancel(false)} className="flex-1 py-3 rounded-full font-semibold text-sm bg-[#26303D] text-[#9AA5B1] active:scale-[0.98] transition-transform">Keep Going</button>
-          </div>
-        ) : (
-          <button onClick={() => setConfirmCancel(true)} className="w-full py-2 text-sm font-semibold text-[#9AA5B1] hover:text-[#EFE8DD] transition-colors">
-            Cancel workout
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
+// ─── Active Workout Overlay moved to src/components/WorkoutTrackers.tsx ──────
 
 // ─── Event Modal ──────────────────────────────────────────────────────────────
 function EventModal({ groups, selectedDate, onAdd, onClose, defaultEventAlert }: { groups: Group[]; selectedDate: Date; onAdd: (e: CalEvent) => void; onClose: () => void; defaultEventAlert?: EventAlertOption; }) {
@@ -1331,108 +651,407 @@ function TaskModal({ groups, selectedDate, onAdd, onClose, defaultTaskAlert }: {
   );
 }
 
-// ─── Meal Modal ───────────────────────────────────────────────────────────────
-function MealModal({ selectedDate, onAdd, onClose }: { selectedDate: Date; onAdd: (m: CalMeal) => void; onClose: () => void }) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [mealType, setMealType] = useState<MealType>("breakfast");
-  const [date, setDate] = useState(dKey(selectedDate));
-  const [time, setTime] = useState(nowHHMM());
-  const [calories, setCalories] = useState("");
-  const [protein, setProtein] = useState("");
-  const [carbs, setCarbs] = useState("");
-  const [fat, setFat] = useState("");
+// ─── Goal Modal & Shared Form ─────────────────────────────────────────────────
+function GoalFormBody({
+  initialGoal,
+  groups,
+  submitLabel,
+  onSave,
+  onCancel,
+}: {
+  initialGoal?: CalGoal;
+  groups: Group[];
+  submitLabel: string;
+  onSave: (g: CalGoal) => void;
+  onCancel?: () => void;
+}) {
+  const [goalType, setGoalType] = useState<GoalType>(initialGoal?.goalType ?? "habit");
+  const [title, setTitle] = useState(initialGoal?.title ?? "");
+  const [days, setDays] = useState<number[]>(initialGoal?.days ?? []);
+  const [amount, setAmount] = useState(String(initialGoal?.amount ?? 1));
+  const [unit, setUnit] = useState<GoalUnit>(initialGoal?.unit ?? "times");
+  const [groupId, setGroupId] = useState(initialGoal?.groupId ?? "");
 
-  const submit = () => {
-    if (!name.trim()) return;
-    onAdd({ id: uid(), name: name.trim(), description, mealType, date, time, calories: Number(calories)||0, protein: Number(protein)||0, carbs: Number(carbs)||0, fat: Number(fat)||0 });
-    onClose();
+  // Target / Milestone fields
+  const [targetMode, setTargetMode] = useState<GoalTargetMode>(initialGoal?.targetMode ?? "numeric");
+  const [currentValue, setCurrentValue] = useState(String(initialGoal?.currentValue ?? 0));
+  const [targetValue, setTargetValue] = useState(String(initialGoal?.targetValue ?? 100));
+  const [targetUnit, setTargetUnit] = useState(initialGoal?.targetUnit ?? "");
+  const [milestones, setMilestones] = useState<GoalMilestone[]>(initialGoal?.milestones ?? []);
+  const [newMilestoneTitle, setNewMilestoneTitle] = useState("");
+  const [targetDate, setTargetDate] = useState(initialGoal?.targetDate ?? "");
+
+  const addMilestone = () => {
+    const trimmed = newMilestoneTitle.trim();
+    if (!trimmed) return;
+    setMilestones(prev => [...prev, { id: uid(), title: trimmed, done: false }]);
+    setNewMilestoneTitle("");
   };
 
-  const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
+  const canSubmit =
+    title.trim().length > 0 &&
+    (goalType === "habit"
+      ? days.length > 0
+      : targetMode === "numeric"
+      ? (Number(targetValue) || 0) > 0
+      : milestones.length > 0);
+
+  const handleSave = () => {
+    if (!canSubmit) return;
+    if (goalType === "habit") {
+      onSave({
+        id: initialGoal?.id ?? uid(),
+        title: title.trim(),
+        goalType: "habit",
+        days,
+        amount: Math.max(1, Number(amount) || 1),
+        unit,
+        groupId,
+      });
+    } else {
+      onSave({
+        id: initialGoal?.id ?? uid(),
+        title: title.trim(),
+        goalType: "target",
+        days: [],
+        amount: 1,
+        unit: "times",
+        groupId,
+        targetMode,
+        currentValue: targetMode === "numeric" ? Math.max(0, Number(currentValue) || 0) : undefined,
+        targetValue: targetMode === "numeric" ? Math.max(1, Number(targetValue) || 1) : undefined,
+        targetUnit: targetMode === "numeric" ? targetUnit.trim() : undefined,
+        milestones: targetMode === "milestones" ? milestones : undefined,
+        targetDate: targetDate || undefined,
+      });
+    }
+  };
+
   return (
-    <ModalShell title="Log Meal" onClose={onClose}>
-      <input className={inputCls} style={inputSty} placeholder="Meal name" value={name} onChange={e => setName(e.target.value)} autoFocus />
-      <textarea className={inputCls} style={{ ...inputSty, resize: "none" } as React.CSSProperties} rows={2} placeholder="Description (optional)" value={description} onChange={e => setDescription(e.target.value)} />
-      <div><p className="mb-1.5" style={labelSty}>Meal Type</p>
-        <div className="grid grid-cols-4 gap-2">
-          {MEAL_TYPES.map(t => (
-            <button key={t} onClick={() => setMealType(t)} className="py-2 rounded-full text-xs font-semibold capitalize border"
-              style={{ backgroundColor: mealType === t ? "rgba(230,126,90,.20)" : "transparent", color: mealType === t ? "#E67E5A" : "var(--text-secondary)", borderColor: mealType === t ? "#E67E5A" : "var(--divider)" }}>
-              {t}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div><p className="mb-1.5" style={labelSty}>Date</p><input type="date" className={inputCls} style={inputSty} value={date} onChange={e => setDate(e.target.value)} /></div>
-        <div><p className="mb-1.5" style={labelSty}>Time</p><input type="time" className={inputCls} style={inputSty} value={time} onChange={e => setTime(e.target.value)} /></div>
-      </div>
-      <div><p className="mb-1.5" style={labelSty}>Calories</p>
-        <input type="number" className={inputCls} style={inputSty} placeholder="0" value={calories} onChange={e => setCalories(e.target.value)} /></div>
-      <div className="grid grid-cols-3 gap-2">
-        {[{ l:"Protein (g)", v:protein, s:setProtein, c:"#E67E5A" }, { l:"Carbs (g)", v:carbs, s:setCarbs, c:"#D99B43" }, { l:"Fat (g)", v:fat, s:setFat, c:"#76ABAE" }].map(f => (
-          <div key={f.l}><p className="mb-1.5" style={{ ...labelSty, color: f.c }}>{f.l}</p>
-            <input type="number" className={inputCls} style={{ ...inputSty, outline: `1px solid ${f.c}30` } as React.CSSProperties} placeholder="0" value={f.v} onChange={e => f.s(e.target.value)} /></div>
+    <div className="space-y-4">
+      {/* Goal Type Switcher */}
+      <div className="grid grid-cols-2 gap-2 p-1 rounded-full bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
+        {(
+          [
+            { id: "habit", label: "Repeating Habit" },
+            { id: "target", label: "Target / Milestone" },
+          ] as { id: GoalType; label: string }[]
+        ).map(opt => (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => setGoalType(opt.id)}
+            className={`py-2 rounded-full text-xs font-semibold transition-all ${
+              goalType === opt.id
+                ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                : "text-[#5B6570] dark:text-[#9AA5B1]"
+            }`}
+          >
+            {opt.label}
+          </button>
         ))}
       </div>
-      <button onClick={submit} className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19] transition-all duration-200 active:scale-[0.98]">Log Meal</button>
-    </ModalShell>
+
+      <input
+        className={inputCls}
+        style={inputSty}
+        placeholder={goalType === "habit" ? "e.g. Meditate, Read 20 pages" : "e.g. Save $2,000, Ship App v1"}
+        value={title}
+        onChange={e => setTitle(e.target.value)}
+        autoFocus={!initialGoal}
+      />
+
+      {goalType === "habit" ? (
+        <>
+          <div>
+            <p className="mb-1.5" style={labelSty}>Scheduled Days</p>
+            <DaySelector selected={days} onChange={setDays} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <p className="mb-1.5" style={labelSty}>Amount</p>
+              <input
+                type="number"
+                className={inputCls}
+                style={inputSty}
+                placeholder="1"
+                value={amount}
+                onChange={e => setAmount(e.target.value)}
+                min="1"
+              />
+            </div>
+            <div>
+              <p className="mb-1.5" style={labelSty}>Unit</p>
+              <div className="flex gap-2">
+                {(["times", "minutes"] as GoalUnit[]).map(u => (
+                  <button
+                    key={u}
+                    type="button"
+                    onClick={() => setUnit(u)}
+                    className="flex-1 py-3 rounded-full text-xs font-semibold capitalize border"
+                    style={{
+                      backgroundColor: unit === u ? "rgba(118,171,174,.20)" : "transparent",
+                      borderColor: unit === u ? "#76ABAE" : "var(--divider)",
+                      color: unit === u ? "#76ABAE" : "var(--text-secondary)",
+                    }}
+                  >
+                    {u}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div>
+            <p className="mb-1.5" style={labelSty}>Tracking Mode</p>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: "numeric", label: "Numeric Target" },
+                  { id: "milestones", label: "Milestone Checklist" },
+                ] as { id: GoalTargetMode; label: string }[]
+              ).map(m => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setTargetMode(m.id)}
+                  className="py-2.5 rounded-full text-xs font-semibold border transition-colors"
+                  style={{
+                    backgroundColor: targetMode === m.id ? "rgba(217,155,67,.18)" : "transparent",
+                    borderColor: targetMode === m.id ? "#D99B43" : "var(--divider)",
+                    color: targetMode === m.id ? "#D99B43" : "var(--text-secondary)",
+                  }}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {targetMode === "numeric" ? (
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <p className="mb-1.5" style={labelSty}>Current</p>
+                <input
+                  type="number"
+                  className={inputCls}
+                  style={inputSty}
+                  value={currentValue}
+                  onChange={e => setCurrentValue(e.target.value)}
+                  min="0"
+                />
+              </div>
+              <div>
+                <p className="mb-1.5" style={labelSty}>Target</p>
+                <input
+                  type="number"
+                  className={inputCls}
+                  style={inputSty}
+                  value={targetValue}
+                  onChange={e => setTargetValue(e.target.value)}
+                  min="1"
+                />
+              </div>
+              <div>
+                <p className="mb-1.5" style={labelSty}>Unit</p>
+                <input
+                  className={inputCls}
+                  style={inputSty}
+                  placeholder="books, $"
+                  value={targetUnit}
+                  onChange={e => setTargetUnit(e.target.value)}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p style={labelSty}>Milestones</p>
+              <div className="flex gap-2">
+                <input
+                  className={inputCls}
+                  style={inputSty}
+                  placeholder="Add milestone step..."
+                  value={newMilestoneTitle}
+                  onChange={e => setNewMilestoneTitle(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addMilestone();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={addMilestone}
+                  className="px-4 rounded-xl text-xs font-bold bg-[#76ABAE] text-white flex-shrink-0"
+                >
+                  Add
+                </button>
+              </div>
+              {milestones.length > 0 && (
+                <div className="divide-y divide-[var(--divider)] border-y border-[var(--divider)] max-h-40 overflow-y-auto">
+                  {milestones.map(ms => (
+                    <div key={ms.id} className="py-2 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMilestones(prev =>
+                            prev.map(x => (x.id === ms.id ? { ...x, done: !x.done } : x))
+                          )
+                        }
+                        className="flex items-center gap-2 text-left flex-1 min-w-0"
+                      >
+                        <span
+                          className="w-4 h-4 rounded-full border flex-shrink-0 flex items-center justify-center"
+                          style={{
+                            borderColor: "#76ABAE",
+                            backgroundColor: ms.done ? "#76ABAE" : "transparent",
+                          }}
+                        >
+                          {ms.done && <Check size={9} className="text-white" />}
+                        </span>
+                        <span
+                          className={`text-xs truncate ${
+                            ms.done
+                              ? "line-through text-[#5B6570] dark:text-[#9AA5B1]"
+                              : "text-[#303841] dark:text-[#EFE8DD]"
+                          }`}
+                        >
+                          {ms.title}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMilestones(prev => prev.filter(x => x.id !== ms.id))}
+                        className="p-1 text-[#FF5722]/70 hover:text-[#FF5722]"
+                        aria-label={`Remove ${ms.title}`}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div>
+            <p className="mb-1.5" style={labelSty}>Target Date (optional)</p>
+            <input
+              type="date"
+              className={inputCls}
+              style={inputSty}
+              value={targetDate}
+              onChange={e => setTargetDate(e.target.value)}
+            />
+          </div>
+        </>
+      )}
+
+      <div>
+        <p className="mb-1.5" style={labelSty}>Group</p>
+        <GroupPicker groups={groups} selected={groupId} onChange={setGroupId} />
+      </div>
+
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={handleSave}
+          className="flex-1 py-3.5 rounded-full font-bold text-sm transition-all duration-200 active:scale-[0.98]"
+          style={{
+            backgroundColor: canSubmit ? "#FF5722" : "rgba(255,87,34,.25)",
+            color: canSubmit ? "#fff" : "#FF5722",
+          }}
+        >
+          {!title.trim()
+            ? "Enter a goal name"
+            : goalType === "habit" && !days.length
+            ? "Select at least one day"
+            : goalType === "target" && targetMode === "milestones" && milestones.length === 0
+            ? "Add at least one milestone"
+            : submitLabel}
+        </button>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-5 py-3.5 rounded-full font-semibold text-sm bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+          >
+            Cancel
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
-// ─── Goal Modal ───────────────────────────────────────────────────────────────
 function GoalModal({ groups, onAdd, onClose }: { groups: Group[]; onAdd: (g: CalGoal) => void; onClose: () => void }) {
-  const [title, setTitle] = useState("");
-  const [days, setDays] = useState<number[]>([]);
-  const [amount, setAmount] = useState("1");
-  const [unit, setUnit] = useState<GoalUnit>("times");
-  const [groupId, setGroupId] = useState("");
-
-  const submit = () => {
-    if (!title.trim() || !days.length) return;
-    onAdd({ id: uid(), title: title.trim(), days, amount: Number(amount) || 1, unit, groupId });
-    onClose();
-  };
-
   return (
     <ModalShell title="New Goal" onClose={onClose}>
-      <input className={inputCls} style={inputSty} placeholder="What's your goal?" value={title} onChange={e => setTitle(e.target.value)} autoFocus />
-      <div><p className="mb-1.5" style={labelSty}>Days</p><DaySelector selected={days} onChange={setDays} /></div>
-      <div className="grid grid-cols-2 gap-3">
-        <div><p className="mb-1.5" style={labelSty}>Amount</p>
-          <input type="number" className={inputCls} style={inputSty} placeholder="1" value={amount} onChange={e => setAmount(e.target.value)} min="1" /></div>
-        <div><p className="mb-1.5" style={labelSty}>Unit</p>
-          <div className="flex gap-2">
-            {(["times","minutes"] as GoalUnit[]).map(u => (
-              <button key={u} onClick={() => setUnit(u)} className="flex-1 py-3 rounded-full text-xs font-semibold capitalize border"
-                style={{ backgroundColor: unit === u ? "rgba(118,171,174,.20)" : "transparent", borderColor: unit === u ? "#76ABAE" : "var(--divider)", color: unit === u ? "#76ABAE" : "var(--text-secondary)" }}>
-                {u}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-      <div><p className="mb-1.5" style={labelSty}>Group</p><GroupPicker groups={groups} selected={groupId} onChange={setGroupId} /></div>
-      <button onClick={submit} className="w-full py-3.5 rounded-full font-bold text-sm transition-all duration-200 active:scale-[0.98]"
-        style={{ backgroundColor: title.trim() && days.length ? "#FF5722" : "rgba(255,87,34,.25)", color: title.trim() && days.length ? "#fff" : "#FF5722" }}>
-        {!title.trim() ? "Enter a goal name" : !days.length ? "Select at least one day" : "Create Goal"}
-      </button>
+      <GoalFormBody
+        groups={groups}
+        submitLabel="Create Goal"
+        onSave={g => {
+          onAdd(g);
+          onClose();
+        }}
+      />
     </ModalShell>
   );
 }
 
 // ─── Start Workout Modal ──────────────────────────────────────────────────────
-function StartWorkoutModal({ onStart, onClose }: { onStart: (name: string) => void; onClose: () => void }) {
+function StartWorkoutModal({
+  onStart,
+  onOpenPast,
+  onClose,
+}: {
+  onStart: (name: string, workoutType: WorkoutType) => void;
+  onOpenPast: () => void;
+  onClose: () => void;
+}) {
+  const [workoutType, setWorkoutType] = useState<WorkoutType>("lift");
   const [name, setName] = useState("");
+  const defaultTitle = `${WORKOUT_TYPE_META[workoutType].label} Session`;
+
+  const launch = () => {
+    onStart(name.trim() || defaultTitle, workoutType);
+    onClose();
+  };
+
   return (
-    <ModalShell title="Start Workout" onClose={onClose}>
-      <input className={inputCls} style={inputSty} placeholder="Workout name (e.g. Push Day)" value={name} onChange={e => setName(e.target.value)} autoFocus
-        onKeyDown={e => { if (e.key === "Enter" && name.trim()) { onStart(name.trim()); onClose(); } }} />
-      <button onClick={() => { if (name.trim()) { onStart(name.trim()); onClose(); } }}
+    <ModalShell title="Start Live Workout" onClose={onClose}>
+      <div>
+        <p className="mb-2" style={labelSty}>Workout Type</p>
+        <WorkoutTypeSelector value={workoutType} onChange={setWorkoutType} />
+      </div>
+      <div>
+        <p className="mb-1.5" style={labelSty}>Session Name (optional)</p>
+        <input
+          className={inputCls}
+          style={inputSty}
+          placeholder={`e.g. ${defaultTitle}`}
+          value={name}
+          onChange={e => setName(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter") launch(); }}
+        />
+      </div>
+      <button
+        type="button"
+        onClick={launch}
         className="w-full py-3.5 rounded-full text-white font-bold text-base flex items-center justify-center gap-2 transition-all duration-200 active:scale-[0.98]"
-        style={{ backgroundColor: name.trim() ? "#FF5722" : "rgba(255,87,34,.25)", color: name.trim() ? "#fff" : "#FF5722" }}>
-        <Play size={18} fill="currentColor" /> Start Workout
+        style={{ backgroundColor: WORKOUT_TYPE_META[workoutType].color }}
+      >
+        <Play size={18} fill="currentColor" /> Start {WORKOUT_TYPE_META[workoutType].label}
+      </button>
+      <button
+        type="button"
+        onClick={() => { onClose(); onOpenPast(); }}
+        className="w-full py-2 text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#76ABAE] transition-colors"
+      >
+        Logging a completed workout instead? Log Past Workout →
       </button>
     </ModalShell>
   );
@@ -1566,35 +1185,15 @@ function TaskEditForm({ task, groups, onSave, onCancel }: { task: CalTask; group
 }
 
 function GoalEditForm({ goal, groups, onSave, onCancel }: { goal: CalGoal; groups: Group[]; onSave: (g: CalGoal) => void; onCancel: () => void }) {
-  const [title, setTitle] = useState(goal.title);
-  const [days, setDays] = useState(goal.days);
-  const [amount, setAmount] = useState(String(goal.amount));
-  const [unit, setUnit] = useState<GoalUnit>(goal.unit);
-  const [groupId, setGroupId] = useState(goal.groupId);
   return (
-    <div className="space-y-4 pt-2">
-      <input className={inputCls} style={inputSty} value={title} onChange={e => setTitle(e.target.value)} />
-      <div><p className="mb-1.5" style={labelSty}>Days</p><DaySelector selected={days} onChange={setDays} /></div>
-      <div className="grid grid-cols-2 gap-3">
-        <div><p className="mb-1.5" style={labelSty}>Amount</p>
-          <input type="number" className={inputCls} style={inputSty} value={amount} onChange={e => setAmount(e.target.value)} min="1" /></div>
-        <div><p className="mb-1.5" style={labelSty}>Unit</p>
-          <div className="flex gap-2">
-            {(["times","minutes"] as GoalUnit[]).map(u => (
-              <button key={u} onClick={() => setUnit(u)} className="flex-1 py-3 rounded-full text-xs font-semibold capitalize border"
-                style={{ backgroundColor: unit === u ? "rgba(118,171,174,.20)" : "transparent", borderColor: unit === u ? "#76ABAE" : "var(--divider)", color: unit === u ? "#76ABAE" : "var(--text-secondary)" }}>
-                {u}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-      <div><p className="mb-1.5" style={labelSty}>Group</p><GroupPicker groups={groups} selected={groupId} onChange={setGroupId} /></div>
-      <div className="flex gap-2">
-        <button onClick={() => onSave({ ...goal, title, days, amount: Number(amount) || 1, unit, groupId })}
-          className="flex-1 py-3 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] transition-all duration-200 active:scale-[0.98]">Save</button>
-        <button onClick={onCancel} className="flex-1 py-3 rounded-full font-semibold text-sm bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]">Cancel</button>
-      </div>
+    <div className="pt-2">
+      <GoalFormBody
+        initialGoal={goal}
+        groups={groups}
+        submitLabel="Save"
+        onSave={onSave}
+        onCancel={onCancel}
+      />
     </div>
   );
 }
@@ -1775,24 +1374,80 @@ function DetailModal({
               {goal && (
                 <>
                   {goal.groupId && <div><span className="px-3 py-1.5 rounded-full text-xs font-bold" style={{ backgroundColor: `${color}20`, color }}>{gName(groups, goal.groupId)}</span></div>}
-                  <InfoRow icon="📊" label="Target">{goal.amount} {goal.unit}</InfoRow>
-                  <InfoRow icon="📅" label="Schedule">{goal.days.map(d => DF[d]).join(", ")}</InfoRow>
-                  {goalApplies(goal, selectedDate) && (() => {
-                    const logged = goalLogs.some(l => l.goalId === goal.id && l.date === dKey(selectedDate));
-                    return (
-                      <button onClick={() => toggleGoalLog(goal.id, selectedDate)}
-                        className="w-full flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-all duration-150 active:scale-[0.97]"
-                        style={{ backgroundColor: logged ? `${color}15` : "rgba(255,255,255,.06)", outline: logged ? `1px solid ${color}40` : "none" }}>
-                        <div className="w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0"
-                          style={{ borderColor: color, backgroundColor: logged ? color : "transparent" }}>
-                          {logged && <Check size={12} className="text-white animate-check-pop" />}
+                  {isHabitGoal(goal) ? (
+                    <>
+                      <InfoRow icon="📊" label="Target">{goal.amount} {goal.unit}</InfoRow>
+                      <InfoRow icon="📅" label="Schedule">{goal.days.map(d => DF[d]).join(", ")}</InfoRow>
+                      {goalApplies(goal, selectedDate) && (() => {
+                        const logged = goalLogs.some(l => l.goalId === goal.id && l.date === dKey(selectedDate));
+                        return (
+                          <button onClick={() => toggleGoalLog(goal.id, selectedDate)}
+                            className="w-full flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-all duration-150 active:scale-[0.97] border border-[var(--divider)]"
+                            style={{ backgroundColor: logged ? `${color}15` : "var(--pill-bg)", outline: logged ? `1px solid ${color}40` : "none" }}>
+                            <div className="w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0"
+                              style={{ borderColor: color, backgroundColor: logged ? color : "transparent" }}>
+                              {logged && <Check size={12} className="text-white animate-check-pop" />}
+                            </div>
+                            <span className={`text-sm font-semibold ${logged ? "text-[#5B6570] dark:text-[#9AA5B1]" : "text-[#303841] dark:text-[#EFE8DD]"}`}>
+                              {logged ? `Logged for ${MF[selectedDate.getMonth()].slice(0,3)} ${selectedDate.getDate()} — tap to undo` : `Log for ${MF[selectedDate.getMonth()].slice(0,3)} ${selectedDate.getDate()}`}
+                            </span>
+                          </button>
+                        );
+                      })()}
+                    </>
+                  ) : (
+                    <>
+                      {goal.targetDate && <InfoRow icon="🗓" label="Target Date">{fmtDateStr(goal.targetDate)}</InfoRow>}
+                      {(goal.targetMode ?? "numeric") === "numeric" ? (() => {
+                        const cur = goal.currentValue ?? 0;
+                        const tgt = Math.max(1, goal.targetValue ?? 100);
+                        const pct = Math.min(100, Math.round((cur / tgt) * 100));
+                        const step = tgt >= 1000 ? 50 : tgt >= 100 ? 10 : 1;
+                        return (
+                          <div className="space-y-3 py-2">
+                            <div className="flex items-center justify-between text-xs font-semibold tabular-nums">
+                              <span className="text-[#303841] dark:text-[#EFE8DD]">
+                                {cur.toLocaleString()} / {tgt.toLocaleString()}{goal.targetUnit ? ` ${goal.targetUnit}` : ""}
+                              </span>
+                              <span style={{ color }}>{pct}%</span>
+                            </div>
+                            <div className="h-2 w-full rounded-full bg-[#E5DDD0] dark:bg-[#151B23] overflow-hidden">
+                              <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: color }} />
+                            </div>
+                            <div className="flex items-center justify-end gap-2">
+                              <button type="button" onClick={() => onUpdateGoal({ ...goal, currentValue: Math.max(0, cur - step) })}
+                                className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]">
+                                -{step}
+                              </button>
+                              <button type="button" onClick={() => onUpdateGoal({ ...goal, currentValue: cur + step })}
+                                className="px-3 py-1.5 rounded-full text-xs font-bold text-white" style={{ backgroundColor: color }}>
+                                +{step}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })() : (
+                        <div className="divide-y divide-[var(--divider)] border-y border-[var(--divider)]">
+                          {(goal.milestones ?? []).map(ms => (
+                            <button key={ms.id} type="button"
+                              onClick={() => onUpdateGoal({
+                                ...goal,
+                                milestones: (goal.milestones ?? []).map(x => x.id === ms.id ? { ...x, done: !x.done } : x),
+                              })}
+                              className="w-full py-2.5 flex items-center gap-2.5 text-left">
+                              <span className="w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center"
+                                style={{ borderColor: ms.done ? "#76ABAE" : color, backgroundColor: ms.done ? "#76ABAE" : "transparent" }}>
+                                {ms.done && <Check size={10} className="text-white" />}
+                              </span>
+                              <span className={`text-sm ${ms.done ? "line-through text-[#5B6570] dark:text-[#9AA5B1]" : "text-[#303841] dark:text-[#EFE8DD]"}`}>
+                                {ms.title}
+                              </span>
+                            </button>
+                          ))}
                         </div>
-                        <span className="text-sm font-semibold" style={{ color: logged ? "#7878A4" : "#EEEEF8" }}>
-                          {logged ? `Logged for ${MF[selectedDate.getMonth()].slice(0,3)} ${selectedDate.getDate()} — tap to undo` : `Log for ${MF[selectedDate.getMonth()].slice(0,3)} ${selectedDate.getDate()}`}
-                        </span>
-                      </button>
-                    );
-                  })()}
+                      )}
+                    </>
+                  )}
                 </>
               )}
 
@@ -1813,26 +1468,119 @@ function DetailModal({
                 </>
               )}
 
-              {workout && (
-                <>
-                  <InfoRow icon="🗓" label="Date">{fmtDateStr(workout.date)}</InfoRow>
-                  <InfoRow icon="🕐" label="Time">{m2d(t2m(workout.startTime))} – {m2d(t2m(workout.endTime))}</InfoRow>
-                  <InfoRow icon="⏱" label="Duration">{t2m(workout.endTime) - t2m(workout.startTime)} min</InfoRow>
-                  {workout.exercises.length > 0 && (
+              {workout && (() => {
+                const wType = workout.workoutType ?? "lift";
+                const durMin = Math.max(0, t2m(workout.endTime) - t2m(workout.startTime));
+                const cardioCalc = wType === "cardio" && workout.cardio
+                  ? formatCardioMetrics({
+                      activity: workout.cardio.activity,
+                      durationMin: durMin,
+                      distanceMiles: workout.cardio.distanceMiles,
+                      floors: workout.cardio.floors,
+                    })
+                  : null;
+                return (
+                  <>
                     <div>
-                      <p className="mb-2" style={labelSty}>Exercises</p>
-                      <div className="divide-y divide-[var(--divider)]">
-                        {workout.exercises.map(ex => (
-                          <div key={ex.id} className="py-2.5 flex items-center justify-between">
-                            <p className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium">{ex.name}</p>
-                            <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">{ex.sets.length} sets · {ex.sets.filter(s => s.done).length} done</p>
-                          </div>
-                        ))}
-                      </div>
+                      <span
+                        className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider"
+                        style={{
+                          backgroundColor: `${WORKOUT_TYPE_META[wType].color}20`,
+                          color: WORKOUT_TYPE_META[wType].color,
+                        }}
+                      >
+                        {WORKOUT_TYPE_META[wType].label}
+                      </span>
                     </div>
-                  )}
-                </>
-              )}
+                    <InfoRow icon="🗓" label="Date">{fmtDateStr(workout.date)}</InfoRow>
+                    <InfoRow icon="🕐" label="Time">{m2d(t2m(workout.startTime))} – {m2d(t2m(workout.endTime))}</InfoRow>
+                    <InfoRow icon="⏱" label="Duration">{durMin} min</InfoRow>
+
+                    {wType === "lift" && workout.exercises.length > 0 && (
+                      <div>
+                        <p className="mb-2" style={labelSty}>Exercises</p>
+                        <div className="divide-y divide-[var(--divider)]">
+                          {workout.exercises.map(ex => (
+                            <div key={ex.id} className="py-2.5 flex items-center justify-between gap-2">
+                              <div>
+                                <p className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium">{ex.name}</p>
+                                {(ex.equipment || ex.laterality) && (
+                                  <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
+                                    {ex.equipment || "Barbell"} · {formatLateralityLabel(ex.laterality)}
+                                  </p>
+                                )}
+                              </div>
+                              <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                                {ex.sets.length} sets · {ex.sets.filter(s => s.done).length} done
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {wType === "cardio" && workout.cardio && (
+                      <>
+                        <InfoRow icon="🏃" label="Activity">{workout.cardio.activity}</InfoRow>
+                        {workout.cardio.distanceMiles !== undefined && (
+                          <InfoRow icon="📍" label="Distance">{workout.cardio.distanceMiles} miles</InfoRow>
+                        )}
+                        {workout.cardio.floors !== undefined && (
+                          <InfoRow icon="🪜" label="Floors">{workout.cardio.floors} floors</InfoRow>
+                        )}
+                        {cardioCalc?.paceLabel && (
+                          <InfoRow icon="⚡" label="Pace / Rate">
+                            {cardioCalc.paceLabel}
+                            {cardioCalc.avgSpeedMph ? ` (${cardioCalc.avgSpeedMph} mph)` : ""}
+                          </InfoRow>
+                        )}
+                        {workout.cardio.inclineOrResistance && (
+                          <InfoRow icon="⛰" label="Incline / Resistance">{workout.cardio.inclineOrResistance}</InfoRow>
+                        )}
+                        {workout.cardio.effort !== undefined && (
+                          <InfoRow icon="🔥" label="Effort (RPE)">{workout.cardio.effort} / 10</InfoRow>
+                        )}
+                        {workout.cardio.calories !== undefined && (
+                          <InfoRow icon="⚡" label="Calories">{workout.cardio.calories} kcal</InfoRow>
+                        )}
+                        {workout.cardio.notes && <InfoRow icon="📝" label="Notes">{workout.cardio.notes}</InfoRow>}
+                      </>
+                    )}
+
+                    {wType === "stretch" && (workout.stretches?.length ?? 0) > 0 && (
+                      <div>
+                        <p className="mb-2" style={labelSty}>Stretches</p>
+                        <div className="divide-y divide-[var(--divider)]">
+                          {workout.stretches!.map(st => (
+                            <div key={st.id} className="py-2.5 flex items-center justify-between gap-2">
+                              <div>
+                                <p className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium">{st.name}</p>
+                                {st.targetArea && (
+                                  <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
+                                    {st.targetArea}{st.holdSeconds ? ` · ${st.holdSeconds}s hold` : ""}
+                                  </p>
+                                )}
+                              </div>
+                              <span className="text-xs font-semibold text-[#76ABAE] tabular-nums">
+                                {st.feelScore}/5 · {FEEL_SCORE_LABELS[st.feelScore]}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {wType === "sport" && workout.sport && (
+                      <>
+                        <InfoRow icon="🏅" label="Sport">{workout.sport.sport}</InfoRow>
+                        <InfoRow icon="🎯" label="Session Type">{workout.sport.sessionType}</InfoRow>
+                        <InfoRow icon="🔥" label="Intensity">{workout.sport.intensity} / 10</InfoRow>
+                        {workout.sport.notes && <InfoRow icon="📝" label="Notes">{workout.sport.notes}</InfoRow>}
+                      </>
+                    )}
+                  </>
+                );
+              })()}
 
               {kind !== "workout" && (
                 <button onClick={() => setEditing(true)}
@@ -1887,14 +1635,18 @@ function BottomNav({ screen, onChange, onAccountClick, onAddClick, username, has
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const items: { id: Screen; icon: React.ElementType; label: string }[] = [
-    { id: "home",     icon: Home,      label: "Home" },
-    { id: "calendar", icon: BarChart3, label: "Calendar" },
-    { id: "fitness",  icon: Dumbbell,  label: "Fitness" },
-    { id: "goals",    icon: Target,    label: "Goals" },
-    { id: "budget",   icon: Wallet,    label: "Budget" },
-    { id: "insights", icon: Sparkles,  label: "Insights" },
+    { id: "home",      icon: Home,                   label: "Home" },
+    { id: "calendar",  icon: Calendar,               label: "Calendar" },
+    { id: "fitness",   icon: Dumbbell,               label: "Fitness" },
+    { id: "nutrition", icon: Apple,                  label: "Nutrition" },
+    { id: "goals",     icon: Target,                 label: "Goals" },
+    { id: "budget",    icon: Wallet,                 label: "Budget" },
+    { id: "insights",  icon: CompassStarOutlineIcon, label: "Insights" },
   ];
-  const current = items.find(i => i.id === screen) ?? items[0];
+  const current =
+    screen === "settings"
+      ? { id: "settings" as Screen, icon: Settings, label: "Settings" }
+      : items.find(i => i.id === screen) ?? items[0];
   const initials = username.slice(0, 2).toUpperCase();
 
   // Close page menu on outside click
@@ -1915,7 +1667,11 @@ function BottomNav({ screen, onChange, onAccountClick, onAddClick, username, has
       <div className="relative flex items-center justify-between gap-4 px-4 py-2.5 rounded-full bg-[#F7F3EC]/85 dark:bg-[#222B36]/85 backdrop-blur-xl border border-[var(--divider)] shadow-xl">
         {/* Left: Account */}
         <button key="account" onClick={() => { setPageMenuOpen(false); onAccountClick(); }}
-          className="w-10 h-10 rounded-full flex items-center justify-center bg-[#E5DDD0] dark:bg-[#151B23] text-[#76ABAE] border border-[var(--divider)] transition-all duration-200 active:scale-[0.98]"
+          className={`w-10 h-10 rounded-full flex items-center justify-center border transition-all duration-200 active:scale-[0.98] ${
+            screen === "settings"
+              ? "bg-[#76ABAE]/22 border-[#76ABAE] text-[#76ABAE] ring-2 ring-[#76ABAE]/35"
+              : "bg-[#E5DDD0] dark:bg-[#151B23] text-[#76ABAE] border-[var(--divider)]"
+          }`}
           style={{ fontSize: 11, fontWeight: 700 }}>
           {initials}
         </button>
@@ -1924,7 +1680,7 @@ function BottomNav({ screen, onChange, onAccountClick, onAddClick, username, has
         <div className="relative" ref={menuRef}>
           <button onClick={() => setPageMenuOpen(!pageMenuOpen)}
             className="flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] border border-[var(--divider)] transition-all duration-200 active:scale-[0.98]">
-            <current.icon size={16} className="text-[#76ABAE]" />
+            <current.icon size={16} strokeWidth={1.8} className="text-[#76ABAE]" />
             <span className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD]">{current.label}</span>
             {hasInsightsDot && screen !== "insights" && (
               <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" aria-hidden="true" />
@@ -1940,7 +1696,7 @@ function BottomNav({ screen, onChange, onAccountClick, onAddClick, username, has
                     className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-left transition-all duration-150 active:scale-[0.97] ${
                       active ? "bg-[#76ABAE]/18" : "hover:bg-black/5 dark:hover:bg-white/5"
                     }`}>
-                    <item.icon size={16} className={active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"} />
+                    <item.icon size={16} strokeWidth={1.8} className={active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"} />
                     <span className={`flex-1 text-xs font-semibold ${active ? "text-[#76ABAE]" : "text-[#303841] dark:text-[#EFE8DD]"}`}>{item.label}</span>
                     {item.id === "insights" && hasInsightsDot && (
                       <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" />
@@ -1973,6 +1729,11 @@ function applyPlannerPayload(
     setGoalLogs: (v: GoalLog[]) => void;
     setGroups: (v: Group[]) => void;
     setActiveWorkout: (v: ActiveWO | null) => void;
+    setCustomExercises: (v: LibraryExercise[]) => void;
+    setCustomStretches: (v: LibraryStretch[]) => void;
+    setUserFoods: (v: FoodItem[]) => void;
+    setSavedMeals: (v: SavedMeal[]) => void;
+    setNutritionGoals: (v: NutritionGoals) => void;
     setShowWorkoutOverlay: (v: boolean) => void;
     setCategories: (v: Category[]) => void;
     setMonthlyBudgetCategories: (v: MonthlyBudgetCategory[]) => void;
@@ -1999,6 +1760,13 @@ function applyPlannerPayload(
     apply.setActiveWorkout(data.activeWorkout as ActiveWO);
     apply.setShowWorkoutOverlay(true);
   }
+  if (Array.isArray(data.customExercises)) apply.setCustomExercises(data.customExercises as LibraryExercise[]);
+  if (Array.isArray(data.customStretches)) apply.setCustomStretches(data.customStretches as LibraryStretch[]);
+  if (Array.isArray(data.userFoods)) apply.setUserFoods(data.userFoods as FoodItem[]);
+  if (Array.isArray(data.savedMeals)) apply.setSavedMeals(data.savedMeals as SavedMeal[]);
+  if (data.nutritionGoals && typeof data.nutritionGoals === "object") {
+    apply.setNutritionGoals({ ...DEFAULT_NUTRITION_GOALS, ...(data.nutritionGoals as Partial<NutritionGoals>) });
+  }
   // ── Budget state ──────────────────────────────────────────────────────────
   if (Array.isArray(data.categories)) apply.setCategories(data.categories as Category[]);
   if (Array.isArray(data.monthlyBudgetCategories)) apply.setMonthlyBudgetCategories(data.monthlyBudgetCategories as MonthlyBudgetCategory[]);
@@ -2018,10 +1786,8 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const [modal, setModal]         = useState<ModalKind | null>(null);
   const [addOpen, setAddOpen]     = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date>(todayDate);
-  const [drillDate, setDrillDate] = useState<Date | null>(null);
   const [showWorkoutOverlay, setShowWorkoutOverlay] = useState(false);
   const [detailItem, setDetailItem] = useState<{ kind: DetailKind; id: string } | null>(null);
-  const [accountOpen, setAccountOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<"idle" | "saving" | "error">("idle");
   const [darkMode, setDarkMode] = useState(() => {
     const saved = localStorage.getItem("darkMode");
@@ -2037,6 +1803,11 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const [goalLogs,    setGoalLogs]    = useState<GoalLog[]>([]);
   const [groups,      setGroups]      = useState<Group[]>(DEFAULT_GROUPS);
   const [activeWorkout, setActiveWorkout] = useState<ActiveWO | null>(null);
+  const [customExercises, setCustomExercises] = useState<LibraryExercise[]>([]);
+  const [customStretches, setCustomStretches] = useState<LibraryStretch[]>([]);
+  const [userFoods, setUserFoods] = useState<FoodItem[]>([]);
+  const [savedMeals, setSavedMeals] = useState<SavedMeal[]>([]);
+  const [nutritionGoals, setNutritionGoals] = useState<NutritionGoals>(DEFAULT_NUTRITION_GOALS);
   
   // New two-tier category system
   const [categories, setCategories] = useState<Category[]>([]);
@@ -2065,7 +1836,8 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     (async () => {
       const apply = {
         setCalEvents, setCalTasks, setCalMeals, setCalWorkouts, setCalGoals,
-        setGoalLogs, setGroups, setActiveWorkout, setShowWorkoutOverlay,
+        setGoalLogs, setGroups, setActiveWorkout, setCustomExercises, setCustomStretches,
+        setUserFoods, setSavedMeals, setNutritionGoals, setShowWorkoutOverlay,
         setCategories, setMonthlyBudgetCategories, setBudgetCategories,
         setBudgetTransactions, setAccounts, setCategoryGroupSets,
         setTransactionItems, setOutlookProjection, setBudgetMetadata,
@@ -2122,6 +1894,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
     const payload: PlannerDataPayload = {
       calEvents, calTasks, calMeals, calWorkouts, calGoals, goalLogs, groups, activeWorkout,
+      customExercises, customStretches, userFoods, savedMeals, nutritionGoals,
       budgetCategories, budgetTransactions, accounts,
       categories, monthlyBudgetCategories, transactionItems, categoryGroupSets,
       outlookProjection, budgetMetadata, surplusCarryovers,
@@ -2137,13 +1910,27 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
     return () => window.clearTimeout(timer);
   }, [loaded, userId, calEvents, calTasks, calMeals, calWorkouts, calGoals, goalLogs, groups, activeWorkout,
+      customExercises, customStretches, userFoods, savedMeals, nutritionGoals,
       categories, monthlyBudgetCategories, budgetCategories, budgetTransactions, accounts,
       categoryGroupSets, transactionItems, outlookProjection, budgetMetadata, surplusCarryovers]);
 
   const openModal = (m: ModalKind) => { setModal(m); setAddOpen(false); };
 
-  const startWorkout = (name: string) => {
-    setActiveWorkout({ name, startedAt: new Date().toISOString(), exercises: [] });
+  const startWorkout = (name: string, workoutType: WorkoutType = "lift") => {
+    setActiveWorkout({
+      name,
+      workoutType,
+      startedAt: new Date().toISOString(),
+      pausedAt: null,
+      accumulatedPausedMs: 0,
+      exercises: [],
+      cardio: workoutType === "cardio" ? { activity: "Run" } : undefined,
+      stretches: workoutType === "stretch" ? [] : undefined,
+      sport:
+        workoutType === "sport"
+          ? { sport: "Basketball", sessionType: "Pickup", intensity: 7 }
+          : undefined,
+    });
     setShowWorkoutOverlay(true);
     setModal(null);
   };
@@ -2152,23 +1939,61 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     if (!activeWorkout) return;
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
-    
-    // Check for custom date/time overrides
-    const dateStr = activeWorkout.customDate || dKey(new Date(activeWorkout.startedAt));
-    const startTime = activeWorkout.customStartTime || (() => {
-      const d = new Date(activeWorkout.startedAt);
-      return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    })();
-    
+
+    // Active Mode locks Date & Start Time to the live startedAt timestamp
+    const startedDate = new Date(activeWorkout.startedAt);
+    const dateStr = dKey(startedDate);
+    const startTime = `${pad(startedDate.getHours())}:${pad(startedDate.getMinutes())}`;
     const endTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-    
-    setCalWorkouts(prev => [...prev, {
-      id: uid(), name: activeWorkout.name,
-      date: dateStr, startTime, endTime,
-      exercises: activeWorkout.exercises,
-    }]);
+
+    const pausedOffset = activeWorkout.accumulatedPausedMs ?? 0;
+    const effectiveEndMs = activeWorkout.pausedAt
+      ? new Date(activeWorkout.pausedAt).getTime()
+      : now.getTime();
+    const activeDurationMin = Math.max(
+      1,
+      Math.round((effectiveEndMs - startedDate.getTime() - pausedOffset) / 60000)
+    );
+
+    const wType: WorkoutType = activeWorkout.workoutType ?? "lift";
+    let finalCardio = activeWorkout.cardio;
+    if (wType === "cardio" && finalCardio) {
+      const calc = formatCardioMetrics({
+        activity: finalCardio.activity,
+        durationMin: activeDurationMin,
+        distanceMiles: finalCardio.distanceMiles,
+        floors: finalCardio.floors,
+      });
+      finalCardio = {
+        ...finalCardio,
+        avgPaceMinPerMile: calc.avgPaceMinPerMile,
+        avgSpeedMph: calc.avgSpeedMph,
+        floorsPerMin: calc.floorsPerMin,
+      };
+    }
+
+    setCalWorkouts(prev => [
+      ...prev,
+      {
+        id: uid(),
+        name: activeWorkout.name,
+        workoutType: wType,
+        date: dateStr,
+        startTime,
+        endTime,
+        exercises: wType === "lift" ? activeWorkout.exercises : [],
+        cardio: wType === "cardio" ? finalCardio : undefined,
+        stretches: wType === "stretch" ? activeWorkout.stretches : undefined,
+        sport: wType === "sport" ? activeWorkout.sport : undefined,
+      },
+    ]);
     setActiveWorkout(null);
     setShowWorkoutOverlay(false);
+    setScreen("fitness");
+  };
+
+  const handleSavePastWorkout = (workout: CalWorkout) => {
+    setCalWorkouts(prev => [...prev, workout]);
     setScreen("fitness");
   };
 
@@ -2205,12 +2030,13 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
   const handleAddEvent = (e: CalEvent) => {
     setCalEvents(p => [...p, e]);
-    setScreen("home");
+    setScreen(prev => (prev === "calendar" ? "calendar" : "home"));
     setTodayTab("all");
+    setSelectedDate(new Date(e.startDate + "T00:00:00"));
   };
   const handleAddTask = (t: CalTask) => {
     setCalTasks(p => [...p, t]);
-    setScreen("home");
+    setScreen(prev => (prev === "calendar" ? "calendar" : "home"));
     setTodayTab("all");
     setSelectedDate(new Date(t.dueDate + "T00:00:00"));
   };
@@ -2282,6 +2108,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     categories,
     budgetCategories,
     accounts,
+    nutritionGoals,
   };
   const activeInsights = detectCrossDomainTrends(insightsDataset).filter(
     t => !dismissedInsightIds.includes(t.id)
@@ -2318,7 +2145,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
                     ? "bg-[#76ABAE]/18 text-[#76ABAE]"
                     : "text-[#5B6570] dark:text-[#9AA5B1] hover:bg-black/5 dark:hover:bg-white/5 hover:text-[#303841] dark:hover:text-[#EFE8DD]",
                 ].join(" ")}>
-                <item.icon size={17} className={active ? "text-[#76ABAE]" : "opacity-80"} />
+                <item.icon size={17} strokeWidth={1.8} className={active ? "text-[#76ABAE]" : "opacity-80"} />
                 <span className="flex-1 text-left">{item.label}</span>
                 {item.id === "insights" && hasNewInsights && (
                   <span className="w-2 h-2 rounded-full bg-[#FF5722]" aria-label="New insights available" />
@@ -2339,11 +2166,26 @@ export default function App({ userId, username, onSignOut }: AppProps) {
         </div>
 
         <div className="px-3 py-4 border-t border-[var(--divider)]">
-          <div onClick={() => setAccountOpen(true)} className="flex items-center gap-3 px-3 py-2 rounded-full hover:bg-black/5 dark:hover:bg-white/5 transition-all duration-200 active:scale-[0.97] cursor-pointer">
-            <div className="w-9 h-9 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] text-[#76ABAE] border border-[var(--divider)] text-[11px] font-bold flex-shrink-0">
+          <div
+            onClick={() => setScreen("settings")}
+            className={`flex items-center gap-3 px-3 py-2 rounded-full transition-all duration-200 active:scale-[0.97] cursor-pointer ${
+              screen === "settings"
+                ? "bg-[#76ABAE]/18 text-[#76ABAE]"
+                : "hover:bg-black/5 dark:hover:bg-white/5"
+            }`}
+          >
+            <div className={`w-9 h-9 rounded-full flex items-center justify-center border text-[11px] font-bold flex-shrink-0 ${
+              screen === "settings"
+                ? "bg-[#76ABAE]/20 border-[#76ABAE] text-[#76ABAE]"
+                : "bg-[#F7F3EC] dark:bg-[#26303D] text-[#76ABAE] border-[var(--divider)]"
+            }`}>
               {username.slice(0, 2).toUpperCase()}
             </div>
-            <span className="flex-1 text-left text-sm font-semibold text-[#303841] dark:text-[#EFE8DD] truncate capitalize">{username}</span>
+            <span className={`flex-1 text-left text-sm font-semibold truncate capitalize ${
+              screen === "settings" ? "text-[#76ABAE]" : "text-[#303841] dark:text-[#EFE8DD]"
+            }`}>
+              {username}
+            </span>
             <button onClick={e => { e.stopPropagation(); setDarkMode(!darkMode); }}
               className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] hover:scale-110 active:scale-[0.97] transition-all duration-150 flex-shrink-0"
               aria-label="Toggle theme">
@@ -2384,10 +2226,69 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
         <div className="max-w-6xl mx-auto px-0 md:px-6 lg:px-10 py-2 md:py-8 pb-28 md:pb-10">
           <div key={screen} className="animate-view-fade">
-          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={username} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} />}
-          {screen === "fitness" && <FitnessView selectedDate={selectedDate} setSelectedDate={setSelectedDate} calMeals={calMeals} calWorkouts={calWorkouts} activeWorkout={activeWorkout} onModal={openModal} onResumeWorkout={() => setShowWorkoutOverlay(true)} onDetail={openDetail} />}
-          {screen === "calendar"   && <MonthView {...sharedProps} onDrillDown={(d: Date) => setDrillDate(d)} onOpenDetail={openDetail} />}
-          {screen === "goals"   && <GoalsView calGoals={calGoals} groups={groups} onModal={openModal} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} />}
+          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={username} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} nutritionGoals={nutritionGoals} />}
+          {screen === "fitness" && (
+            <FitnessView
+              selectedDate={selectedDate}
+              setSelectedDate={setSelectedDate}
+              calMeals={calMeals}
+              calWorkouts={calWorkouts}
+              calEvents={calEvents}
+              calTasks={calTasks}
+              activeWorkout={activeWorkout}
+              onModal={openModal}
+              onResumeWorkout={() => setShowWorkoutOverlay(true)}
+              onDetail={openDetail}
+              nutritionGoals={nutritionGoals}
+            />
+          )}
+          {screen === "nutrition" && (
+            <NutritionView
+              selectedDate={selectedDate}
+              setSelectedDate={setSelectedDate}
+              calMeals={calMeals}
+              nutritionGoals={nutritionGoals}
+              onUpdateNutritionGoals={setNutritionGoals}
+              userFoods={userFoods}
+              onAddUserFood={food => setUserFoods(p => [food, ...p])}
+              onDeleteUserFood={id => setUserFoods(p => p.filter(f => f.id !== id))}
+              savedMeals={savedMeals}
+              onAddSavedMeal={meal => setSavedMeals(p => [meal, ...p])}
+              onDeleteSavedMeal={id => setSavedMeals(p => p.filter(m => m.id !== id))}
+              onAddMeals={entries => setCalMeals(p => [...p, ...entries])}
+              onUpdateMeal={updateMeal}
+              onDeleteMeal={deleteMeal}
+              onDetail={openDetail}
+              calWorkouts={calWorkouts}
+              calEvents={calEvents}
+              calTasks={calTasks}
+            />
+          )}
+          {screen === "calendar" && (
+            <CalendarView
+              selectedDate={selectedDate}
+              setSelectedDate={setSelectedDate}
+              calEvents={calEvents}
+              calTasks={calTasks}
+              calWorkouts={calWorkouts}
+              groups={groups}
+              onToggleTask={id => setCalTasks(p => p.map(t => (t.id === id ? { ...t, done: !t.done } : t)))}
+              onOpenDetail={openDetail}
+              onModal={openModal}
+            />
+          )}
+          {screen === "goals" && (
+            <GoalsView
+              calGoals={calGoals}
+              groups={groups}
+              goalLogs={goalLogs}
+              calEvents={calEvents}
+              onModal={openModal}
+              toggleGoalLog={toggleGoalLog}
+              onUpdateGoal={updateGoal}
+              onDetail={openDetail}
+            />
+          )}
           {screen === "budget"  && <BudgetView 
             categories={categories} 
             monthlyBudgetCategories={monthlyBudgetCategories}
@@ -2424,27 +2325,40 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               initialTab={weeklyReviewReady && activeInsights.length === 0 ? "weekly" : "trends"}
             />
           )}
-          </div>
-
-          {drillDate && (
-            <DayDrillDown
-              day={drillDate}
-              onClose={() => setDrillDate(null)}
-              calEvents={calEvents}
-              calTasks={calTasks}
-              calWorkouts={calWorkouts}
-              groups={groups}
-              onOpenDetail={(kind, id) => { setDrillDate(null); openDetail(kind, id); }}
+          {screen === "settings" && (
+            <SettingsView
+              username={username}
+              userId={userId}
+              syncStatus={syncStatus}
+              darkMode={darkMode}
+              onToggleDarkMode={() => setDarkMode(!darkMode)}
+              notificationSettings={notificationSettings}
+              onSaveNotificationSettings={async (settings) => {
+                await saveNotificationSettings(userId, settings);
+                setNotificationSettings(settings);
+              }}
+              onSignOut={onSignOut}
             />
           )}
+          </div>
         </div>
       </main>
 
-      <BottomNav screen={screen} onChange={setScreen} onAccountClick={() => setAccountOpen(true)} onAddClick={() => setAddOpen(true)} username={username} hasInsightsDot={hasNewInsights} />
+      <BottomNav screen={screen} onChange={setScreen} onAccountClick={() => setScreen("settings")} onAddClick={() => setAddOpen(true)} username={username} hasInsightsDot={hasNewInsights} />
 
         {addOpen && <AddMenu onSelect={openModal} onClose={() => setAddOpen(false)} />}
         {showWorkoutOverlay && activeWorkout && (
-          <WorkoutOverlay activeWorkout={activeWorkout} setActiveWorkout={setActiveWorkout} onComplete={completeWorkout} onCancel={cancelWorkout} />
+          <ActiveWorkoutOverlay
+            activeWorkout={activeWorkout}
+            setActiveWorkout={setActiveWorkout}
+            calWorkouts={calWorkouts}
+            customExercises={customExercises}
+            customStretches={customStretches}
+            onCreateCustomExercise={entry => setCustomExercises(prev => [entry, ...prev])}
+            onCreateCustomStretch={entry => setCustomStretches(prev => [entry, ...prev])}
+            onComplete={completeWorkout}
+            onCancel={cancelWorkout}
+          />
         )}
 
         {detailItem && (
@@ -2462,27 +2376,38 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
         {modal === "event"        && <EventModal        groups={groups} selectedDate={selectedDate} onAdd={handleAddEvent}                         onClose={() => setModal(null)} defaultEventAlert={notificationSettings?.eventDefaultAlert} />}
         {modal === "task"         && <TaskModal         groups={groups} selectedDate={selectedDate} onAdd={handleAddTask}                          onClose={() => setModal(null)} defaultTaskAlert={notificationSettings?.taskDefaultAlert} />}
-        {modal === "meal"         && <MealModal         selectedDate={selectedDate}                 onAdd={m => setCalMeals(p => [...p, m])}       onClose={() => setModal(null)} />}
-        {modal === "goal"         && <GoalModal         groups={groups}                             onAdd={handleAddGoal}                          onClose={() => setModal(null)} />}
-        {modal === "startWorkout" && <StartWorkoutModal                                             onStart={startWorkout}                         onClose={() => setModal(null)} />}
-        {modal === "groups"       && <GroupsModal       groups={groups} setGroups={setGroups}                                                      onClose={() => setModal(null)} />}
-
-        {accountOpen && (
-          <AccountMenu
-            username={username}
-            syncStatus={syncStatus}
-            onSignOut={onSignOut}
-            onClose={() => setAccountOpen(false)}
-            darkMode={darkMode}
-            onToggleDarkMode={() => setDarkMode(!darkMode)}
-            notificationSettings={notificationSettings}
-            onSaveNotificationSettings={async (settings) => {
-              await saveNotificationSettings(userId, settings);
-              setNotificationSettings(settings);
-            }}
-            userId={userId}
+        {modal === "meal" && (
+          <AddFoodModal
+            selectedDate={selectedDate}
+            calMeals={calMeals}
+            userFoods={userFoods}
+            savedMeals={savedMeals}
+            onAddUserFood={food => setUserFoods(p => [food, ...p])}
+            onAddMeals={entries => setCalMeals(p => [...p, ...entries])}
+            onClose={() => setModal(null)}
           />
         )}
+        {modal === "goal"         && <GoalModal         groups={groups}                             onAdd={handleAddGoal}                          onClose={() => setModal(null)} />}
+        {modal === "startWorkout" && (
+          <StartWorkoutModal
+            onStart={startWorkout}
+            onOpenPast={() => setModal("pastWorkout")}
+            onClose={() => setModal(null)}
+          />
+        )}
+        {modal === "pastWorkout" && (
+          <PastWorkoutModal
+            selectedDate={selectedDate}
+            calWorkouts={calWorkouts}
+            customExercises={customExercises}
+            customStretches={customStretches}
+            onCreateCustomExercise={entry => setCustomExercises(prev => [entry, ...prev])}
+            onCreateCustomStretch={entry => setCustomStretches(prev => [entry, ...prev])}
+            onSave={handleSavePastWorkout}
+            onClose={() => setModal(null)}
+          />
+        )}
+        {modal === "groups"       && <GroupsModal       groups={groups} setGroups={setGroups}                                                      onClose={() => setModal(null)} />}
     </div>
   );
 }

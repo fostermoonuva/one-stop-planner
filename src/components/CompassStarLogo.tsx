@@ -2,6 +2,8 @@ export interface CompassStarLogoProps {
   size?: number;
   className?: string;
   animateRays?: boolean;
+  variant?: "filled" | "outline";
+  strokeWidth?: number;
 }
 
 interface RayConfig {
@@ -49,11 +51,40 @@ function polarPoint(angleDeg: number, radius: number): string {
   return `${x},${y}`;
 }
 
+const OUTLINE_POINTS = RAYS.flatMap(ray => [
+  polarPoint(ray.angleDeg, OUTER_R),
+  polarPoint(ray.angleDeg + 36, INNER_R),
+]).join(" ");
+
 export function CompassStarLogo({
   size = 32,
   className = "",
   animateRays = false,
+  variant = "filled",
+  strokeWidth = 1.8,
 }: CompassStarLogoProps) {
+  if (variant === "outline") {
+    // Scale stroke from 24x24 Lucide space into 100x100 viewBox for matching weight
+    const scaledStroke = Number(((strokeWidth * 100) / 24).toFixed(2));
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 100 100"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={scaledStroke}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+        className={`shrink-0 ${className}`.trim()}
+      >
+        <polygon points={OUTLINE_POINTS} />
+      </svg>
+    );
+  }
+
   return (
     <svg
       width={size}
@@ -108,4 +139,8 @@ export function CompassStarLogo({
       })}
     </svg>
   );
+}
+
+export function CompassStarOutlineIcon(props: Omit<CompassStarLogoProps, "variant" | "animateRays">) {
+  return <CompassStarLogo variant="outline" {...props} />;
 }

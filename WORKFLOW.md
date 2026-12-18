@@ -283,7 +283,7 @@ npm run preview
 
 # Ship to GitHub (then Vercel deploys)
 git add .
-git commit -m "Your message here"
+git commit -m "Updated UI, made more dynamic and integrated; added insights; changed color palette; dynamic entrance into app; made a mobile and web version"
 git push
 ```
 

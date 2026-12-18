@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   X,
-  Sparkles,
   TrendingUp,
   Calendar,
   Wallet,
@@ -10,6 +9,7 @@ import {
   Award,
   Check,
 } from "lucide-react";
+import { CompassStarLogo } from "./CompassStarLogo";
 import type {
   InsightsDataset,
   CrossDomainTrend,
@@ -107,7 +107,7 @@ export function InsightsDrawer({
           <div className="flex items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-2.5">
               <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
-                <Sparkles size={15} className="text-[#76ABAE]" />
+                <CompassStarLogo variant="outline" size={16} strokeWidth={1.8} className="text-[#76ABAE]" />
               </span>
               <div>
                 <h2 className="text-lg font-bold tracking-tight">Insights & Reviews</h2>
@@ -278,8 +278,8 @@ export function InsightsDrawer({
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                     Last 7 Days Review
                   </p>
-                  <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
-                    {weekly.startDateStr.slice(5)} – {weekly.endDateStr.slice(5)}
+                  <span className="text-[11px] font-semibold text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                    {weekly.rangeLabel}
                   </span>
                 </div>
 

@@ -1,0 +1,1821 @@
+import { useState, useEffect, useMemo } from "react";
+import {
+  Dumbbell,
+  Activity,
+  Sparkles,
+  Trophy,
+  Play,
+  Pause,
+  Check,
+  Plus,
+  Trash2,
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  Timer,
+  X,
+  Lock,
+  Calendar,
+} from "lucide-react";
+import type {
+  CalWorkout,
+  ActiveWO,
+  WExercise,
+  WSetType,
+  CardioSessionData,
+  StretchEntry,
+  SportSessionData,
+} from "../app/App";
+import { dKey, t2m, m2d, fmtT, uid, MF } from "../app/App";
+import {
+  type WorkoutType,
+  type LiftEquipment,
+  type LiftLaterality,
+  type MuscleGroup,
+  type StretchTargetArea,
+  type LibraryExercise,
+  type LibraryStretch,
+  type SportSessionType,
+  SEED_LIFT_EXERCISES,
+  SEED_STRETCHES,
+  LIFT_EQUIPMENT_OPTIONS,
+  CARDIO_ACTIVITIES,
+  SPORT_OPTIONS,
+  FEEL_SCORE_LABELS,
+  getLiftVariationKey,
+  formatLateralityLabel,
+  formatCardioMetrics,
+  slugifyExerciseName,
+} from "../lib/exerciseLibrary";
+
+export const WORKOUT_TYPE_META: Record<
+  WorkoutType,
+  { label: string; icon: React.ElementType; color: string; desc: string }
+> = {
+  lift:    { label: "Lift",    icon: Dumbbell, color: "#FF5722", desc: "Sets, reps, weight & rest timer" },
+  cardio:  { label: "Cardio",  icon: Activity, color: "#76ABAE", desc: "Distance, floors, pace & RPE" },
+  stretch: { label: "Stretch", icon: Sparkles, color: "#7B6D8D", desc: "Mobility feel score & holds" },
+  sport:   { label: "Sport",   icon: Trophy,   color: "#D99B43", desc: "Match, pickup or practice" },
+};
+
+const MUSCLE_GROUPS: MuscleGroup[] = ["Chest", "Back", "Legs", "Shoulders", "Arms", "Core"];
+const STRETCH_AREAS: StretchTargetArea[] = ["Hamstrings", "Hips", "Shoulders", "Back", "Calves", "Chest"];
+
+// ─── Helper: Previous Lift Session Lookup ────────────────────────────────────
+
+export function getPreviousLiftStats(
+  calWorkouts: CalWorkout[],
+  ex: { exerciseId?: string; name: string; equipment?: LiftEquipment; laterality?: LiftLaterality }
+): { dateLabel: string; summary: string; topWeight: number; topReps: number } | null {
+  const targetKey = getLiftVariationKey(ex);
+  const sorted = [...calWorkouts]
+    .filter(w => (w.workoutType ?? "lift") === "lift")
+    .sort((a, b) => (b.date !== a.date ? b.date.localeCompare(a.date) : b.startTime.localeCompare(a.startTime)));
+
+  for (const wo of sorted) {
+    const match = wo.exercises.find(e => getLiftVariationKey(e) === targetKey);
+    if (!match) continue;
+    const doneSets = match.sets.filter(s => s.done || s.wt > 0 || s.reps > 0);
+    if (doneSets.length === 0) continue;
+
+    const bestSet = doneSets.reduce(
+      (best, cur) => (cur.wt > best.wt || (cur.wt === best.wt && cur.reps > best.reps) ? cur : best),
+      doneSets[0]
+    );
+    const dObj = new Date(wo.date + "T00:00:00");
+    const dateLabel = `${MF[dObj.getMonth()].slice(0, 3)} ${dObj.getDate()}`;
+    const summary = `${bestSet.wt} lb × ${bestSet.reps} · ${doneSets.length} set${doneSets.length === 1 ? "" : "s"}`;
+    return { dateLabel, summary, topWeight: bestSet.wt, topReps: bestSet.reps };
+  }
+  return null;
+}
+
+// ─── Shared Workout Type Picker ──────────────────────────────────────────────
+
+export function WorkoutTypeSelector({
+  value,
+  onChange,
+  compact = false,
+}: {
+  value: WorkoutType;
+  onChange: (t: WorkoutType) => void;
+  compact?: boolean;
+}) {
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      {(Object.keys(WORKOUT_TYPE_META) as WorkoutType[]).map(type => {
+        const meta = WORKOUT_TYPE_META[type];
+        const Icon = meta.icon;
+        const selected = value === type;
+        return (
+          <button
+            key={type}
+            type="button"
+            onClick={() => onChange(type)}
+            className={[
+              "flex flex-col items-start rounded-2xl border text-left transition-all duration-150 active:scale-[0.97]",
+              compact ? "p-2.5 gap-1" : "p-3.5 gap-1.5",
+              selected
+                ? "border-transparent"
+                : "bg-[#EFE8DD]/60 dark:bg-[#1B222C] border-[var(--divider)] hover:border-[#76ABAE]",
+            ].join(" ")}
+            style={
+              selected
+                ? { backgroundColor: `${meta.color}20`, borderColor: meta.color }
+                : undefined
+            }
+          >
+            <div className="flex items-center gap-2">
+              <Icon size={15} style={{ color: meta.color }} />
+              <span
+                className="text-xs font-bold"
+                style={{ color: selected ? meta.color : undefined }}
+              >
+                {meta.label}
+              </span>
+            </div>
+            {!compact && (
+              <span className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] leading-snug">
+                {meta.desc}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── 1. Lift Tracker (Shared by Active & Past Modes) ──────────────────────────
+
+function LiftTracker({
+  exercises,
+  onChange,
+  calWorkouts,
+  customExercises,
+  onCreateCustomExercise,
+  isLive,
+  darkSurface = false,
+}: {
+  exercises: WExercise[];
+  onChange: (next: WExercise[]) => void;
+  calWorkouts: CalWorkout[];
+  customExercises: LibraryExercise[];
+  onCreateCustomExercise: (entry: LibraryExercise) => void;
+  isLive: boolean;
+  darkSurface?: boolean;
+}) {
+  const [pickerOpen, setPickerOpen] = useState(exercises.length === 0);
+  const [search, setSearch] = useState("");
+  const [groupFilter, setGroupFilter] = useState<MuscleGroup | "All">("All");
+  const [selectedEquipment, setSelectedEquipment] = useState<LiftEquipment>("Barbell");
+  const [selectedLaterality, setSelectedLaterality] = useState<LiftLaterality>("both");
+  const [newMuscleGroup, setNewMuscleGroup] = useState<MuscleGroup>("Chest");
+
+  // Rest timer (Live Mode)
+  const [restRemaining, setRestRemaining] = useState<number>(0);
+  const [restDuration, setRestDuration] = useState<number>(90);
+
+  useEffect(() => {
+    if (!isLive || restRemaining <= 0) return;
+    const id = window.setInterval(() => {
+      setRestRemaining(prev => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isLive, restRemaining]);
+
+  const combinedLibrary = useMemo(
+    () => [...customExercises, ...SEED_LIFT_EXERCISES],
+    [customExercises]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return combinedLibrary.filter(item => {
+      if (groupFilter !== "All" && item.muscleGroup !== groupFilter) return false;
+      if (q && !item.name.toLowerCase().includes(q) && !item.muscleGroup.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [combinedLibrary, groupFilter, search]);
+
+  const exactMatchExists = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return combinedLibrary.some(item => item.name.toLowerCase() === q);
+  }, [combinedLibrary, search]);
+
+  const addLibraryExercise = (item: LibraryExercise, eq?: LiftEquipment, lat?: LiftLaterality) => {
+    const finalEq = eq ?? selectedEquipment ?? item.defaultEquipment;
+    const finalLat = lat ?? selectedLaterality ?? item.defaultLaterality;
+    const newEx: WExercise = {
+      id: uid(),
+      exerciseId: item.id,
+      name: item.name,
+      muscleGroup: item.muscleGroup,
+      equipment: finalEq,
+      laterality: finalLat,
+      sets: [{ wt: 0, reps: 0, done: !isLive }],
+    };
+    onChange([...exercises, newEx]);
+    setSearch("");
+    setPickerOpen(false);
+  };
+
+  const handleCreateAndAdd = () => {
+    const trimmed = search.trim();
+    if (!trimmed) return;
+    const mg = groupFilter === "All" ? newMuscleGroup : groupFilter;
+    const entry: LibraryExercise = {
+      id: `custom-${slugifyExerciseName(trimmed)}-${uid()}`,
+      name: trimmed,
+      muscleGroup: mg,
+      defaultEquipment: selectedEquipment,
+      defaultLaterality: selectedLaterality,
+      isCustom: true,
+    };
+    onCreateCustomExercise(entry);
+    addLibraryExercise(entry, selectedEquipment, selectedLaterality);
+  };
+
+  const addSet = (exId: string) =>
+    onChange(
+      exercises.map(ex => {
+        if (ex.id !== exId) return ex;
+        const prev = ex.sets[ex.sets.length - 1];
+        return {
+          ...ex,
+          sets: [...ex.sets, { wt: prev?.wt ?? 0, reps: prev?.reps ?? 0, done: !isLive }],
+        };
+      })
+    );
+
+  const updateSet = (exId: string, si: number, field: "wt" | "reps", val: number) =>
+    onChange(
+      exercises.map(ex =>
+        ex.id !== exId
+          ? ex
+          : { ...ex, sets: ex.sets.map((s, i) => (i !== si ? s : { ...s, [field]: val })) }
+      )
+    );
+
+  const toggleSet = (exId: string, si: number) => {
+    const ex = exercises.find(e => e.id === exId);
+    const isNowDone = !ex?.sets[si]?.done;
+    onChange(
+      exercises.map(e =>
+        e.id !== exId
+          ? e
+          : { ...e, sets: e.sets.map((s, i) => (i !== si ? s : { ...s, done: !s.done })) }
+      )
+    );
+    if (isLive && isNowDone) {
+      setRestRemaining(restDuration);
+    }
+  };
+
+  const deleteSet = (exId: string, si: number) =>
+    onChange(
+      exercises.map(ex =>
+        ex.id !== exId ? ex : { ...ex, sets: ex.sets.filter((_, i) => i !== si) }
+      )
+    );
+
+  const updateSetType = (exId: string, si: number) => {
+    const types: WSetType[] = ["normal", "warmup", "dropset", "failure"];
+    onChange(
+      exercises.map(ex =>
+        ex.id !== exId
+          ? ex
+          : {
+              ...ex,
+              sets: ex.sets.map((s, i) => {
+                if (i !== si) return s;
+                const nextType = types[(types.indexOf(s.type || "normal") + 1) % types.length];
+                return { ...s, type: nextType };
+              }),
+            }
+      )
+    );
+  };
+
+  const updateExerciseMeta = (exId: string, patch: Partial<WExercise>) =>
+    onChange(exercises.map(ex => (ex.id === exId ? { ...ex, ...patch } : ex)));
+
+  const moveExercise = (idx: number, dir: number) => {
+    const next = [...exercises];
+    const target = idx + dir;
+    if (target < 0 || target >= next.length) return;
+    [next[idx], next[target]] = [next[target], next[idx]];
+    onChange(next);
+  };
+
+  const removeExercise = (exId: string) =>
+    onChange(exercises.filter(ex => ex.id !== exId));
+
+  const cardTextCls = darkSurface ? "text-[#EFE8DD]" : "text-[#303841] dark:text-[#EFE8DD]";
+  const mutedTextCls = darkSurface ? "text-[#9AA5B1]" : "text-[#5B6570] dark:text-[#9AA5B1]";
+  const subSurfaceCls = darkSurface
+    ? "bg-[#26303D]/70 border-[var(--divider)]"
+    : "bg-[#EFE8DD]/70 dark:bg-[#1B222C] border-[var(--divider)]";
+
+  return (
+    <div className="space-y-4">
+      {/* Live Rest Timer Bar */}
+      {isLive && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[#26303D] border border-[var(--divider)]">
+          <div className="flex items-center gap-2">
+            <Timer size={14} className={restRemaining > 0 ? "text-[#FF5722]" : "text-[#76ABAE]"} />
+            <span className="text-xs font-semibold text-[#EFE8DD] tabular-nums">
+              {restRemaining > 0 ? `Rest ${fmtT(restRemaining)}` : "Rest Timer"}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {[60, 90, 120].map(sec => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => {
+                  setRestDuration(sec);
+                  setRestRemaining(sec);
+                }}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums transition-all ${
+                  restDuration === sec
+                    ? "bg-[#76ABAE]/25 text-[#76ABAE]"
+                    : "bg-[#1B222C] text-[#9AA5B1] hover:text-[#EFE8DD]"
+                }`}
+              >
+                {sec}s
+              </button>
+            ))}
+            {restRemaining > 0 && (
+              <button
+                type="button"
+                onClick={() => setRestRemaining(0)}
+                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#FF5722]/20 text-[#FF5722]"
+              >
+                Skip
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Added Lift Exercises */}
+      <div className="divide-y divide-[var(--divider)]">
+        {exercises.map((ex, exIdx) => {
+          const prevStats = getPreviousLiftStats(calWorkouts, ex);
+          return (
+            <div key={ex.id} className="py-4 first:pt-1 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className={`font-bold text-sm ${cardTextCls}`}>{ex.name}</p>
+                    {ex.muscleGroup && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#76ABAE]/15 text-[#76ABAE]">
+                        {ex.muscleGroup}
+                      </span>
+                    )}
+                  </div>
+                  {prevStats && (
+                    <p className="text-[11px] font-medium text-[#76ABAE] tabular-nums mt-0.5">
+                      Last ({prevStats.dateLabel}): {prevStats.summary}
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => moveExercise(exIdx, -1)}
+                    disabled={exIdx === 0}
+                    className={`p-1 ${mutedTextCls} disabled:opacity-25`}
+                    aria-label="Move exercise up"
+                  >
+                    <ChevronLeft size={15} className="rotate-90" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveExercise(exIdx, 1)}
+                    disabled={exIdx === exercises.length - 1}
+                    className={`p-1 ${mutedTextCls} disabled:opacity-25`}
+                    aria-label="Move exercise down"
+                  >
+                    <ChevronRight size={15} className="rotate-90" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeExercise(ex.id)}
+                    className="p-1 text-[#FF5722]/70 hover:text-[#FF5722]"
+                    aria-label="Remove exercise"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Tracked Identity Controls: Equipment + Laterality */}
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Equipment"
+                  value={ex.equipment || "Barbell"}
+                  onChange={e => updateExerciseMeta(ex.id, { equipment: e.target.value as LiftEquipment })}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border outline-none ${subSurfaceCls} ${cardTextCls}`}
+                >
+                  {LIFT_EQUIPMENT_OPTIONS.map(eq => (
+                    <option key={eq} value={eq}>
+                      {eq}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateExerciseMeta(ex.id, {
+                      laterality: ex.laterality === "single" ? "both" : "single",
+                    })
+                  }
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${subSurfaceCls} ${
+                    ex.laterality === "single" ? "text-[#D99B43]" : mutedTextCls
+                  }`}
+                >
+                  {formatLateralityLabel(ex.laterality)}
+                </button>
+              </div>
+
+              {/* Sets Table */}
+              {ex.sets.length > 0 && (
+                <div className="grid grid-cols-[3rem_1fr_1fr_3rem] gap-2 px-1">
+                  {["Type", "lbs", "Reps", "✓"].map(h => (
+                    <p
+                      key={h}
+                      className={`text-[10px] font-semibold uppercase tracking-wider text-center ${mutedTextCls}`}
+                    >
+                      {h}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                {ex.sets.map((s, si) => {
+                  const typeLabels: Record<WSetType, string> = {
+                    normal: "N",
+                    warmup: "W",
+                    dropset: "D",
+                    failure: "F",
+                  };
+                  const typeColors: Record<WSetType, string> = {
+                    normal: "#9AA5B1",
+                    warmup: "#D99B43",
+                    dropset: "#76ABAE",
+                    failure: "#FF5722",
+                  };
+                  const t = s.type || "normal";
+                  return (
+                    <div
+                      key={si}
+                      className={`grid grid-cols-[3rem_1fr_1fr_3rem] gap-2 items-center py-1.5 px-2 rounded-xl border ${
+                        s.done
+                          ? "bg-[#76ABAE]/15 border-[#76ABAE]/30"
+                          : subSurfaceCls
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => updateSetType(ex.id, si)}
+                        className="w-8 h-6 rounded-full flex items-center justify-center mx-auto text-[10px] font-bold tabular-nums"
+                        style={{
+                          backgroundColor: `${typeColors[t]}20`,
+                          color: typeColors[t],
+                          border: `1px solid ${typeColors[t]}40`,
+                        }}
+                      >
+                        {typeLabels[t]}
+                        {si + 1}
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        value={s.wt || ""}
+                        onChange={e => updateSet(ex.id, si, "wt", Math.max(0, Number(e.target.value)))}
+                        placeholder="0"
+                        className={`font-bold text-sm text-center rounded-xl py-1.5 outline-none border border-[var(--divider)] tabular-nums w-full ${
+                          darkSurface ? "bg-[#1B222C] text-[#EFE8DD]" : "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                        }`}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        value={s.reps || ""}
+                        onChange={e => updateSet(ex.id, si, "reps", Math.max(0, Number(e.target.value)))}
+                        placeholder="0"
+                        className={`font-bold text-sm text-center rounded-xl py-1.5 outline-none border border-[var(--divider)] tabular-nums w-full ${
+                          darkSurface ? "bg-[#1B222C] text-[#EFE8DD]" : "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                        }`}
+                      />
+                      <div className="flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => toggleSet(ex.id, si)}
+                          className={`w-6 h-6 rounded-full flex items-center justify-center transition-all active:scale-[0.96] ${
+                            s.done ? "bg-[#76ABAE] text-white" : "border border-[var(--divider)]"
+                          }`}
+                          aria-label="Toggle set done"
+                        >
+                          {s.done && <Check size={11} />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteSet(ex.id, si)}
+                          className="p-0.5 text-[#FF5722]/60 hover:text-[#FF5722]"
+                          aria-label="Delete set"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => addSet(ex.id)}
+                  className={`w-full py-2 rounded-full border border-dashed border-[var(--divider)] text-xs font-semibold hover:border-[#76ABAE] transition-colors ${mutedTextCls}`}
+                >
+                  + Add Set
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Hybrid Exercise Search & Custom Creator */}
+      {pickerOpen ? (
+        <div className={`p-4 rounded-2xl border space-y-3 ${subSurfaceCls}`}>
+          <div className="flex items-center justify-between">
+            <p className={`text-xs font-semibold uppercase tracking-wider ${mutedTextCls}`}>
+              Add Exercise
+            </p>
+            {exercises.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPickerOpen(false)}
+                className={`text-xs font-semibold ${mutedTextCls} hover:underline`}
+              >
+                Close
+              </button>
+            )}
+          </div>
+
+          {/* Search input */}
+          <div className="relative">
+            <Search size={14} className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${mutedTextCls}`} />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search 70+ lifts or type a custom name..."
+              className={`w-full rounded-xl pl-9 pr-4 py-2.5 text-sm outline-none border border-[var(--divider)] focus:border-[#76ABAE] ${
+                darkSurface
+                  ? "bg-[#1B222C] text-[#EFE8DD] placeholder:text-[#9AA5B1]/70"
+                  : "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+              }`}
+              autoFocus={exercises.length === 0}
+            />
+          </div>
+
+          {/* Variation defaults: Equipment + Laterality */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <p className={`text-[10px] font-semibold uppercase tracking-wider mb-1 ${mutedTextCls}`}>
+                Equipment
+              </p>
+              <select
+                value={selectedEquipment}
+                onChange={e => setSelectedEquipment(e.target.value as LiftEquipment)}
+                className={`w-full px-3 py-2 rounded-xl text-xs font-semibold border border-[var(--divider)] outline-none ${
+                  darkSurface ? "bg-[#1B222C] text-[#EFE8DD]" : "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                }`}
+              >
+                {LIFT_EQUIPMENT_OPTIONS.map(eq => (
+                  <option key={eq} value={eq}>
+                    {eq}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <p className={`text-[10px] font-semibold uppercase tracking-wider mb-1 ${mutedTextCls}`}>
+                Laterality
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: "both", label: "Both" },
+                    { id: "single", label: "Single Arm/Leg" },
+                  ] as { id: LiftLaterality; label: string }[]
+                ).map(lat => (
+                  <button
+                    key={lat.id}
+                    type="button"
+                    onClick={() => setSelectedLaterality(lat.id)}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-semibold border transition-colors ${
+                      selectedLaterality === lat.id
+                        ? "bg-[#76ABAE]/20 border-[#76ABAE] text-[#76ABAE]"
+                        : `border-[var(--divider)] ${mutedTextCls}`
+                    }`}
+                  >
+                    {lat.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Muscle Group filter pills */}
+          <div className="flex flex-wrap gap-1.5">
+            {(["All", ...MUSCLE_GROUPS] as (MuscleGroup | "All")[]).map(mg => (
+              <button
+                key={mg}
+                type="button"
+                onClick={() => setGroupFilter(mg)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                  groupFilter === mg
+                    ? "bg-[#FF5722]/20 border-[#FF5722] text-[#FF5722]"
+                    : `border-[var(--divider)] ${mutedTextCls}`
+                }`}
+              >
+                {mg}
+              </button>
+            ))}
+          </div>
+
+          {/* 1-tap Create New if no exact match */}
+          {search.trim().length > 0 && !exactMatchExists && (
+            <div className="p-3 rounded-xl border border-[#76ABAE]/40 bg-[#76ABAE]/12 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#76ABAE]">
+                  Save "{search.trim()}" to your library
+                </span>
+                {groupFilter === "All" && (
+                  <select
+                    value={newMuscleGroup}
+                    onChange={e => setNewMuscleGroup(e.target.value as MuscleGroup)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold border border-[var(--divider)] ${
+                      darkSurface ? "bg-[#1B222C] text-[#EFE8DD]" : "bg-[#F7F3EC] dark:bg-[#26303D]"
+                    }`}
+                  >
+                    {MUSCLE_GROUPS.map(mg => (
+                      <option key={mg} value={mg}>
+                        {mg}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleCreateAndAdd}
+                className="w-full py-2 rounded-full text-xs font-bold bg-[#76ABAE] text-[#151B23] active:scale-[0.98] transition-transform"
+              >
+                + Create "{search.trim()}" ({selectedEquipment}, {formatLateralityLabel(selectedLaterality)})
+              </button>
+            </div>
+          )}
+
+          {/* Exercise Picker Results */}
+          <div className="max-h-52 overflow-y-auto divide-y divide-[var(--divider)]" style={{ scrollbarWidth: "none" }}>
+            {filtered.slice(0, 30).map(item => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => addLibraryExercise(item)}
+                className="w-full py-2.5 px-1 flex items-center justify-between gap-2 text-left hover:text-[#76ABAE] transition-colors"
+              >
+                <div className="min-w-0">
+                  <p className={`text-xs font-semibold truncate ${cardTextCls}`}>
+                    {item.name}
+                    {item.isCustom && (
+                      <span className="ml-1.5 text-[10px] font-semibold text-[#76ABAE]">Custom</span>
+                    )}
+                  </p>
+                  <p className={`text-[10px] ${mutedTextCls}`}>
+                    {item.muscleGroup} · default {item.defaultEquipment}
+                  </p>
+                </div>
+                <Plus size={14} className="text-[#76ABAE] flex-shrink-0" />
+              </button>
+            ))}
+            {filtered.length === 0 && (
+              <p className={`py-4 text-center text-xs ${mutedTextCls}`}>
+                No matching lifts—use "+ Create" above to add it permanently.
+              </p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setPickerOpen(true)}
+          className={`w-full py-3 rounded-full border border-dashed border-[var(--divider)] font-semibold text-xs hover:border-[#76ABAE] active:scale-[0.98] transition-all ${mutedTextCls}`}
+        >
+          + Add Exercise
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ─── 2. Cardio Tracker ────────────────────────────────────────────────────────
+
+function CardioTracker({
+  cardio,
+  onChange,
+  durationMin,
+  darkSurface = false,
+}: {
+  cardio: CardioSessionData;
+  onChange: (next: CardioSessionData) => void;
+  durationMin: number;
+  darkSurface?: boolean;
+}) {
+  const isCustomActivity =
+    !CARDIO_ACTIVITIES.includes(cardio.activity as (typeof CARDIO_ACTIVITIES)[number]) ||
+    cardio.activity === "Other";
+  const [customActivityText, setCustomActivityText] = useState(
+    !CARDIO_ACTIVITIES.includes(cardio.activity as (typeof CARDIO_ACTIVITIES)[number])
+      ? cardio.activity
+      : ""
+  );
+
+  const isStairmaster = cardio.activity === "Stairmaster";
+  const calc = formatCardioMetrics({
+    activity: cardio.activity,
+    durationMin,
+    distanceMiles: cardio.distanceMiles,
+    floors: cardio.floors,
+  });
+
+  const cardTextCls = darkSurface ? "text-[#EFE8DD]" : "text-[#303841] dark:text-[#EFE8DD]";
+  const mutedTextCls = darkSurface ? "text-[#9AA5B1]" : "text-[#5B6570] dark:text-[#9AA5B1]";
+  const inputBg = darkSurface
+    ? "bg-[#1B222C] text-[#EFE8DD] placeholder:text-[#9AA5B1]/70"
+    : "bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]";
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className={`text-[11px] font-semibold uppercase tracking-wider mb-2 ${mutedTextCls}`}>
+          Activity
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {CARDIO_ACTIVITIES.map(act => {
+            const active =
+              act === "Other" ? isCustomActivity : cardio.activity === act;
+            return (
+              <button
+                key={act}
+                type="button"
+                onClick={() => {
+                  if (act === "Other") {
+                    onChange({ ...cardio, activity: customActivityText || "Other" });
+                  } else {
+                    onChange({ ...cardio, activity: act });
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                  active
+                    ? "bg-[#76ABAE]/20 border-[#76ABAE] text-[#76ABAE]"
+                    : `border-[var(--divider)] ${mutedTextCls}`
+                }`}
+              >
+                {act}
+              </button>
+            );
+          })}
+        </div>
+        {isCustomActivity && (
+          <input
+            value={customActivityText}
+            onChange={e => {
+              setCustomActivityText(e.target.value);
+              onChange({ ...cardio, activity: e.target.value || "Other" });
+            }}
+            placeholder="Custom cardio activity (e.g. Jump Rope, SkiErg)"
+            className={`mt-2 w-full rounded-xl px-3.5 py-2.5 text-sm outline-none border border-[var(--divider)] focus:border-[#76ABAE] ${inputBg}`}
+          />
+        )}
+      </div>
+
+      {/* Primary Metric: Distance OR Floors + Auto-Calculated Pace / Speed */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {isStairmaster ? (
+          <div>
+            <p className={`text-[11px] font-semibold uppercase tracking-wider mb-1.5 ${mutedTextCls}`}>
+              Floors / Stairs Climbed
+            </p>
+            <input
+              type="number"
+              min={0}
+              value={cardio.floors ?? ""}
+              onChange={e =>
+                onChange({ ...cardio, floors: e.target.value ? Number(e.target.value) : undefined })
+              }
+              placeholder="e.g. 60"
+              className={`w-full rounded-xl px-3.5 py-2.5 text-sm font-semibold tabular-nums outline-none border border-[var(--divider)] focus:border-[#76ABAE] ${inputBg}`}
+            />
+          </div>
+        ) : (
+          <div>
+            <p className={`text-[11px] font-semibold uppercase tracking-wider mb-1.5 ${mutedTextCls}`}>
+              Distance (miles)
+            </p>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={cardio.distanceMiles ?? ""}
+              onChange={e =>
+                onChange({
+                  ...cardio,
+                  distanceMiles: e.target.value ? Number(e.target.value) : undefined,
+                })
+              }
+              placeholder="e.g. 3.1"
+              className={`w-full rounded-xl px-3.5 py-2.5 text-sm font-semibold tabular-nums outline-none border border-[var(--divider)] focus:border-[#76ABAE] ${inputBg}`}
+            />
+          </div>
+        )}
+
+        <div>
+          <p className={`text-[11px] font-semibold uppercase tracking-wider mb-1.5 ${mutedTextCls}`}>
+            Incline / Resistance (optional)
+          </p>
+          <input
+            value={cardio.inclineOrResistance ?? ""}
+            onChange={e => onChange({ ...cardio, inclineOrResistance: e.target.value })}
+            placeholder="e.g. 2.5% incline or Level 8"
+            className={`w-full rounded-xl px-3.5 py-2.5 text-sm outline-none border border-[var(--divider)] focus:border-[#76ABAE] ${inputBg}`}
+          />
+        </div>
+      </div>
+
+      {/* Auto-Computed Pace / Speed Readout */}
+      {calc.paceLabel && (
+        <div className="flex flex-wrap items-center gap-4 px-4 py-3 rounded-2xl border border-[#76ABAE]/30 bg-[#76ABAE]/12 tabular-nums">
+          <div>
+            <p className={`text-[10px] font-semibold uppercase tracking-wider ${mutedTextCls}`}>
+              {isStairmaster ? "Rate" : "Avg Pace"}
+            </p>
+            <p className="text-sm font-bold text-[#76ABAE]">{calc.paceLabel}</p>
+          </div>
+          {calc.avgSpeedMph && (
+            <div>
+              <p className={`text-[10px] font-semibold uppercase tracking-wider ${mutedTextCls}`}>
+                Avg Speed
+              </p>
+              <p className={`text-sm font-bold ${cardTextCls}`}>{calc.avgSpeedMph} mph</p>
+            </div>
+          )}
+          <div>
+            <p className={`text-[10px] font-semibold uppercase tracking-wider ${mutedTextCls}`}>
+              Duration Used
+            </p>
+            <p className={`text-sm font-bold ${cardTextCls}`}>{durationMin} min</p>
+          </div>
+        </div>
+      )}
+
+      {/* Effort (RPE 1-10) & Calories */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <p className={`text-[11px] font-semibold uppercase tracking-wider ${mutedTextCls}`}>
+              Effort (RPE)
+            </p>
+            <span className="text-xs font-bold text-[#FF5722] tabular-nums">
+              {cardio.effort ? `${cardio.effort} / 10` : "Optional"}
+            </span>
+          </div>
+          <div className="grid grid-cols-10 gap-1">
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => onChange({ ...cardio, effort: cardio.effort === n ? undefined : n })}
+                className={`py-1.5 rounded-lg text-[11px] font-bold tabular-nums border transition-colors ${
+                  cardio.effort === n
+                    ? "bg-[#FF5722] border-[#FF5722] text-white"
+                    : `border-[var(--divider)] ${mutedTextCls}`
+                }`}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <p className={`text-[11px] font-semibold uppercase tracking-wider mb-1.5 ${mutedTextCls}`}>
+            Calories (optional)
+          </p>
+          <input
+            type="number"
+            min={0}
+            value={cardio.calories ?? ""}
+            onChange={e =>
+              onChange({ ...cardio, calories: e.target.value ? Number(e.target.value) : undefined })
+            }
+            placeholder="e.g. 320"
+            className={`w-full rounded-xl px-3.5 py-2 text-sm font-semibold tabular-nums outline-none border border-[var(--divider)] focus:border-[#76ABAE] ${inputBg}`}
+          />
+        </div>
+      </div>
+
+      <div>
+        <p className={`text-[11px] font-semibold uppercase tracking-wider mb-1.5 ${mutedTextCls}`}>
+          Notes (optional)
+        </p>
+        <textarea
+          rows={2}
+          value={cardio.notes ?? ""}
+          onChange={e => onChange({ ...cardio, notes: e.target.value })}
+          placeholder="Route, intervals, heart rate, how legs felt..."
+          className={`w-full rounded-xl px-3.5 py-2.5 text-sm outline-none border border-[var(--divider)] focus:border-[#76ABAE] resize-none ${inputBg}`}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ─── 3. Stretch Tracker ───────────────────────────────────────────────────────
+
+function StretchTracker({
+  stretches,
+  onChange,
+  customStretches,
+  onCreateCustomStretch,
+  darkSurface = false,
+}: {
+  stretches: StretchEntry[];
+  onChange: (next: StretchEntry[]) => void;
+  customStretches: LibraryStretch[];
+  onCreateCustomStretch: (entry: LibraryStretch) => void;
+  darkSurface?: boolean;
+}) {
+  const [pickerOpen, setPickerOpen] = useState(stretches.length === 0);
+  const [search, setSearch] = useState("");
+  const [areaFilter, setAreaFilter] = useState<StretchTargetArea | "All">("All");
+  const [newArea, setNewArea] = useState<StretchTargetArea>("Hips");
+
+  const combined = useMemo(
+    () => [...customStretches, ...SEED_STRETCHES],
+    [customStretches]
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return combined.filter(s => {
+      if (areaFilter !== "All" && s.targetArea !== areaFilter) return false;
+      if (q && !s.name.toLowerCase().includes(q) && !s.targetArea.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [combined, areaFilter, search]);
+
+  const exactMatchExists = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return combined.some(s => s.name.toLowerCase() === q);
+  }, [combined, search]);
+
+  const addStretch = (item: LibraryStretch) => {
+    onChange([
+      ...stretches,
+      {
+        id: uid(),
+        stretchId: item.id,
+        name: item.name,
+        targetArea: item.targetArea,
+        feelScore: 3,
+        holdSeconds: item.defaultHoldSeconds,
+      },
+    ]);
+    setSearch("");
+    setPickerOpen(false);
+  };
+
+  const handleCreateAndAdd = () => {
+    const trimmed = search.trim();
+    if (!trimmed) return;
+    const area = areaFilter === "All" ? newArea : areaFilter;
+    const entry: LibraryStretch = {
+      id: `custom-stretch-${slugifyExerciseName(trimmed)}-${uid()}`,
+      name: trimmed,
+      targetArea: area,
+      defaultHoldSeconds: 45,
+      isCustom: true,
+    };
+    onCreateCustomStretch(entry);
+    addStretch(entry);
+  };
+
+  const updateStretch = (id: string, patch: Partial<StretchEntry>) =>
+    onChange(stretches.map(s => (s.id === id ? { ...s, ...patch } : s)));
+
+  const removeStretch = (id: string) =>
+    onChange(stretches.filter(s => s.id !== id));
+
+  const cardTextCls = darkSurface ? "text-[#EFE8DD]" : "text-[#303841] dark:text-[#EFE8DD]";
+  const mutedTextCls = darkSurface ? "text-[#9AA5B1]" : "text-[#5B6570] dark:text-[#9AA5B1]";
+  const subSurfaceCls = darkSurface
+    ? "bg-[#26303D]/70 border-[var(--divider)]"
+    : "bg-[#EFE8DD]/70 dark:bg-[#1B222C] border-[var(--divider)]";
+
+  return (
+    <div className="space-y-4">
+      <div className="divide-y divide-[var(--divider)]">
+        {stretches.map(st => (
+          <div key={st.id} className="py-4 first:pt-1 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className={`text-sm font-bold ${cardTextCls}`}>{st.name}</p>
+                  {st.targetArea && (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#7B6D8D]/20 text-[#7B6D8D]">
+                      {st.targetArea}
+                    </span>
+                  )}
+                </div>
+                <p className={`text-[11px] mt-0.5 ${mutedTextCls}`}>
+                  Feel: <strong className="text-[#76ABAE]">{st.feelScore} — {FEEL_SCORE_LABELS[st.feelScore]}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => removeStretch(st.id)}
+                className="p-1 text-[#FF5722]/70 hover:text-[#FF5722]"
+                aria-label="Remove stretch"
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
+
+            {/* Feel Score 1-5 */}
+            <div>
+              <p className={`text-[10px] font-semibold uppercase tracking-wider mb-1.5 ${mutedTextCls}`}>
+                Mobility Feel Score (1 = Very Tight · 5 = Loose / Fluid)
+              </p>
+              <div className="grid grid-cols-5 gap-1.5">
+                {([1, 2, 3, 4, 5] as const).map(score => {
+                  const active = st.feelScore === score;
+                  return (
+                    <button
+                      key={score}
+                      type="button"
+                      onClick={() => updateStretch(st.id, { feelScore: score })}
+                      className={`py-2 px-1 rounded-xl text-center border transition-all ${
+                        active
+                          ? "bg-[#7B6D8D]/25 border-[#7B6D8D] text-[#EFE8DD]"
+                          : `border-[var(--divider)] ${mutedTextCls}`
+                      }`}
+                    >
+                      <span className={`block text-xs font-bold tabular-nums ${active ? "text-[#7B6D8D] dark:text-[#EFE8DD]" : ""}`}>
+                        {score}
+                      </span>
+                      <span className="block text-[9px] truncate mt-0.5">
+                        {FEEL_SCORE_LABELS[score].split(" ")[0]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Hold Duration */}
+            <div className="flex items-center gap-3">
+              <p className={`text-[11px] font-semibold ${mutedTextCls}`}>Hold Duration (sec)</p>
+              <input
+                type="number"
+                min={0}
+                value={st.holdSeconds ?? ""}
+                onChange={e =>
+                  updateStretch(st.id, {
+                    holdSeconds: e.target.value ? Number(e.target.value) : undefined,
+                  })
+                }
+                placeholder="45"
+                className={`w-24 rounded-xl px-3 py-1.5 text-xs font-bold tabular-nums text-center outline-none border border-[var(--divider)] ${
+                  darkSurface ? "bg-[#1B222C] text-[#EFE8DD]" : "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                }`}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Searchable Stretch Library Picker */}
+      {pickerOpen ? (
+        <div className={`p-4 rounded-2xl border space-y-3 ${subSurfaceCls}`}>
+          <div className="flex items-center justify-between">
+            <p className={`text-xs font-semibold uppercase tracking-wider ${mutedTextCls}`}>
+              Add Stretch
+            </p>
+            {stretches.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPickerOpen(false)}
+                className={`text-xs font-semibold ${mutedTextCls} hover:underline`}
+              >
+                Close
+              </button>
+            )}
+          </div>
+
+          <div className="relative">
+            <Search size={14} className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${mutedTextCls}`} />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search stretches or type a custom one..."
+              className={`w-full rounded-xl pl-9 pr-4 py-2.5 text-sm outline-none border border-[var(--divider)] focus:border-[#7B6D8D] ${
+                darkSurface
+                  ? "bg-[#1B222C] text-[#EFE8DD] placeholder:text-[#9AA5B1]/70"
+                  : "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+              }`}
+              autoFocus={stretches.length === 0}
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {(["All", ...STRETCH_AREAS] as (StretchTargetArea | "All")[]).map(area => (
+              <button
+                key={area}
+                type="button"
+                onClick={() => setAreaFilter(area)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                  areaFilter === area
+                    ? "bg-[#7B6D8D]/25 border-[#7B6D8D] text-[#7B6D8D] dark:text-[#EFE8DD]"
+                    : `border-[var(--divider)] ${mutedTextCls}`
+                }`}
+              >
+                {area}
+              </button>
+            ))}
+          </div>
+
+          {search.trim().length > 0 && !exactMatchExists && (
+            <div className="p-3 rounded-xl border border-[#7B6D8D]/40 bg-[#7B6D8D]/15 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#7B6D8D] dark:text-[#EFE8DD]">
+                  Save "{search.trim()}" to stretch library
+                </span>
+                {areaFilter === "All" && (
+                  <select
+                    value={newArea}
+                    onChange={e => setNewArea(e.target.value as StretchTargetArea)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold border border-[var(--divider)] ${
+                      darkSurface ? "bg-[#1B222C] text-[#EFE8DD]" : "bg-[#F7F3EC] dark:bg-[#26303D]"
+                    }`}
+                  >
+                    {STRETCH_AREAS.map(a => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleCreateAndAdd}
+                className="w-full py-2 rounded-full text-xs font-bold bg-[#7B6D8D] text-white active:scale-[0.98] transition-transform"
+              >
+                + Create "{search.trim()}"
+              </button>
+            </div>
+          )}
+
+          <div className="max-h-52 overflow-y-auto divide-y divide-[var(--divider)]" style={{ scrollbarWidth: "none" }}>
+            {filtered.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => addStretch(item)}
+                className="w-full py-2.5 px-1 flex items-center justify-between gap-2 text-left hover:text-[#76ABAE] transition-colors"
+              >
+                <div className="min-w-0">
+                  <p className={`text-xs font-semibold truncate ${cardTextCls}`}>
+                    {item.name}
+                    {item.isCustom && (
+                      <span className="ml-1.5 text-[10px] font-semibold text-[#7B6D8D]">Custom</span>
+                    )}
+                  </p>
+                  <p className={`text-[10px] ${mutedTextCls}`}>
+                    {item.targetArea} · {item.defaultHoldSeconds}s hold
+                  </p>
+                </div>
+                <Plus size={14} className="text-[#7B6D8D] flex-shrink-0" />
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setPickerOpen(true)}
+          className={`w-full py-3 rounded-full border border-dashed border-[var(--divider)] font-semibold text-xs hover:border-[#7B6D8D] active:scale-[0.98] transition-all ${mutedTextCls}`}
+        >
+          + Add Stretch
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ─── 4. Sport Tracker ─────────────────────────────────────────────────────────
+
+function SportTracker({
+  sport,
+  onChange,
+  darkSurface = false,
+}: {
+  sport: SportSessionData;
+  onChange: (next: SportSessionData) => void;
+  darkSurface?: boolean;
+}) {
+  const isCustomSport =
+    !SPORT_OPTIONS.includes(sport.sport as (typeof SPORT_OPTIONS)[number]) ||
+    sport.sport === "Other";
+  const [customSportText, setCustomSportText] = useState(
+    !SPORT_OPTIONS.includes(sport.sport as (typeof SPORT_OPTIONS)[number])
+      ? sport.sport
+      : ""
+  );
+
+  const mutedTextCls = darkSurface ? "text-[#9AA5B1]" : "text-[#5B6570] dark:text-[#9AA5B1]";
+  const inputBg = darkSurface
+    ? "bg-[#1B222C] text-[#EFE8DD] placeholder:text-[#9AA5B1]/70"
+    : "bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]";
+
+  const SESSION_TYPES: SportSessionType[] = ["Game / Match", "Pickup", "Practice / Drills"];
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className={`text-[11px] font-semibold uppercase tracking-wider mb-2 ${mutedTextCls}`}>
+          Sport
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {SPORT_OPTIONS.map(sp => {
+            const active = sp === "Other" ? isCustomSport : sport.sport === sp;
+            return (
+              <button
+                key={sp}
+                type="button"
+                onClick={() => {
+                  if (sp === "Other") {
+                    onChange({ ...sport, sport: customSportText || "Other" });
+                  } else {
+                    onChange({ ...sport, sport: sp });
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                  active
+                    ? "bg-[#D99B43]/20 border-[#D99B43] text-[#D99B43]"
+                    : `border-[var(--divider)] ${mutedTextCls}`
+                }`}
+              >
+                {sp}
+              </button>
+            );
+          })}
+        </div>
+        {isCustomSport && (
+          <input
+            value={customSportText}
+            onChange={e => {
+              setCustomSportText(e.target.value);
+              onChange({ ...sport, sport: e.target.value || "Other" });
+            }}
+            placeholder="Custom sport (e.g. Ultimate Frisbee, Squash)"
+            className={`mt-2 w-full rounded-xl px-3.5 py-2.5 text-sm outline-none border border-[var(--divider)] focus:border-[#D99B43] ${inputBg}`}
+          />
+        )}
+      </div>
+
+      <div>
+        <p className={`text-[11px] font-semibold uppercase tracking-wider mb-2 ${mutedTextCls}`}>
+          Session Type
+        </p>
+        <div className="grid grid-cols-3 gap-2">
+          {SESSION_TYPES.map(st => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => onChange({ ...sport, sessionType: st })}
+              className={`py-2.5 px-2 rounded-xl text-xs font-semibold border transition-colors ${
+                sport.sessionType === st
+                  ? "bg-[#D99B43]/20 border-[#D99B43] text-[#D99B43]"
+                  : `border-[var(--divider)] ${mutedTextCls}`
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <div className="flex items-center justify-between mb-1.5">
+          <p className={`text-[11px] font-semibold uppercase tracking-wider ${mutedTextCls}`}>
+            Intensity
+          </p>
+          <span className="text-xs font-bold text-[#D99B43] tabular-nums">
+            {sport.intensity} / 10
+          </span>
+        </div>
+        <div className="grid grid-cols-10 gap-1">
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => onChange({ ...sport, intensity: n })}
+              className={`py-1.5 rounded-lg text-[11px] font-bold tabular-nums border transition-colors ${
+                sport.intensity === n
+                  ? "bg-[#D99B43] border-[#D99B43] text-white"
+                  : `border-[var(--divider)] ${mutedTextCls}`
+              }`}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <p className={`text-[11px] font-semibold uppercase tracking-wider mb-1.5 ${mutedTextCls}`}>
+          Notes (score, position, how you felt)
+        </p>
+        <textarea
+          rows={3}
+          value={sport.notes ?? ""}
+          onChange={e => onChange({ ...sport, notes: e.target.value })}
+          placeholder="Won 3-1, played center mid, knees felt strong..."
+          className={`w-full rounded-xl px-3.5 py-2.5 text-sm outline-none border border-[var(--divider)] focus:border-[#D99B43] resize-none ${inputBg}`}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ─── Active Workout Overlay (Live Mode — Locked Start Date & Time) ────────────
+
+export function ActiveWorkoutOverlay({
+  activeWorkout,
+  setActiveWorkout,
+  calWorkouts,
+  customExercises,
+  customStretches,
+  onCreateCustomExercise,
+  onCreateCustomStretch,
+  onComplete,
+  onCancel,
+}: {
+  activeWorkout: ActiveWO;
+  setActiveWorkout: (w: ActiveWO | null) => void;
+  calWorkouts: CalWorkout[];
+  customExercises: LibraryExercise[];
+  customStretches: LibraryStretch[];
+  onCreateCustomExercise: (e: LibraryExercise) => void;
+  onCreateCustomStretch: (s: LibraryStretch) => void;
+  onComplete: () => void;
+  onCancel: () => void;
+}) {
+  const [, setTick] = useState(0);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+
+  const isPaused = Boolean(activeWorkout.pausedAt);
+
+  useEffect(() => {
+    if (isPaused) return;
+    const id = window.setInterval(() => setTick(t => t + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [isPaused]);
+
+  const startedMs = new Date(activeWorkout.startedAt).getTime();
+  const pausedOffsetMs = activeWorkout.accumulatedPausedMs ?? 0;
+  const effectiveNowMs = activeWorkout.pausedAt
+    ? new Date(activeWorkout.pausedAt).getTime()
+    : Date.now();
+  const elapsedSecs = Math.max(0, Math.floor((effectiveNowMs - startedMs - pausedOffsetMs) / 1000));
+  const durationMin = Math.max(1, Math.round(elapsedSecs / 60));
+
+  const startDateObj = new Date(activeWorkout.startedAt);
+  const startHHMM = `${String(startDateObj.getHours()).padStart(2, "0")}:${String(
+    startDateObj.getMinutes()
+  ).padStart(2, "0")}`;
+
+  const workoutType: WorkoutType = activeWorkout.workoutType ?? "lift";
+  const typeMeta = WORKOUT_TYPE_META[workoutType];
+
+  const togglePause = () => {
+    if (activeWorkout.pausedAt) {
+      const pauseDelta = Math.max(0, Date.now() - new Date(activeWorkout.pausedAt).getTime());
+      setActiveWorkout({
+        ...activeWorkout,
+        pausedAt: null,
+        accumulatedPausedMs: (activeWorkout.accumulatedPausedMs ?? 0) + pauseDelta,
+      });
+    } else {
+      setActiveWorkout({
+        ...activeWorkout,
+        pausedAt: new Date().toISOString(),
+      });
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#151B23] text-[#EFE8DD]">
+      {/* Header: Locked Date & Start Time + Ticking Elapsed Clock + Pause/Resume */}
+      <div className="px-5 pt-8 pb-4 flex-shrink-0 border-b border-[var(--divider)]">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 mb-1">
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
+                style={{ backgroundColor: `${typeMeta.color}25`, color: typeMeta.color }}
+              >
+                <typeMeta.icon size={11} />
+                {typeMeta.label} · Live
+              </span>
+              {isPaused && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#D99B43]/20 text-[#D99B43]">
+                  Paused
+                </span>
+              )}
+            </div>
+            <input
+              value={activeWorkout.name}
+              onChange={e => setActiveWorkout({ ...activeWorkout, name: e.target.value })}
+              className="bg-transparent text-[#EFE8DD] font-bold tracking-tight leading-tight outline-none w-full text-xl"
+            />
+            <div className="inline-flex items-center gap-1.5 mt-1.5 text-xs text-[#9AA5B1] tabular-nums">
+              <Lock size={11} className="text-[#76ABAE]" />
+              <span>
+                Started {MF[startDateObj.getMonth()].slice(0, 3)} {startDateObj.getDate()} · {m2d(t2m(startHHMM))} (locked)
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={togglePause}
+              className="w-10 h-10 rounded-2xl flex items-center justify-center bg-[#26303D] border border-[var(--divider)] text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.96] transition-all"
+              aria-label={isPaused ? "Resume timer" : "Pause timer"}
+            >
+              {isPaused ? <Play size={16} className="text-[#76ABAE]" /> : <Pause size={16} />}
+            </button>
+            <div className="rounded-2xl px-3.5 py-2 text-center bg-[#26303D] border border-[var(--divider)]">
+              <p className="font-mono font-bold leading-none tabular-nums text-[#FF5722] text-lg">
+                {fmtT(elapsedSecs)}
+              </p>
+              <p className="text-[10px] font-semibold text-[#9AA5B1] mt-1">elapsed</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Scrollable Modality Body */}
+      <div className="flex-1 overflow-y-auto px-5 py-4 pb-36" style={{ scrollbarWidth: "none" }}>
+        {workoutType === "lift" && (
+          <LiftTracker
+            exercises={activeWorkout.exercises}
+            onChange={exercises => setActiveWorkout({ ...activeWorkout, exercises })}
+            calWorkouts={calWorkouts}
+            customExercises={customExercises}
+            onCreateCustomExercise={onCreateCustomExercise}
+            isLive={true}
+            darkSurface={true}
+          />
+        )}
+
+        {workoutType === "cardio" && (
+          <CardioTracker
+            cardio={activeWorkout.cardio ?? { activity: "Run" }}
+            onChange={cardio => setActiveWorkout({ ...activeWorkout, cardio })}
+            durationMin={durationMin}
+            darkSurface={true}
+          />
+        )}
+
+        {workoutType === "stretch" && (
+          <StretchTracker
+            stretches={activeWorkout.stretches ?? []}
+            onChange={stretches => setActiveWorkout({ ...activeWorkout, stretches })}
+            customStretches={customStretches}
+            onCreateCustomStretch={onCreateCustomStretch}
+            darkSurface={true}
+          />
+        )}
+
+        {workoutType === "sport" && (
+          <SportTracker
+            sport={
+              activeWorkout.sport ?? {
+                sport: "Basketball",
+                sessionType: "Pickup",
+                intensity: 7,
+              }
+            }
+            onChange={sport => setActiveWorkout({ ...activeWorkout, sport })}
+            darkSurface={true}
+          />
+        )}
+      </div>
+
+      {/* Sticky Footer Controls */}
+      <div
+        className="absolute bottom-0 left-0 right-0 px-5 pb-7 pt-4 space-y-2"
+        style={{ background: "linear-gradient(to top, #151B23 70%, transparent)" }}
+      >
+        <button
+          type="button"
+          onClick={onComplete}
+          className="w-full py-3.5 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white font-bold text-base transition-all duration-200 active:scale-[0.98]"
+        >
+          Finish Workout
+        </button>
+        {confirmCancel ? (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="flex-1 py-2.5 rounded-full font-bold text-sm bg-[#FF5722]/20 text-[#FF5722] active:scale-[0.98]"
+            >
+              Discard Session
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmCancel(false)}
+              className="flex-1 py-2.5 rounded-full font-semibold text-sm bg-[#26303D] text-[#9AA5B1] active:scale-[0.98]"
+            >
+              Keep Going
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmCancel(true)}
+            className="w-full py-1.5 text-sm font-semibold text-[#9AA5B1] hover:text-[#EFE8DD] transition-colors"
+          >
+            Cancel workout
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Dedicated Past Workout Screen (Retroactive Mode — Zero Live Timers) ──────
+
+export function PastWorkoutModal({
+  selectedDate,
+  calWorkouts,
+  customExercises,
+  customStretches,
+  onCreateCustomExercise,
+  onCreateCustomStretch,
+  onSave,
+  onClose,
+}: {
+  selectedDate: Date;
+  calWorkouts: CalWorkout[];
+  customExercises: LibraryExercise[];
+  customStretches: LibraryStretch[];
+  onCreateCustomExercise: (e: LibraryExercise) => void;
+  onCreateCustomStretch: (s: LibraryStretch) => void;
+  onSave: (workout: CalWorkout) => void;
+  onClose: () => void;
+}) {
+  const [date, setDate] = useState(dKey(selectedDate));
+  const [startTime, setStartTime] = useState("17:00");
+  const [endTime, setEndTime] = useState("17:45");
+  const [workoutType, setWorkoutType] = useState<WorkoutType>("lift");
+  const [name, setName] = useState("");
+
+  const [exercises, setExercises] = useState<WExercise[]>([]);
+  const [cardio, setCardio] = useState<CardioSessionData>({ activity: "Run" });
+  const [stretches, setStretches] = useState<StretchEntry[]>([]);
+  const [sport, setSport] = useState<SportSessionData>({
+    sport: "Basketball",
+    sessionType: "Pickup",
+    intensity: 7,
+  });
+
+  const startMin = t2m(startTime);
+  const endMin = t2m(endTime);
+  const calculatedDuration = Math.max(0, endMin - startMin);
+  const isValidDuration = calculatedDuration > 0;
+
+  const defaultName =
+    workoutType === "lift"
+      ? "Strength Session"
+      : workoutType === "cardio"
+      ? `${cardio.activity} Session`
+      : workoutType === "stretch"
+      ? "Mobility & Stretch"
+      : `${sport.sport} (${sport.sessionType})`;
+
+  const handleSave = () => {
+    if (!isValidDuration) return;
+    const finalName = name.trim() || defaultName;
+
+    let finalCardio = cardio;
+    if (workoutType === "cardio") {
+      const calc = formatCardioMetrics({
+        activity: cardio.activity,
+        durationMin: calculatedDuration,
+        distanceMiles: cardio.distanceMiles,
+        floors: cardio.floors,
+      });
+      finalCardio = {
+        ...cardio,
+        avgPaceMinPerMile: calc.avgPaceMinPerMile,
+        avgSpeedMph: calc.avgSpeedMph,
+        floorsPerMin: calc.floorsPerMin,
+      };
+    }
+
+    onSave({
+      id: uid(),
+      name: finalName,
+      workoutType,
+      date,
+      startTime,
+      endTime,
+      exercises: workoutType === "lift" ? exercises : [],
+      cardio: workoutType === "cardio" ? finalCardio : undefined,
+      stretches: workoutType === "stretch" ? stretches : undefined,
+      sport: workoutType === "sport" ? sport : undefined,
+    });
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="w-full md:max-w-2xl rounded-t-3xl md:rounded-2xl glass-modal md:mx-4 flex flex-col max-h-[90vh]"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="px-6 pt-5 pb-3.5 border-b border-[var(--divider)] flex items-center justify-between flex-shrink-0">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
+              <Calendar size={15} className="text-[#76ABAE]" />
+            </span>
+            <div>
+              <h3 className="text-base font-bold tracking-tight text-[#303841] dark:text-[#EFE8DD]">
+                Log Past Workout
+              </h3>
+              <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
+                Retroactive entry · automatically calculates total duration
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]"
+            aria-label="Close"
+          >
+            <X size={14} className="text-[#5B6570] dark:text-[#9AA5B1]" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5" style={{ scrollbarWidth: "none" }}>
+          {/* Date, Start Time, End Time + Calculated Duration */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+            <div className="sm:col-span-2">
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Date
+              </p>
+              <input
+                type="date"
+                value={date}
+                onChange={e => setDate(e.target.value)}
+                className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]"
+              />
+            </div>
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Start Time
+              </p>
+              <input
+                type="time"
+                value={startTime}
+                onChange={e => setStartTime(e.target.value)}
+                className="w-full rounded-xl px-3 py-2.5 text-sm outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]"
+              />
+            </div>
+            <div>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                End Time
+              </p>
+              <input
+                type="time"
+                value={endTime}
+                onChange={e => setEndTime(e.target.value)}
+                className="w-full rounded-xl px-3 py-2.5 text-sm outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-[#EFE8DD]/70 dark:bg-[#1B222C] border border-[var(--divider)]">
+            <span className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1]">
+              Calculated Duration
+            </span>
+            <span
+              className={`text-xs font-bold tabular-nums ${
+                isValidDuration ? "text-[#76ABAE]" : "text-[#FF5722]"
+              }`}
+            >
+              {isValidDuration ? `${calculatedDuration} min` : "End time must be after start time"}
+            </span>
+          </div>
+
+          {/* Workout Type Selection */}
+          <div>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+              Workout Type
+            </p>
+            <WorkoutTypeSelector value={workoutType} onChange={setWorkoutType} compact />
+          </div>
+
+          {/* Optional Session Title */}
+          <div>
+            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+              Session Title (optional)
+            </p>
+            <input
+              value={name}
+              onChange={e => setName(e.target.value)}
+              placeholder={defaultName}
+              className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]"
+            />
+          </div>
+
+          {/* Modality-Specific Fields (No Live Timers) */}
+          <div className="pt-2 border-t border-[var(--divider)]">
+            {workoutType === "lift" && (
+              <LiftTracker
+                exercises={exercises}
+                onChange={setExercises}
+                calWorkouts={calWorkouts}
+                customExercises={customExercises}
+                onCreateCustomExercise={onCreateCustomExercise}
+                isLive={false}
+              />
+            )}
+            {workoutType === "cardio" && (
+              <CardioTracker
+                cardio={cardio}
+                onChange={setCardio}
+                durationMin={calculatedDuration}
+              />
+            )}
+            {workoutType === "stretch" && (
+              <StretchTracker
+                stretches={stretches}
+                onChange={setStretches}
+                customStretches={customStretches}
+                onCreateCustomStretch={onCreateCustomStretch}
+              />
+            )}
+            {workoutType === "sport" && (
+              <SportTracker sport={sport} onChange={setSport} />
+            )}
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-4 border-t border-[var(--divider)] flex-shrink-0">
+          <button
+            type="button"
+            disabled={!isValidDuration}
+            onClick={handleSave}
+            className="w-full py-3 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-40 transition-all active:scale-[0.98]"
+          >
+            Save Past Workout
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

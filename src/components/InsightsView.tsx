@@ -1,8 +1,9 @@
 import { useState } from "react";
 import {
-  Sparkles,
   TrendingUp,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Wallet,
   Dumbbell,
   Flame,
@@ -10,6 +11,7 @@ import {
   Check,
   X,
 } from "lucide-react";
+import { CompassStarLogo } from "./CompassStarLogo";
 import type {
   InsightsDataset,
   CrossDomainTrend,
@@ -66,13 +68,17 @@ export default function InsightsView({
   initialTab = "trends",
 }: InsightsViewProps) {
   const [activeTab, setActiveTab] = useState<InsightsSubTab>(initialTab);
+  const [weekOffset, setWeekOffset] = useState<number>(0);
   const [monthOffset, setMonthOffset] = useState<0 | -1>(0);
   const [reviewDay, setReviewDay] = useState<number>(() => getPreferredWeeklyReviewDay());
+
+  const weeklyRefDate = new Date();
+  weeklyRefDate.setDate(weeklyRefDate.getDate() + weekOffset * 7);
 
   const allTrends = detectCrossDomainTrends(dataset);
   const activeTrends = allTrends.filter(t => !dismissedIds.includes(t.id));
   const readiness = getTrendReadiness(dataset);
-  const weekly = getWeeklyOverview(dataset);
+  const weekly = getWeeklyOverview(dataset, weeklyRefDate);
   const monthly = getMonthlyOverview(dataset, { monthOffset });
 
   const handleReviewDayChange = (nextDay: number) => {
@@ -140,7 +146,7 @@ export default function InsightsView({
           <div className="space-y-6">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Sparkles size={15} className="text-[#76ABAE]" />
+                <CompassStarLogo variant="outline" size={16} strokeWidth={1.8} className="text-[#76ABAE]" />
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                   Cross-Domain Correlations
                 </p>
@@ -252,13 +258,41 @@ export default function InsightsView({
             {/* Left: Last 7 Days Review + Review Day Preference */}
             <div className="lg:col-span-7 pb-6 lg:pb-0 lg:pr-8 space-y-6">
               <div>
-                <div className="flex items-center justify-between mb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                     Week in Review
                   </p>
-                  <span className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
-                    {weekly.startDateStr.slice(5)} – {weekly.endDateStr.slice(5)}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {weekOffset < 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setWeekOffset(0)}
+                        className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#76ABAE]/15 text-[#76ABAE] hover:bg-[#76ABAE]/25 transition-colors"
+                      >
+                        This Week
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setWeekOffset(w => w - 1)}
+                      aria-label="Previous week"
+                      className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+                    >
+                      <ChevronLeft size={13} />
+                    </button>
+                    <span className="px-2.5 py-1 rounded-full text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] tabular-nums">
+                      {weekly.rangeLabel}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={weekOffset >= 0}
+                      onClick={() => setWeekOffset(w => Math.min(0, w + 1))}
+                      aria-label="Next week"
+                      className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] disabled:opacity-35"
+                    >
+                      <ChevronRight size={13} />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-5 py-5 border-y border-[var(--divider)]">

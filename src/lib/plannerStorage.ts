@@ -9,6 +9,11 @@ export interface PlannerDataPayload {
   goalLogs: unknown[];
   groups: unknown[];
   activeWorkout: unknown | null;
+  customExercises?: unknown[];
+  customStretches?: unknown[];
+  userFoods?: unknown[];
+  savedMeals?: unknown[];
+  nutritionGoals?: unknown | null;
   budgetCategories: unknown[];
   budgetTransactions: unknown[];
   accounts: unknown[];

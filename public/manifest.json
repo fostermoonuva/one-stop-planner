@@ -4,7 +4,15 @@
   "description": "Unified life planner",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0B0B10",
-  "theme_color": "#6366F1",
-  "orientation": "portrait"
+  "background_color": "#EFE8DD",
+  "theme_color": "#303841",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/Logo.jpeg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
 }

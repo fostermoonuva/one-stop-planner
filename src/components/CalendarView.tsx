@@ -1,0 +1,1177 @@
+import { useState, useEffect, useRef } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Settings,
+  Calendar as CalendarIcon,
+  Check,
+  Clock,
+  Dumbbell,
+  Layers,
+} from "lucide-react";
+import type {
+  CalEvent,
+  CalTask,
+  CalWorkout,
+  DetailKind,
+  Group,
+  ModalKind,
+} from "../app/App";
+import {
+  addDays,
+  dKey,
+  DF,
+  DS,
+  eventApplies,
+  gColor,
+  gName,
+  isToday,
+  m2d,
+  MF,
+  nextOccurrenceDate,
+  subtaskStats,
+  t2m,
+  taskApplies,
+  todayDate,
+  upcomingLabel,
+} from "../app/App";
+
+export type CalendarViewMode = "day" | "week" | "month";
+
+export interface CalendarViewProps {
+  selectedDate: Date;
+  setSelectedDate: (d: Date) => void;
+  calEvents: CalEvent[];
+  calTasks: CalTask[];
+  calWorkouts: CalWorkout[];
+  groups: Group[];
+  onToggleTask: (taskId: string) => void;
+  onOpenDetail: (kind: DetailKind, id: string) => void;
+  onModal: (m: ModalKind) => void;
+}
+
+type WorkloadLevel = "light" | "moderate" | "busy" | null;
+
+interface DayWorkload {
+  level: WorkloadLevel;
+  label: "Light" | "Moderate" | "Busy" | null;
+  color: string | null;
+  totalEvents: number;
+  totalTasks: number;
+  totalHours: number;
+}
+
+interface TimelineEntry {
+  id: string;
+  title: string;
+  startMin: number;
+  endMin: number;
+  type: "event" | "task" | "workout";
+  color: string;
+  done?: boolean;
+  subtitle?: string;
+}
+
+interface LaidOutEntry extends TimelineEntry {
+  col: number;
+  totalCols: number;
+}
+
+type UpcomingRow = {
+  key: string;
+  kind: "event" | "task";
+  date: Date;
+  title: string;
+  timeLabel?: string;
+  color: string;
+  id: string;
+};
+
+const SHOW_WORKOUTS_STORAGE_KEY = "osp_cal_show_workouts";
+const TL_START = 0;
+const TL_END = 24 * 60;
+const TL_HEIGHT = TL_END - TL_START; // 1px per minute = 1440px
+
+function getDayWorkload(d: Date, calEvents: CalEvent[], calTasks: CalTask[]): DayWorkload {
+  const events = calEvents.filter(e => eventApplies(e, d));
+  const tasks = calTasks.filter(t => taskApplies(t, d));
+
+  let totalMinutes = 0;
+  events.forEach(e => {
+    const startMin = t2m(e.startTime);
+    const endMin = t2m(e.endTime);
+    if (endMin > startMin) totalMinutes += endMin - startMin;
+    else if (endMin === startMin) totalMinutes += 60;
+  });
+  tasks.forEach(t => {
+    if (t.dueTime) totalMinutes += 30;
+  });
+
+  const totalHours = totalMinutes / 60;
+  let level: WorkloadLevel = null;
+  if (totalHours === 0) level = null;
+  else if (totalHours <= 2) level = "light";
+  else if (totalHours <= 6) level = "moderate";
+  else level = "busy";
+
+  const label =
+    level === "light" ? "Light" : level === "moderate" ? "Moderate" : level === "busy" ? "Busy" : null;
+  const color =
+    level === "light" ? "#76ABAE" : level === "moderate" ? "#D99B43" : level === "busy" ? "#FF5722" : null;
+
+  return {
+    level,
+    label,
+    color,
+    totalEvents: events.length,
+    totalTasks: tasks.length,
+    totalHours,
+  };
+}
+
+function layoutTimelineEntries(items: TimelineEntry[]): LaidOutEntry[] {
+  if (!items.length) return [];
+  const sorted = [...items].sort((a, b) => a.startMin - b.startMin);
+  const res: LaidOutEntry[] = sorted.map(x => ({ ...x, col: 0, totalCols: 1 }));
+  const colEnds: number[] = [];
+  for (const r of res) {
+    let placed = false;
+    for (let c = 0; c < colEnds.length; c++) {
+      if (colEnds[c] <= r.startMin) {
+        r.col = c;
+        colEnds[c] = r.endMin;
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      r.col = colEnds.length;
+      colEnds.push(r.endMin);
+    }
+  }
+  for (const r of res) {
+    const mx = res.reduce(
+      (m, q) => (q !== r && q.startMin < r.endMin && q.endMin > r.startMin ? Math.max(m, q.col + 1) : m),
+      r.col + 1
+    );
+    r.totalCols = mx;
+  }
+  return res;
+}
+
+function getWeekDays(anchor: Date): Date[] {
+  const start = addDays(anchor, -anchor.getDay());
+  start.setHours(0, 0, 0, 0);
+  return Array.from({ length: 7 }, (_, i) => addDays(start, i));
+}
+
+function formatWeekTitle(weekDays: Date[]): string {
+  const first = weekDays[0];
+  const last = weekDays[6];
+  const m1 = MF[first.getMonth()].slice(0, 3);
+  const m2 = MF[last.getMonth()].slice(0, 3);
+  if (first.getFullYear() !== last.getFullYear()) {
+    return `${m1} ${first.getDate()}, ${first.getFullYear()} – ${m2} ${last.getDate()}, ${last.getFullYear()}`;
+  }
+  if (first.getMonth() !== last.getMonth()) {
+    return `${m1} ${first.getDate()} – ${m2} ${last.getDate()}, ${last.getFullYear()}`;
+  }
+  return `${m1} ${first.getDate()} – ${last.getDate()}, ${first.getFullYear()}`;
+}
+
+export function CalendarView({
+  selectedDate,
+  setSelectedDate,
+  calEvents,
+  calTasks,
+  calWorkouts,
+  groups,
+  onToggleTask,
+  onOpenDetail,
+  onModal,
+}: CalendarViewProps) {
+  const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
+  const [viewMonthDate, setViewMonthDate] = useState<Date>(
+    () => new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
+  );
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showWorkouts, setShowWorkouts] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(SHOW_WORKOUTS_STORAGE_KEY);
+      return saved === null ? true : saved === "true";
+    } catch {
+      return true;
+    }
+  });
+
+  const addMenuRef = useRef<HTMLDivElement>(null);
+  const settingsRef = useRef<HTMLDivElement>(null);
+  const dayScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setViewMonthDate(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
+  }, [selectedDate]);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (addMenuRef.current && !addMenuRef.current.contains(e.target as Node)) {
+        setAddMenuOpen(false);
+      }
+      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
+        setSettingsOpen(false);
+      }
+    };
+    if (addMenuOpen || settingsOpen) {
+      document.addEventListener("mousedown", onDocClick);
+      return () => document.removeEventListener("mousedown", onDocClick);
+    }
+  }, [addMenuOpen, settingsOpen]);
+
+  const today = todayDate();
+  const todayStr = dKey(today);
+  const weekDays = getWeekDays(selectedDate);
+
+  const isCurrentPeriod =
+    viewMode === "day"
+      ? dKey(selectedDate) === todayStr
+      : viewMode === "week"
+      ? weekDays.some(d => dKey(d) === todayStr)
+      : viewMonthDate.getFullYear() === today.getFullYear() &&
+        viewMonthDate.getMonth() === today.getMonth();
+
+  const handleStep = (delta: -1 | 1) => {
+    if (viewMode === "day") {
+      const next = addDays(selectedDate, delta);
+      setSelectedDate(next);
+      setViewMonthDate(new Date(next.getFullYear(), next.getMonth(), 1));
+    } else if (viewMode === "week") {
+      const next = addDays(selectedDate, delta * 7);
+      setSelectedDate(next);
+      setViewMonthDate(new Date(next.getFullYear(), next.getMonth(), 1));
+    } else {
+      const nextMonth = new Date(viewMonthDate.getFullYear(), viewMonthDate.getMonth() + delta, 1);
+      setViewMonthDate(nextMonth);
+    }
+  };
+
+  const handleJumpToday = () => {
+    const t = todayDate();
+    setSelectedDate(t);
+    setViewMonthDate(new Date(t.getFullYear(), t.getMonth(), 1));
+  };
+
+  const openDayViewFor = (d: Date) => {
+    const normalized = new Date(d);
+    normalized.setHours(0, 0, 0, 0);
+    setSelectedDate(normalized);
+    setViewMonthDate(new Date(normalized.getFullYear(), normalized.getMonth(), 1));
+    setViewMode("day");
+  };
+
+  const toggleShowWorkouts = () => {
+    setShowWorkouts(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SHOW_WORKOUTS_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage failures
+      }
+      return next;
+    });
+  };
+
+  const headerTitle =
+    viewMode === "month"
+      ? `${MF[viewMonthDate.getMonth()]} ${viewMonthDate.getFullYear()}`
+      : viewMode === "week"
+      ? formatWeekTitle(weekDays)
+      : `${DF[selectedDate.getDay()]}, ${MF[selectedDate.getMonth()].slice(0, 3)} ${selectedDate.getDate()}`;
+
+  // Auto-scroll Day View timeline on mount / date / mode switch
+  useEffect(() => {
+    if (viewMode !== "day") return;
+    const el = dayScrollRef.current;
+    if (!el) return;
+    if (isToday(selectedDate)) {
+      const nowHour = new Date().getHours();
+      el.scrollTop = Math.max(0, (nowHour - 1) * 60);
+    } else {
+      el.scrollTop = 8 * 60;
+    }
+  }, [viewMode, selectedDate]);
+
+  // ── Month Grid Data ──
+  const year = viewMonthDate.getFullYear();
+  const month = viewMonthDate.getMonth();
+  const firstDay = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const monthCells: (number | null)[] = [
+    ...Array(firstDay).fill(null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ];
+  while (monthCells.length % 7 !== 0) monthCells.push(null);
+
+  // ── Upcoming Events & Tasks feed ──
+  const upcoming: UpcomingRow[] = [];
+  calEvents.forEach(e => {
+    const d = nextOccurrenceDate(e.startDate, e.endDate, e.repeatDays, today);
+    if (!d) return;
+    upcoming.push({
+      key: `e-${e.id}`,
+      kind: "event",
+      date: d,
+      id: e.id,
+      title: e.title,
+      timeLabel: e.startTime ? m2d(t2m(e.startTime)) : undefined,
+      color: gColor(groups, e.groupId),
+    });
+  });
+  calTasks.forEach(t => {
+    const d = nextOccurrenceDate(t.dueDate, undefined, t.repeatDays, today);
+    if (!d) return;
+    upcoming.push({
+      key: `t-${t.id}`,
+      kind: "task",
+      date: d,
+      id: t.id,
+      title: t.title,
+      timeLabel: t.dueTime ? m2d(t2m(t.dueTime)) : undefined,
+      color: gColor(groups, t.groupId),
+    });
+  });
+  upcoming.sort(
+    (a, b) => a.date.getTime() - b.date.getTime() || (a.timeLabel ?? "").localeCompare(b.timeLabel ?? "")
+  );
+  const visibleUpcoming = upcoming.slice(0, 30);
+
+  // ── Day View Data ──
+  const dayEvents = calEvents
+    .filter(e => eventApplies(e, selectedDate))
+    .sort((a, b) => t2m(a.startTime) - t2m(b.startTime));
+  const dayTasks = calTasks.filter(t => taskApplies(t, selectedDate));
+  const untimedDayTasks = dayTasks.filter(t => !t.dueTime);
+  const timedDayTasks = dayTasks.filter(t => !!t.dueTime);
+  const dayWorkouts = showWorkouts ? calWorkouts.filter(w => w.date === dKey(selectedDate)) : [];
+  const dayWorkload = getDayWorkload(selectedDate, calEvents, calTasks);
+
+  const timelineItems: TimelineEntry[] = [];
+  dayEvents.forEach(e => {
+    const sM = t2m(e.startTime);
+    const eM = t2m(e.endTime) || sM + 60;
+    timelineItems.push({
+      id: e.id,
+      title: e.title,
+      startMin: sM,
+      endMin: Math.max(eM, sM + 30),
+      type: "event",
+      color: gColor(groups, e.groupId),
+      subtitle: e.notes ? e.notes.split("\n")[0] : gName(groups, e.groupId) !== "None" ? gName(groups, e.groupId) : undefined,
+    });
+  });
+  timedDayTasks.forEach(t => {
+    const sM = t2m(t.dueTime);
+    const st = subtaskStats(t.subtasks);
+    timelineItems.push({
+      id: t.id,
+      title: t.title,
+      startMin: sM,
+      endMin: sM + 30,
+      type: "task",
+      color: gColor(groups, t.groupId),
+      done: t.done,
+      subtitle: st ? `${st.done}/${st.total} subtasks` : "Task due",
+    });
+  });
+  dayWorkouts.forEach(w => {
+    const sM = t2m(w.startTime);
+    const eM = t2m(w.endTime) || sM + 60;
+    timelineItems.push({
+      id: w.id,
+      title: w.name,
+      startMin: sM,
+      endMin: Math.max(eM, sM + 30),
+      type: "workout",
+      color: "#FF5722",
+      subtitle:
+        w.workoutType === "cardio"
+          ? w.cardio?.activity || "Cardio"
+          : w.workoutType === "stretch"
+          ? `${w.stretches?.length ?? 0} stretches`
+          : w.workoutType === "sport"
+          ? w.sport?.sport || "Sport"
+          : `${w.exercises.length} exercise${w.exercises.length !== 1 ? "s" : ""}`,
+    });
+  });
+
+  const now = new Date();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  return (
+    <div className="flex flex-col h-full overflow-hidden">
+      {/* ── Unified Editorial Calendar Header ── */}
+      <div className="px-4 md:px-2 pt-6 md:pt-2 pb-4 flex-shrink-0 border-b border-[var(--divider)] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Left: Arrows + Period Title */}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-1 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => handleStep(-1)}
+                aria-label={`Previous ${viewMode}`}
+                className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] active:scale-[0.97] transition-all duration-150"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleStep(1)}
+                aria-label={`Next ${viewMode}`}
+                className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] active:scale-[0.97] transition-all duration-150"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Calendar
+              </p>
+              <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-xl sm:text-2xl md:text-3xl truncate">
+                {headerTitle}
+              </h1>
+            </div>
+          </div>
+
+          {/* Right Controls: Today + View Switcher + Add + Settings */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleJumpToday}
+              className={[
+                "px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all duration-150 active:scale-[0.97]",
+                isCurrentPeriod
+                  ? "bg-[#F7F3EC] dark:bg-[#26303D] border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                  : "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]",
+              ].join(" ")}
+            >
+              Today
+            </button>
+
+            {/* Day | Week | Month Segmented Toggle */}
+            <div className="inline-flex rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
+              {(["day", "week", "month"] as CalendarViewMode[]).map(mode => {
+                const active = viewMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setViewMode(mode)}
+                    className={[
+                      "px-3 py-1 rounded-full text-xs font-semibold capitalize transition-all duration-150 active:scale-[0.97]",
+                      active
+                        ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                        : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]",
+                    ].join(" ")}
+                  >
+                    {mode}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Direct + Add Button (Event or Task) */}
+            <div className="relative" ref={addMenuRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setAddMenuOpen(o => !o);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white text-xs font-bold transition-all duration-150 active:scale-[0.97]"
+              >
+                <Plus size={13} /> Add
+              </button>
+              {addMenuOpen && (
+                <div className="absolute right-0 mt-2 w-48 rounded-2xl bg-[#F7F3EC] dark:bg-[#222B36] border border-[var(--divider)] shadow-xl p-1.5 z-40 animate-modal-pop">
+                  <div className="px-3 py-1.5 border-b border-[var(--divider)] mb-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                      For {MF[selectedDate.getMonth()].slice(0, 3)} {selectedDate.getDate()}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddMenuOpen(false);
+                      onModal("event");
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                  >
+                    <span className="w-6 h-6 rounded-full flex items-center justify-center bg-[#4D6D82]/15 text-[#4D6D82]">
+                      <CalendarIcon size={12} />
+                    </span>
+                    New Event
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddMenuOpen(false);
+                      onModal("task");
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                  >
+                    <span className="w-6 h-6 rounded-full flex items-center justify-center bg-[#76ABAE]/18 text-[#76ABAE]">
+                      <Check size={12} />
+                    </span>
+                    New Task
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Calendar Settings Gear */}
+            <div className="relative" ref={settingsRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddMenuOpen(false);
+                  setSettingsOpen(o => !o);
+                }}
+                aria-label="Calendar settings"
+                className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] active:scale-[0.97] transition-all duration-150"
+              >
+                <Settings size={14} />
+              </button>
+              {settingsOpen && (
+                <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-[#F7F3EC] dark:bg-[#222B36] border border-[var(--divider)] shadow-xl p-3.5 z-40 space-y-3 animate-modal-pop">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                    Calendar Settings
+                  </p>
+
+                  <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
+                    <span className="flex items-center gap-2 text-xs font-medium text-[#303841] dark:text-[#EFE8DD]">
+                      <Dumbbell size={13} className="text-[#FF5722]" />
+                      Show workouts in schedule
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={showWorkouts}
+                      onChange={toggleShowWorkouts}
+                      className="accent-[#76ABAE] w-4 h-4 rounded cursor-pointer"
+                    />
+                  </label>
+
+                  <div className="pt-2 border-t border-[var(--divider)] space-y-1.5">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                      Daily Workload Thresholds
+                    </p>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="flex items-center gap-1.5 text-[#303841] dark:text-[#EFE8DD]">
+                        <span className="w-2 h-2 rounded-full bg-[#76ABAE]" /> Light
+                      </span>
+                      <span className="text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">≤ 2 hrs</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="flex items-center gap-1.5 text-[#303841] dark:text-[#EFE8DD]">
+                        <span className="w-2 h-2 rounded-full bg-[#D99B43]" /> Moderate
+                      </span>
+                      <span className="text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">2 – 6 hrs</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="flex items-center gap-1.5 text-[#303841] dark:text-[#EFE8DD]">
+                        <span className="w-2 h-2 rounded-full bg-[#FF5722]" /> Busy
+                      </span>
+                      <span className="text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">&gt; 6 hrs</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      onModal("groups");
+                    }}
+                    className="w-full flex items-center justify-center gap-1.5 py-2 rounded-full text-xs font-semibold bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] transition-colors"
+                  >
+                    <Layers size={12} className="text-[#76ABAE]" />
+                    Manage Calendar Groups
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Sub-bar: Workload legend (Month/Week) or selected day status */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-4">
+            {[
+              ["Light", "#76ABAE"],
+              ["Moderate", "#D99B43"],
+              ["Busy", "#FF5722"],
+            ].map(([label, color]) => (
+              <div key={label} className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
+                <span className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1]">{label}</span>
+              </div>
+            ))}
+          </div>
+          {viewMode === "day" && (
+            <div className="flex items-center gap-2">
+              {dayWorkload.label && dayWorkload.color && (
+                <span
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D]"
+                  style={{ color: dayWorkload.color }}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: dayWorkload.color }} />
+                  {dayWorkload.label} · {dayWorkload.totalHours.toFixed(1)}h
+                </span>
+              )}
+              <span className="text-[11px] font-medium text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                {dayEvents.length} event{dayEvents.length !== 1 ? "s" : ""} · {dayTasks.length} task
+                {dayTasks.length !== 1 ? "s" : ""}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ═══ MAIN VIEW BODY ═══ */}
+      <div
+        key={viewMode}
+        className="flex-1 overflow-y-auto px-4 md:px-2 pb-6 animate-view-fade"
+        style={{ scrollbarWidth: "none" }}
+      >
+        {/* ─── MONTH VIEW ─── */}
+        {viewMode === "month" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--divider)]">
+            <div className="lg:col-span-8 py-5 lg:pr-7">
+              <div className="grid grid-cols-7 pb-2 border-b border-[var(--divider)]">
+                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => (
+                  <div
+                    key={i}
+                    className="text-center text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]"
+                  >
+                    {d}
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7 border-l border-[var(--divider)]">
+                {monthCells.map((day, i) => {
+                  if (!day) {
+                    return (
+                      <div
+                        key={i}
+                        className="min-h-[68px] md:min-h-[82px] border-r border-b border-[var(--divider)]"
+                      />
+                    );
+                  }
+                  const d = new Date(year, month, day);
+                  const isSel = dKey(d) === dKey(selectedDate);
+                  const isTod = isToday(d);
+                  const info = getDayWorkload(d, calEvents, calTasks);
+                  const isPast = dKey(d) < todayStr;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => openDayViewFor(d)}
+                      className={[
+                        "relative min-h-[68px] md:min-h-[82px] p-1.5 flex flex-col items-center justify-center border-r border-b border-[var(--divider)] transition-all duration-150 active:scale-[0.97] hover:bg-[#F7F3EC] dark:hover:bg-[#26303D]",
+                        isTod ? "bg-[#76ABAE]/12" : "",
+                        isSel && !isTod ? "ring-1 ring-inset ring-[#FF5722]/75" : "",
+                        isSel && isTod ? "ring-1 ring-inset ring-[#76ABAE]" : "",
+                      ].join(" ")}
+                    >
+                      <span
+                        className={[
+                          "absolute top-1.5 right-1.5 leading-none text-xs tabular-nums",
+                          isTod
+                            ? "px-1.5 py-0.5 rounded-full bg-[#76ABAE] text-white font-bold"
+                            : isSel
+                            ? "font-bold text-[#FF5722]"
+                            : isPast
+                            ? "text-[#5B6570]/55 dark:text-[#9AA5B1]/55"
+                            : "font-medium text-[#303841] dark:text-[#EFE8DD]",
+                        ].join(" ")}
+                      >
+                        {day}
+                      </span>
+
+                      <div className="flex flex-col items-center justify-center gap-1 mt-3 max-w-full">
+                        {info.totalEvents > 0 && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full leading-tight bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] tabular-nums truncate max-w-full">
+                            {info.totalEvents} Event{info.totalEvents !== 1 ? "s" : ""}
+                          </span>
+                        )}
+                        <div className="flex items-center gap-1">
+                          {info.color && (
+                            <span
+                              className="w-2 h-2 rounded-full"
+                              style={{ backgroundColor: info.color }}
+                              title={info.label ? `${info.label} (${info.totalHours.toFixed(1)}h)` : undefined}
+                            />
+                          )}
+                          {info.totalTasks > 0 && (
+                            <span className="text-[10px] font-medium text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                              {info.totalTasks}t
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Upcoming Events & Tasks Agenda */}
+            <div className="lg:col-span-4 py-5 lg:pl-7">
+              <p className="mb-4 text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Upcoming Events & Tasks
+              </p>
+              {visibleUpcoming.length === 0 ? (
+                <div className="py-6 text-sm text-[#5B6570] dark:text-[#9AA5B1]">Nothing upcoming</div>
+              ) : (
+                <div className="relative pl-5 space-y-4">
+                  <div className="absolute left-[5px] top-2 bottom-2 w-px bg-[var(--divider)]" />
+                  {visibleUpcoming.map(row => {
+                    const accent = row.kind === "event" ? "#4D6D82" : "#76ABAE";
+                    return (
+                      <button
+                        key={row.key}
+                        type="button"
+                        onClick={() => onOpenDetail(row.kind, row.id)}
+                        className="relative w-full flex items-start justify-between gap-3 text-left group cursor-pointer"
+                      >
+                        <span
+                          className="absolute -left-5 top-1.5 w-2.5 h-2.5 rounded-full ring-4 ring-[#EFE8DD] dark:ring-[#1B222C]"
+                          style={{ backgroundColor: accent }}
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] transition-colors truncate">
+                            {row.title}
+                          </p>
+                          <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-0.5">
+                            {upcomingLabel(row.date)} · {MF[row.date.getMonth()].slice(0, 3)}{" "}
+                            {row.date.getDate()}
+                            {row.timeLabel ? ` · ${row.timeLabel}` : ""}
+                          </p>
+                        </div>
+                        <span
+                          className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] flex-shrink-0"
+                          style={{ color: accent }}
+                        >
+                          {row.kind === "event" ? "Event" : "Task"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ─── WEEK VIEW ─── */}
+        {viewMode === "week" && (
+          <div className="py-5">
+            <div className="grid grid-cols-1 lg:grid-cols-7 divide-y lg:divide-y-0 lg:divide-x divide-[var(--divider)] border-y lg:border border-[var(--divider)] lg:rounded-2xl overflow-hidden">
+              {weekDays.map(day => {
+                const key = dKey(day);
+                const isTod = key === todayStr;
+                const isSel = key === dKey(selectedDate);
+                const wl = getDayWorkload(day, calEvents, calTasks);
+                const events = calEvents
+                  .filter(e => eventApplies(e, day))
+                  .sort((a, b) => t2m(a.startTime) - t2m(b.startTime));
+                const tasks = calTasks
+                  .filter(t => taskApplies(t, day))
+                  .sort((a, b) => Number(a.done) - Number(b.done) || t2m(a.dueTime) - t2m(b.dueTime));
+                const workouts = showWorkouts ? calWorkouts.filter(w => w.date === key) : [];
+                const totalCount = events.length + tasks.length + workouts.length;
+
+                return (
+                  <div
+                    key={key}
+                    onClick={() => openDayViewFor(day)}
+                    className={[
+                      "min-w-0 p-3.5 lg:p-3 flex flex-col gap-2.5 cursor-pointer transition-colors hover:bg-[#F7F3EC]/65 dark:hover:bg-[#26303D]/55 lg:min-h-[380px]",
+                      isTod ? "bg-[#76ABAE]/8" : "",
+                      isSel && !isTod ? "bg-[#FF5722]/[0.04]" : "",
+                    ].join(" ")}
+                  >
+                    {/* Day header */}
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--divider)]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                          {DS[day.getDay()]}
+                        </span>
+                        <span
+                          className={[
+                            "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold tabular-nums",
+                            isTod
+                              ? "bg-[#76ABAE] text-white"
+                              : isSel
+                              ? "bg-[#FF5722]/15 text-[#FF5722] border border-[#FF5722]/40"
+                              : "text-[#303841] dark:text-[#EFE8DD]",
+                          ].join(" ")}
+                        >
+                          {day.getDate()}
+                        </span>
+                      </div>
+
+                      {wl.label && wl.color ? (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] flex-shrink-0"
+                          style={{ color: wl.color }}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: wl.color }} />
+                          {wl.label}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-[#5B6570]/60 dark:text-[#9AA5B1]/60">Free</span>
+                      )}
+                    </div>
+
+                    {/* Items list */}
+                    {totalCount === 0 ? (
+                      <p className="text-xs text-[#5B6570]/65 dark:text-[#9AA5B1]/65 py-2">
+                        No scheduled items
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5 min-w-0">
+                        {events.map(ev => {
+                          const c = gColor(groups, ev.groupId);
+                          return (
+                            <button
+                              key={`ev-${ev.id}`}
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                onOpenDetail("event", ev.id);
+                              }}
+                              className="w-full text-left px-2.5 py-1.5 rounded-xl bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] hover:border-[#76ABAE] transition-colors min-w-0"
+                              style={{ borderLeft: `3px solid ${c}` }}
+                            >
+                              <p className="text-[10px] font-semibold tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
+                                {ev.startTime ? m2d(t2m(ev.startTime)) : "All day"}
+                              </p>
+                              <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] truncate">
+                                {ev.title}
+                              </p>
+                            </button>
+                          );
+                        })}
+
+                        {tasks.map(t => {
+                          const c = gColor(groups, t.groupId);
+                          return (
+                            <div
+                              key={`tk-${t.id}`}
+                              onClick={e => {
+                                e.stopPropagation();
+                                onOpenDetail("task", t.id);
+                              }}
+                              className="flex items-start gap-2 px-2.5 py-1.5 rounded-xl bg-[#F7F3EC]/70 dark:bg-[#26303D]/70 border border-[var(--divider)] hover:border-[#76ABAE] transition-colors cursor-pointer min-w-0"
+                            >
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  onToggleTask(t.id);
+                                }}
+                                aria-label={`Toggle ${t.title}`}
+                                className="mt-0.5 w-4 h-4 rounded-full border flex-shrink-0 flex items-center justify-center transition-colors"
+                                style={{
+                                  borderColor: t.done ? "#76ABAE" : c,
+                                  backgroundColor: t.done ? "#76ABAE" : "transparent",
+                                }}
+                              >
+                                {t.done && <Check size={9} className="text-white" />}
+                              </button>
+                              <div className="min-w-0 flex-1">
+                                <p
+                                  className={`text-xs font-medium truncate ${
+                                    t.done
+                                      ? "line-through text-[#5B6570] dark:text-[#9AA5B1]"
+                                      : "text-[#303841] dark:text-[#EFE8DD]"
+                                  }`}
+                                >
+                                  {t.title}
+                                </p>
+                                {t.dueTime && (
+                                  <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                                    {m2d(t2m(t.dueTime))}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {workouts.map(w => (
+                          <button
+                            key={`wo-${w.id}`}
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              onOpenDetail("workout", w.id);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-xl bg-[#FF5722]/10 border border-[#FF5722]/25 hover:border-[#FF5722] transition-colors min-w-0"
+                          >
+                            <p className="text-[10px] font-semibold text-[#FF5722] tabular-nums">
+                              {w.startTime ? m2d(t2m(w.startTime)) : "Workout"}
+                            </p>
+                            <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] truncate">
+                              {w.name}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ─── DAY VIEW ─── */}
+        {viewMode === "day" && (
+          <div className="py-5 space-y-6">
+            {/* Untimed / Due Today Tasks Section */}
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Check size={14} className="text-[#76ABAE]" />
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                    Untimed & Anytime Tasks
+                  </p>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#76ABAE] tabular-nums">
+                    {untimedDayTasks.length}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onModal("event")}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#4D6D82] active:scale-[0.97] transition-all"
+                  >
+                    <Plus size={12} className="text-[#4D6D82]" /> Event
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onModal("task")}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.97] transition-all"
+                  >
+                    <Plus size={12} className="text-[#76ABAE]" /> Task
+                  </button>
+                </div>
+              </div>
+
+              {untimedDayTasks.length === 0 ? (
+                <div className="py-4 px-4 rounded-2xl border border-dashed border-[var(--divider)] text-xs text-[#5B6570] dark:text-[#9AA5B1] flex items-center justify-between">
+                  <span>No untimed tasks due on this day.</span>
+                  <button
+                    type="button"
+                    onClick={() => onModal("task")}
+                    className="font-semibold text-[#76ABAE] hover:underline"
+                  >
+                    + Add Task
+                  </button>
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--divider)] border-y border-[var(--divider)]">
+                  {untimedDayTasks.map(t => {
+                    const c = gColor(groups, t.groupId);
+                    const st = subtaskStats(t.subtasks);
+                    return (
+                      <div
+                        key={t.id}
+                        onClick={() => onOpenDetail("task", t.id)}
+                        className="py-2.5 flex items-center gap-3 cursor-pointer group"
+                      >
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            onToggleTask(t.id);
+                          }}
+                          aria-label={`Toggle ${t.title}`}
+                          className="w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center transition-all active:scale-[0.92]"
+                          style={{
+                            borderColor: t.done ? "#76ABAE" : c,
+                            backgroundColor: t.done ? "#76ABAE" : "transparent",
+                          }}
+                        >
+                          {t.done && <Check size={11} className="text-white animate-check-pop" />}
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={`text-sm font-medium truncate transition-colors ${
+                              t.done
+                                ? "line-through text-[#5B6570] dark:text-[#9AA5B1]"
+                                : "text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE]"
+                            }`}
+                          >
+                            {t.title}
+                          </p>
+                          {t.groupId && gName(groups, t.groupId) !== "None" && (
+                            <p className="text-[11px] font-medium mt-0.5" style={{ color: c }}>
+                              {gName(groups, t.groupId)}
+                            </p>
+                          )}
+                        </div>
+                        {st && (
+                          <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                            {st.done}/{st.total}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* 24-Hour Scrollable Timeline */}
+            <section className="pt-4 border-t border-[var(--divider)] space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Clock size={14} className="text-[#4D6D82]" />
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                    Hourly Schedule · 12 AM – 11:59 PM
+                  </p>
+                </div>
+                <span className="text-[11px] font-semibold text-[#5B6570] dark:text-[#9AA5B1]">
+                  {isToday(selectedDate) ? "Live Time" : "8:00 AM Focus"}
+                </span>
+              </div>
+
+              <div
+                ref={dayScrollRef}
+                className="rounded-2xl border border-[var(--divider)] bg-[#F7F3EC]/55 dark:bg-[#151B23]/65 overflow-y-auto overflow-x-hidden"
+                style={{ height: 520, scrollbarWidth: "none" }}
+              >
+                <div className="p-3">
+                  <DayTimeline
+                    items={timelineItems}
+                    nowMin={isToday(selectedDate) ? nowMinutes : undefined}
+                    onItemClick={(id, type) =>
+                      onOpenDetail(
+                        type === "event" ? "event" : type === "workout" ? "workout" : "task",
+                        id
+                      )
+                    }
+                  />
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Editorial 24h Day Timeline ───────────────────────────────────────────────
+function DayTimeline({
+  items,
+  nowMin,
+  onItemClick,
+}: {
+  items: TimelineEntry[];
+  nowMin?: number;
+  onItemClick: (id: string, type: TimelineEntry["type"]) => void;
+}) {
+  const laidOut = layoutTimelineEntries(items);
+  const hours = Array.from({ length: 24 }, (_, h) => h);
+
+  return (
+    <div className="relative" style={{ height: TL_HEIGHT, minHeight: TL_HEIGHT }}>
+      {hours.map(h => (
+        <div
+          key={h}
+          className="absolute left-0 right-0 flex items-start gap-2.5"
+          style={{ top: h * 60 }}
+        >
+          <span className="w-12 text-right flex-shrink-0 leading-none text-[10px] font-semibold text-[#5B6570] dark:text-[#9AA5B1] tabular-nums pt-0.5">
+            {h === 12 ? "12 PM" : h > 12 ? `${h - 12} PM` : h === 0 ? "12 AM" : `${h} AM`}
+          </span>
+          <div className="flex-1 border-t border-[var(--divider)] mt-1" />
+        </div>
+      ))}
+
+      {nowMin !== undefined && nowMin >= TL_START && nowMin < TL_END && (
+        <div
+          className="absolute left-0 right-0 flex items-center z-20 pointer-events-none"
+          style={{ top: nowMin }}
+        >
+          <span className="w-2.5 h-2.5 rounded-full bg-[#FF5722] flex-shrink-0 ml-[46px]" />
+          <div className="flex-1 h-[1.5px] bg-[#FF5722]" />
+        </div>
+      )}
+
+      {laidOut.map(item => {
+        const top = item.startMin;
+        const height = Math.max(item.endMin - item.startMin, 28);
+        const isTask = item.type === "task";
+        const isEvent = item.type === "event";
+        return (
+          <button
+            key={`${item.type}-${item.id}`}
+            type="button"
+            onClick={() => onItemClick(item.id, item.type)}
+            style={{
+              position: "absolute",
+              top,
+              height,
+              left: `calc(54px + ${item.col / item.totalCols} * (100% - 54px))`,
+              width: `calc(${1 / item.totalCols} * (100% - 54px) - 4px)`,
+              borderLeft: `3.5px solid ${item.color}`,
+            }}
+            className={[
+              "text-left rounded-xl px-2.5 py-1 border border-[var(--divider)] overflow-hidden transition-all hover:border-[#76ABAE] active:scale-[0.99]",
+              isEvent || item.type === "workout"
+                ? "bg-[#F7F3EC] dark:bg-[#26303D]"
+                : "bg-[#EFE8DD] dark:bg-[#1B222C]",
+              item.done ? "opacity-50" : "",
+            ].join(" ")}
+          >
+            <div className="flex items-center gap-1.5 h-full min-w-0">
+              {isTask && (
+                <span
+                  className="w-3.5 h-3.5 rounded-full border flex-shrink-0 flex items-center justify-center"
+                  style={{
+                    borderColor: item.color,
+                    backgroundColor: item.done ? item.color : "transparent",
+                  }}
+                >
+                  {item.done && <Check size={8} className="text-white" />}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p
+                  className={`text-xs font-semibold truncate text-[#303841] dark:text-[#EFE8DD] ${
+                    item.done ? "line-through" : ""
+                  }`}
+                >
+                  {item.title}
+                </p>
+                {height >= 36 && (
+                  <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums truncate">
+                    {m2d(item.startMin)}
+                    {isEvent ? ` – ${m2d(item.endMin)}` : ""}
+                    {item.subtitle ? ` · ${item.subtitle}` : ""}
+                  </p>
+                )}
+              </div>
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

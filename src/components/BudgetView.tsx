@@ -41,7 +41,7 @@ export type TransactionType = "expense" | "income" | "transfer" | "credit_paymen
 
 export interface BudgetTransaction {
   id: string;
-  categoryId: string;
+  categoryId?: string | null;
   amount: number;
   description: string;
   date: string;
@@ -208,11 +208,10 @@ const calculateAccountBalances = (accounts: Account[], transactions: BudgetTrans
     // Calculate balance based on account type
     let calculatedBalance: number;
     if (account.type === "credit") {
-      // Credit card: expenses increase debt (more negative), payments decrease debt (less negative)
-      // Start from currentBalance (should be negative or zero), subtract expenses (more debt), add payments (less debt)
-      calculatedBalance = account.currentBalance - expenses + creditPaymentsIn - creditPaymentsOut;
+      // Credit card debt is represented as <= 0: expenses/transfers out increase debt, payments/credits reduce debt
+      calculatedBalance = account.currentBalance + income - expenses + creditPaymentsIn - creditPaymentsOut + transfersIn - transfersOut;
     } else {
-      // Liquid accounts (checking, savings, cash, hysa, investment): normal balance calculation
+      // Liquid accounts (checking, savings, cash, hysa, investment)
       calculatedBalance = account.currentBalance + income - expenses - transfersOut + transfersIn - creditPaymentsOut + creditPaymentsIn;
     }
     
@@ -242,7 +241,7 @@ export default function BudgetView({
   onAddAccount,
   onDeleteAccount,
   onUpdateAccount,
-  onUpdateAccounts,
+  onUpdateAccounts: _onUpdateAccounts,
   onSaveCategoryGroupSet,
   onApplyCategoryGroupSet,
 }: BudgetViewProps) {
@@ -251,9 +250,19 @@ export default function BudgetView({
   const [showAccounts, setShowAccounts] = useState(false);
   const [showCategoryGroupSets, setShowCategorySets] = useState(false);
   const [showManageCategories, setShowManageCategories] = useState(false);
-  const [showTransactionDetail, setShowTransactionDetail] = useState<BudgetTransaction | null>(null);
-  const [selectedAccount, setSelectedAccount] = useState<Account | null>(null);
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [editingTransaction, setEditingTransaction] = useState<BudgetTransaction | null>(null);
+  const [confirmDeleteTx, setConfirmDeleteTx] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<{
+    id: string;
+    name: string;
+    type: Account["type"];
+    balanceInput: string;
+    creditLimitInput: string;
+    creditUtilizationAlertThreshold?: number;
+  } | null>(null);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [txCategoryFilter, setTxCategoryFilter] = useState<string>("all");
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
   
   const [newGroupSetName, setNewGroupSetName] = useState("");
@@ -370,6 +379,20 @@ export default function BudgetView({
     b.date.localeCompare(a.date)
   );
 
+  const filteredTransactions = useMemo(() => {
+    if (txCategoryFilter === "all") return sortedTransactions;
+    if (txCategoryFilter === "__uncategorized__") {
+      return sortedTransactions.filter(t => !t.categoryId);
+    }
+    return sortedTransactions.filter(t => t.categoryId === txCategoryFilter);
+  }, [sortedTransactions, txCategoryFilter]);
+
+  const uncategorizedExpenseTotal = useMemo(() => {
+    return monthTransactions
+      .filter(t => t.type === "expense" && !t.categoryId)
+      .reduce((sum, t) => sum + t.amount, 0);
+  }, [monthTransactions]);
+
   // Financial analytics
   const spendingAnalytics = useMemo(() => {
     return calculateDailySpendingRate(transactions, currentMonthKey, monthlyBudgetCategories, categories);
@@ -479,7 +502,7 @@ export default function BudgetView({
       
       onAddTransaction({
         id: Date.now().toString(),
-        categoryId: newTransactionCategory || "",
+        categoryId: newTransactionCategory ? newTransactionCategory : null,
         amount: Number(newTransactionAmount),
         description: newTransactionDescription,
         date: newTransactionDate,
@@ -505,7 +528,7 @@ export default function BudgetView({
       
       onAddTransaction({
         id: Date.now().toString(),
-        categoryId: "",
+        categoryId: null,
         amount: Number(newTransactionAmount),
         description: newTransactionDescription || "Credit Card Payment",
         date: newTransactionDate,
@@ -524,11 +547,8 @@ export default function BudgetView({
       const selectedAccount = accounts.find(a => a.id === newTransactionAccount);
       if (!selectedAccount) return;
       
-      // For income transactions, category is optional (use empty string if not provided)
-      // For expense transactions, category is required
-      if (newTransactionType === "expense" && !newTransactionCategory) return;
-      
-      const categoryId = newTransactionCategory || "";
+      // Category is optional for both income and expense (null = Uncategorized)
+      const categoryId = newTransactionCategory ? newTransactionCategory : null;
       
       // If credit account is selected for expense, automatically use credit_payment type
       if (newTransactionType === "expense" && selectedAccount.type === "credit") {
@@ -635,104 +655,122 @@ export default function BudgetView({
     onRemoveMonthlyCategory(monthlyCatId);
   };
 
+  const openEditTransaction = (tx: BudgetTransaction) => {
+    setConfirmDeleteTx(false);
+    setEditingTransaction({ ...tx });
+  };
+
+  const openEditAccount = (accountId: string) => {
+    const liveAcc = accountBalances.find(a => a.id === accountId) ?? accounts.find(a => a.id === accountId);
+    if (!liveAcc) return;
+    setConfirmDeleteAccount(false);
+    setEditingAccount({
+      id: liveAcc.id,
+      name: liveAcc.name,
+      type: liveAcc.type,
+      balanceInput: String(Number(liveAcc.currentBalance.toFixed(2))),
+      creditLimitInput: liveAcc.creditLimit !== undefined ? String(liveAcc.creditLimit) : "",
+      creditUtilizationAlertThreshold: liveAcc.creditUtilizationAlertThreshold,
+    });
+  };
+
+  const handleSaveEditedAccount = () => {
+    if (!editingAccount || !editingAccount.name.trim()) return;
+    const rawAcc = accounts.find(a => a.id === editingAccount.id);
+    if (!rawAcc) return;
+    const desiredDisplayedBalance = Number(editingAccount.balanceInput);
+    const safeDisplayedBalance = Number.isFinite(desiredDisplayedBalance) ? desiredDisplayedBalance : 0;
+
+    // Recompute transaction net delta under the target account type so displayed balance matches user input cleanly
+    const txDelta = calculateAccountBalances(
+      [{ ...rawAcc, type: editingAccount.type, currentBalance: 0 }],
+      transactions
+    )[0].currentBalance;
+
+    const nextBaseBalance = Number((safeDisplayedBalance - txDelta).toFixed(2));
+    const parsedLimit = Number(editingAccount.creditLimitInput);
+
+    onUpdateAccount({
+      ...rawAcc,
+      name: editingAccount.name.trim(),
+      type: editingAccount.type,
+      currentBalance: nextBaseBalance,
+      creditLimit:
+        editingAccount.type === "credit" && editingAccount.creditLimitInput.trim() !== "" && Number.isFinite(parsedLimit)
+          ? parsedLimit
+          : undefined,
+      creditUtilizationAlertThreshold: editingAccount.creditUtilizationAlertThreshold,
+    });
+    setConfirmDeleteAccount(false);
+    setEditingAccount(null);
+  };
+
+  const handleConfirmDeleteAccount = () => {
+    if (!editingAccount) return;
+    const targetId = editingAccount.id;
+    onDeleteAccount(targetId);
+    if (selectedAccountId === targetId) setSelectedAccountId(null);
+    setConfirmDeleteAccount(false);
+    setEditingAccount(null);
+  };
+
   const handleUpdateTransaction = (updatedTransaction: BudgetTransaction) => {
-    const originalTransaction = transactions.find(t => t.id === updatedTransaction.id);
-    if (!originalTransaction) return;
+    if (!updatedTransaction) return;
+    // Account balances are derived dynamically via calculateAccountBalances(accounts, transactions),
+    // so updating transactions once automatically removes old impact and applies new impact (no double-reversal).
+    const cleanAmount = Math.max(0, Number(updatedTransaction.amount) || 0);
+    let normalized: BudgetTransaction = { ...updatedTransaction, amount: cleanAmount };
 
-    // Reverse original transaction
-    const reversedAccounts = accounts.map(acc => {
-      if (originalTransaction.type === "income" && acc.id === originalTransaction.accountId) {
-        return { ...acc, currentBalance: acc.currentBalance - originalTransaction.amount };
+    if (normalized.type === "transfer") {
+      if (!normalized.fromAccountId || !normalized.toAccountId || normalized.fromAccountId === normalized.toAccountId) {
+        return;
       }
-      if (originalTransaction.type === "expense" && acc.id === originalTransaction.accountId) {
-        return { ...acc, currentBalance: acc.currentBalance + originalTransaction.amount };
+      const toAcc = accounts.find(a => a.id === normalized.toAccountId);
+      normalized = {
+        ...normalized,
+        categoryId: normalized.categoryId ? normalized.categoryId : null,
+        accountId: normalized.fromAccountId,
+        paymentMethod: "debit",
+        isCreditPaid: true,
+        flowType: toAcc?.type === "investment" ? "investing" : "saving",
+      };
+    } else if (normalized.type === "credit_payment") {
+      if (!normalized.fromAccountId || !normalized.toAccountId || normalized.fromAccountId === normalized.toAccountId) {
+        return;
       }
-      if (originalTransaction.type === "transfer") {
-        if (acc.id === originalTransaction.fromAccountId) {
-          return { ...acc, currentBalance: acc.currentBalance + originalTransaction.amount };
-        }
-        if (acc.id === originalTransaction.toAccountId) {
-          return { ...acc, currentBalance: acc.currentBalance - originalTransaction.amount };
-        }
-      }
-      if (originalTransaction.type === "credit_payment") {
-        if (acc.id === originalTransaction.fromAccountId) {
-          return { ...acc, currentBalance: acc.currentBalance + originalTransaction.amount };
-        }
-        if (acc.id === originalTransaction.toAccountId) {
-          return { ...acc, currentBalance: acc.currentBalance - originalTransaction.amount };
-        }
-      }
-      return acc;
-    });
+      normalized = {
+        ...normalized,
+        categoryId: null,
+        accountId: normalized.fromAccountId,
+        paymentMethod: "debit",
+        isCreditPaid: true,
+        flowType: "saving",
+      };
+    } else {
+      if (!normalized.accountId) return;
+      const acc = accounts.find(a => a.id === normalized.accountId);
+      const isCreditExpense = normalized.type === "expense" && acc?.type === "credit";
+      normalized = {
+        ...normalized,
+        categoryId: normalized.categoryId ? normalized.categoryId : null,
+        fromAccountId: undefined,
+        toAccountId: undefined,
+        paymentMethod: isCreditExpense ? "credit" : acc?.type === "cash" ? "cash" : "debit",
+        isCreditPaid: !isCreditExpense,
+        flowType: normalized.type === "income" ? "income" : "spending",
+      };
+    }
 
-    // Apply updated transaction
-    const updatedAccounts = reversedAccounts.map(acc => {
-      if (updatedTransaction.type === "income" && acc.id === updatedTransaction.accountId) {
-        return { ...acc, currentBalance: acc.currentBalance + updatedTransaction.amount };
-      }
-      if (updatedTransaction.type === "expense" && acc.id === updatedTransaction.accountId) {
-        return { ...acc, currentBalance: acc.currentBalance - updatedTransaction.amount };
-      }
-      if (updatedTransaction.type === "transfer") {
-        if (acc.id === updatedTransaction.fromAccountId) {
-          return { ...acc, currentBalance: acc.currentBalance - updatedTransaction.amount };
-        }
-        if (acc.id === updatedTransaction.toAccountId) {
-          return { ...acc, currentBalance: acc.currentBalance + updatedTransaction.amount };
-        }
-      }
-      if (updatedTransaction.type === "credit_payment") {
-        if (acc.id === updatedTransaction.fromAccountId) {
-          return { ...acc, currentBalance: acc.currentBalance - updatedTransaction.amount };
-        }
-        if (acc.id === updatedTransaction.toAccountId) {
-          return { ...acc, currentBalance: acc.currentBalance + updatedTransaction.amount };
-        }
-      }
-      return acc;
-    });
-
-    onUpdateAccounts(updatedAccounts);
-    onUpdateTransaction(updatedTransaction);
+    onUpdateTransaction(normalized);
+    setConfirmDeleteTx(false);
     setEditingTransaction(null);
   };
 
   const handleDeleteTransactionWithReversal = (transactionId: string) => {
-    const transaction = transactions.find(t => t.id === transactionId);
-    if (!transaction) return;
-
-    // Reverse the transaction's balance impact
-    const reversedAccounts = accounts.map(acc => {
-      if (transaction.type === "income" && acc.id === transaction.accountId) {
-        return { ...acc, currentBalance: acc.currentBalance - transaction.amount };
-      }
-      if (transaction.type === "expense" && acc.id === transaction.accountId) {
-        return { ...acc, currentBalance: acc.currentBalance + transaction.amount };
-      }
-      if (transaction.type === "transfer") {
-        if (acc.id === transaction.fromAccountId) {
-          return { ...acc, currentBalance: acc.currentBalance + transaction.amount };
-        }
-        if (acc.id === transaction.toAccountId) {
-          return { ...acc, currentBalance: acc.currentBalance - transaction.amount };
-        }
-      }
-      if (transaction.type === "credit_payment") {
-        if (acc.id === transaction.fromAccountId) {
-          return { ...acc, currentBalance: acc.currentBalance + transaction.amount };
-        }
-        if (acc.id === transaction.toAccountId) {
-          return { ...acc, currentBalance: acc.currentBalance - transaction.amount };
-        }
-      }
-      return acc;
-    });
-
-    onUpdateAccounts(reversedAccounts);
+    // Deleting from transactions reverses its balance impact exactly once in calculateAccountBalances
     onDeleteTransaction(transactionId);
+    setConfirmDeleteTx(false);
     setEditingTransaction(null);
-    setShowTransactionDetail(null);
   };
 
   const flowTypeColors: Record<FlowType, { bg: string; text: string; label: string }> = {
@@ -971,8 +1009,8 @@ export default function BudgetView({
                   return (
                     <div
                       key={account.id}
-                      onClick={() => setSelectedAccount(account)}
-                      className="flex items-center justify-between py-3 cursor-pointer group"
+                      onClick={() => setSelectedAccountId(account.id)}
+                      className="flex items-center justify-between gap-3 py-3 cursor-pointer group"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{
@@ -985,9 +1023,22 @@ export default function BudgetView({
                         <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] capitalize">{account.type}</span>
                         {isNegative && <AlertTriangle size={12} className="text-[#FF5722]" />}
                       </div>
-                      <span className="text-sm font-bold tabular-nums" style={{ color: account.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
-                        ${account.currentBalance.toFixed(2)}
-                      </span>
+                      <div className="flex items-center gap-2.5 flex-shrink-0">
+                        <span className="text-sm font-bold tabular-nums" style={{ color: account.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
+                          ${account.currentBalance.toFixed(2)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditAccount(account.id);
+                          }}
+                          aria-label={`Edit ${account.name}`}
+                          className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#76ABAE] transition-colors"
+                        >
+                          <MoreHorizontal size={12} />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -1048,6 +1099,28 @@ export default function BudgetView({
                     </div>
                   );
                 })}
+                {uncategorizedExpenseTotal > 0 && (
+                  <div className="py-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-2.5 h-2.5 rounded-full flex-shrink-0 bg-[#9AA5B1]" />
+                      <span className="text-[#5B6570] dark:text-[#9AA5B1] text-sm font-medium truncate">
+                        Uncategorized
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2.5 flex-shrink-0">
+                      <span className="text-xs font-semibold tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
+                        ${uncategorizedExpenseTotal.toFixed(2)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTxCategoryFilter("__uncategorized__")}
+                        className="text-[11px] font-semibold text-[#76ABAE] hover:underline"
+                      >
+                        View
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1055,24 +1128,50 @@ export default function BudgetView({
 
         {/* ─── UNIFIED TRANSACTIONS LIST ────────────────────────────────────── */}
         <div className="py-6">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Transactions</p>
-            <button onClick={() => setShowAddTransaction(true)} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white text-xs font-bold active:scale-[0.98] transition-all">
-              <Plus size={13} /> Add Transaction
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <select
+                value={txCategoryFilter}
+                onChange={e => setTxCategoryFilter(e.target.value)}
+                aria-label="Filter transactions by category"
+                className="rounded-full px-3 py-1.5 text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] outline-none focus:border-[#76ABAE]"
+              >
+                <option value="all">All Categories</option>
+                <option value="__uncategorized__">Uncategorized</option>
+                {categories.map(cat => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+              <button onClick={() => setShowAddTransaction(true)} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white text-xs font-bold active:scale-[0.98] transition-all">
+                <Plus size={13} /> Add Transaction
+              </button>
+            </div>
           </div>
 
-          {sortedTransactions.length === 0 ? (
+          {filteredTransactions.length === 0 ? (
             <div className="py-10 flex flex-col items-start gap-2.5">
-              <p className="text-sm text-[#5B6570] dark:text-[#9AA5B1]">No transactions logged for this month yet.</p>
-              <button onClick={() => setShowAddTransaction(true)} className="px-4 py-2 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.98] transition-all">
-                + Log First Transaction
-              </button>
+              <p className="text-sm text-[#5B6570] dark:text-[#9AA5B1]">
+                {sortedTransactions.length === 0
+                  ? "No transactions logged for this month yet."
+                  : "No transactions match the selected category filter."}
+              </p>
+              {sortedTransactions.length === 0 ? (
+                <button onClick={() => setShowAddTransaction(true)} className="px-4 py-2 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.98] transition-all">
+                  + Log First Transaction
+                </button>
+              ) : (
+                <button onClick={() => setTxCategoryFilter("all")} className="px-4 py-2 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#76ABAE]">
+                  Show All Categories
+                </button>
+              )}
             </div>
           ) : (
             <div className="divide-y divide-[var(--divider)]">
-              {sortedTransactions.map(t => {
-                const category = categories.find(c => c.id === t.categoryId);
+              {filteredTransactions.map(t => {
+                const category = t.categoryId ? categories.find(c => c.id === t.categoryId) : undefined;
                 const account = accounts.find(a => a.id === t.accountId);
                 const isExpense = t.type === "expense";
                 const isTransfer = t.type === "transfer";
@@ -1083,7 +1182,7 @@ export default function BudgetView({
                 return (
                   <div
                     key={t.id}
-                    onClick={() => setShowTransactionDetail(t)}
+                    onClick={() => openEditTransaction(t)}
                     className="py-3.5 flex items-center justify-between gap-4 cursor-pointer group"
                   >
                     <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -1103,10 +1202,14 @@ export default function BudgetView({
                             : (t.description || (isExpense ? "Expense" : "Income"))}
                         </p>
                         <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                          {category && (
+                          {category ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[10px] font-medium text-[#5B6570] dark:text-[#9AA5B1]">
                               <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: category.color }} />
                               {category.name}
+                            </span>
+                          ) : (t.type === "expense" || t.type === "income") && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[10px] font-medium text-[#5B6570]/80 dark:text-[#9AA5B1]/80">
+                              Uncategorized
                             </span>
                           )}
                           {!isTransfer && account && (
@@ -1133,7 +1236,15 @@ export default function BudgetView({
                       <span className="font-bold tabular-nums text-sm" style={{ color: isTransfer ? "#4D6D82" : isExpense ? "#FF5722" : "#76ABAE" }}>
                         {isExpense ? "-" : ""}${t.amount.toFixed(2)}
                       </span>
-                      <button onClick={(e) => { e.stopPropagation(); onDeleteTransaction(t.id); }} className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722]">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditTransaction(t);
+                        }}
+                        aria-label={`Edit ${t.description || "transaction"}`}
+                        className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#76ABAE] transition-colors"
+                      >
                         <MoreHorizontal size={12} />
                       </button>
                     </div>
@@ -1150,7 +1261,7 @@ export default function BudgetView({
       {/* Add Category Modal */}
       {showAddCategory && (
         <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowAddCategory(false)}>
-          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
+          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center md:hidden">
               <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
             </div>
@@ -1279,8 +1390,20 @@ export default function BudgetView({
                     </div>
 
                     <div>
-                      <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Category</p>
+                      <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Category (optional)</p>
                       <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setNewTransactionCategory("")}
+                          className="col-span-2 py-2 rounded-full text-xs font-semibold border border-[var(--divider)]"
+                          style={{
+                            backgroundColor: !newTransactionCategory ? "rgba(118,171,174,.18)" : "transparent",
+                            borderColor: !newTransactionCategory ? "#76ABAE" : "var(--divider)",
+                            color: !newTransactionCategory ? "#76ABAE" : "var(--text-secondary)",
+                          }}
+                        >
+                          None (Uncategorized)
+                        </button>
                         {currentMonthCategories.filter(cat => cat.type === "income").map(cat => (
                           <button 
                             key={cat.monthlyId} 
@@ -1322,8 +1445,20 @@ export default function BudgetView({
                     </div>
 
                     <div>
-                      <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Category</p>
+                      <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Category (optional)</p>
                       <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setNewTransactionCategory("")}
+                          className="col-span-2 py-2 rounded-full text-xs font-semibold border border-[var(--divider)]"
+                          style={{
+                            backgroundColor: !newTransactionCategory ? "rgba(118,171,174,.18)" : "transparent",
+                            borderColor: !newTransactionCategory ? "#76ABAE" : "var(--divider)",
+                            color: !newTransactionCategory ? "#76ABAE" : "var(--text-secondary)",
+                          }}
+                        >
+                          None (Uncategorized)
+                        </button>
                         {currentMonthCategories.filter(cat => cat.type === "expense").map(cat => (
                           <button 
                             key={cat.monthlyId} 
@@ -1395,6 +1530,18 @@ export default function BudgetView({
                     <div>
                       <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Tag (optional)</p>
                       <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setNewTransactionCategory("")}
+                          className="col-span-2 py-2 rounded-full text-xs font-semibold border border-[var(--divider)]"
+                          style={{
+                            backgroundColor: !newTransactionCategory ? "rgba(118,171,174,.18)" : "transparent",
+                            borderColor: !newTransactionCategory ? "#76ABAE" : "var(--divider)",
+                            color: !newTransactionCategory ? "#76ABAE" : "var(--text-secondary)",
+                          }}
+                        >
+                          None (Uncategorized)
+                        </button>
                         {currentMonthCategories.map(cat => (
                           <button 
                             key={cat.monthlyId} 
@@ -1475,76 +1622,10 @@ export default function BudgetView({
         </div>
       )}
 
-      {/* Transaction Detail Modal */}
-      {showTransactionDetail && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowTransactionDetail(null)}>
-          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
-            <div className="flex justify-center md:hidden">
-              <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
-            </div>
-            <div className="flex items-center justify-between">
-              <h3 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-base tracking-tight">Transaction Details</h3>
-              <button onClick={() => setShowTransactionDetail(null)} className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]">
-                <X size={14} className="text-[#5B6570] dark:text-[#9AA5B1]" />
-              </button>
-            </div>
-
-            {/* Transaction Info */}
-            <div className="py-3 border-y border-[var(--divider)]">
-              <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold text-sm mb-2">
-                {showTransactionDetail.type === "transfer" 
-                  ? (() => {
-                      const fromAcc = accounts.find(a => a.id === showTransactionDetail.fromAccountId);
-                      const toAcc = accounts.find(a => a.id === showTransactionDetail.toAccountId);
-                      return `${fromAcc?.name || "From"} → ${toAcc?.name || "To"}`;
-                    })()
-                  : (showTransactionDetail.description || "Transaction")}
-              </p>
-              <div className="flex items-center justify-between">
-                <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs tabular-nums">
-                  {showTransactionDetail.date}
-                  {showTransactionDetail.type === "transfer" && (
-                    <span className="ml-2 px-2 py-0.5 rounded-full bg-[#4D6D82]/15 text-[#4D6D82] text-[10px] font-semibold">
-                      Transfer / Invest
-                    </span>
-                  )}
-                </p>
-                <p className="text-[#303841] dark:text-[#EFE8DD] font-bold tabular-nums text-base">
-                  {showTransactionDetail.type === "expense" ? "-" : "+"}${showTransactionDetail.amount.toFixed(2)}
-                </p>
-              </div>
-            </div>
-
-            {/* Edit and Delete Actions */}
-            <div className="flex gap-2">
-              <button 
-                onClick={() => {
-                  setShowTransactionDetail(null);
-                  setEditingTransaction(showTransactionDetail);
-                }}
-                className="flex-1 py-3 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] transition-all duration-200 active:scale-[0.98]"
-              >
-                Edit Transaction
-              </button>
-              <button 
-                onClick={() => {
-                  if (confirm("Are you sure you want to delete this transaction?")) {
-                    handleDeleteTransactionWithReversal(showTransactionDetail.id);
-                  }
-                }}
-                className="flex-1 py-3 rounded-full font-semibold text-sm bg-[#FF5722]/12 text-[#FF5722] hover:bg-[#FF5722]/20"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Manage Categories Modal */}
       {showManageCategories && (
         <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowManageCategories(false)}>
-          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
+          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center md:hidden">
               <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
             </div>
@@ -1636,7 +1717,7 @@ export default function BudgetView({
       {/* Category Group Sets Modal */}
       {showCategoryGroupSets && (
         <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowCategorySets(false)}>
-          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
+          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center md:hidden">
               <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
             </div>
@@ -1685,7 +1766,7 @@ export default function BudgetView({
       {/* Accounts Modal */}
       {showAccounts && (
         <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowAccounts(false)}>
-          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
+          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center md:hidden">
               <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
             </div>
@@ -1694,16 +1775,28 @@ export default function BudgetView({
             {accounts.length > 0 && (
               <div className="divide-y divide-[var(--divider)] max-h-48 overflow-y-auto">
                 {accountBalances.map(account => (
-                  <div key={account.id} className="flex items-center justify-between py-2.5">
-                    <div className="flex-1">
-                      <p className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium">{account.name}</p>
+                  <div
+                    key={account.id}
+                    onClick={() => openEditAccount(account.id)}
+                    className="flex items-center justify-between py-2.5 cursor-pointer group"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium group-hover:text-[#76ABAE] transition-colors truncate">{account.name}</p>
                       <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs capitalize">{account.type}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-sm tabular-nums" style={{ color: account.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
                         ${account.currentBalance.toFixed(2)}
                       </span>
-                      <button onClick={() => onDeleteAccount(account.id)} className="w-7 h-7 rounded-full flex items-center justify-center bg-[#FF5722]/12 text-[#FF5722]">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditAccount(account.id);
+                        }}
+                        aria-label={`Edit ${account.name}`}
+                        className="w-7 h-7 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#76ABAE] transition-colors"
+                      >
                         <MoreHorizontal size={12} />
                       </button>
                     </div>
@@ -1718,7 +1811,7 @@ export default function BudgetView({
               <div className="mb-2">
                 <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Type</p>
                 <div className="grid grid-cols-3 gap-2">
-                  {(["checking", "credit", "cash", "hysa", "investment", "savings"] as Account["type"][]).map(type => (
+                  {(["checking", "savings", "cash", "credit", "investment", "hysa"] as Account["type"][]).map(type => (
                     <button key={type} onClick={() => setNewAccountType(type)} className="py-2 rounded-full text-xs font-semibold capitalize border border-[var(--divider)]" style={{ backgroundColor: newAccountType === type ? "rgba(118,171,174,.22)" : "transparent", color: newAccountType === type ? "#76ABAE" : "var(--text-secondary)" }}>
                       {type}
                     </button>
@@ -1736,165 +1829,546 @@ export default function BudgetView({
       )}
 
       {/* Account Detail Modal */}
-      {selectedAccount && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setSelectedAccount(null)}>
-          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
-            <div className="flex justify-center md:hidden">
-              <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
-            </div>
-            <div className="flex items-center justify-between">
-              <h3 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-base tracking-tight">Account Details</h3>
-              <button onClick={() => setSelectedAccount(null)} className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]">
-                <X size={14} className="text-[#5B6570] dark:text-[#9AA5B1]" />
-              </button>
-            </div>
+      {(() => {
+        const selectedAccount = selectedAccountId ? accountBalances.find(a => a.id === selectedAccountId) ?? null : null;
+        if (!selectedAccount) return null;
+        const accountTransactions = transactions
+          .filter(t => t.accountId === selectedAccount.id || t.fromAccountId === selectedAccount.id || t.toAccountId === selectedAccount.id)
+          .sort((a, b) => b.date.localeCompare(a.date));
 
-            {/* Account Info */}
-            <div className="py-3 border-y border-[var(--divider)]">
-              <div className="flex items-center justify-between mb-2">
-                <div>
-                  <p className="text-[#303841] dark:text-[#EFE8DD] font-bold text-lg">{selectedAccount.name}</p>
-                  <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs capitalize">{selectedAccount.type}</p>
-                </div>
-                <div className="text-right">
-                  <p className="font-bold text-lg tabular-nums" style={{ color: selectedAccount.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
-                    ${selectedAccount.currentBalance.toFixed(2)}
-                  </p>
-                  {selectedAccount.type === "credit" && selectedAccount.creditLimit && (
-                    <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs tabular-nums">Limit: ${selectedAccount.creditLimit.toFixed(2)}</p>
-                  )}
-                </div>
+        return (
+          <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setSelectedAccountId(null)}>
+            <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]" onClick={e => e.stopPropagation()}>
+              <div className="flex justify-center md:hidden">
+                <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
               </div>
-              
-              {/* Negative Balance Warning */}
-              {selectedAccount.type !== "credit" && selectedAccount.currentBalance < 0 && (
-                <div className="mt-2 p-2.5 rounded-xl bg-[#FF5722]/10 border border-[#FF5722]/30">
-                  <div className="flex items-center gap-2">
-                    <AlertTriangle size={15} className="text-[#FF5722]" />
-                    <p className="font-semibold text-xs text-[#FF5722]">Warning: Account balance is under $0.</p>
+              <div className="flex items-center justify-between">
+                <h3 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-base tracking-tight">Account Details</h3>
+                <button onClick={() => setSelectedAccountId(null)} className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]">
+                  <X size={14} className="text-[#5B6570] dark:text-[#9AA5B1]" />
+                </button>
+              </div>
+
+              {/* Account Info */}
+              <div className="py-3 border-y border-[var(--divider)]">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <p className="text-[#303841] dark:text-[#EFE8DD] font-bold text-lg">{selectedAccount.name}</p>
+                    <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs capitalize">{selectedAccount.type}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-bold text-lg tabular-nums" style={{ color: selectedAccount.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
+                      ${selectedAccount.currentBalance.toFixed(2)}
+                    </p>
+                    {selectedAccount.type === "credit" && selectedAccount.creditLimit && (
+                      <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs tabular-nums">Limit: ${selectedAccount.creditLimit.toFixed(2)}</p>
+                    )}
                   </div>
                 </div>
-              )}
-            </div>
+                
+                {/* Negative Balance Warning */}
+                {selectedAccount.type !== "credit" && selectedAccount.currentBalance < 0 && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-[#FF5722]/10 border border-[#FF5722]/30">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle size={15} className="text-[#FF5722]" />
+                      <p className="font-semibold text-xs text-[#FF5722]">Warning: Account balance is under $0.</p>
+                    </div>
+                  </div>
+                )}
+              </div>
 
-            {/* Account Transactions */}
-            <div>
-              <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Transactions</p>
-              <div className="divide-y divide-[var(--divider)] max-h-64 overflow-y-auto">
-                {transactions
-                  .filter(t => t.accountId === selectedAccount.id || t.fromAccountId === selectedAccount.id || t.toAccountId === selectedAccount.id)
-                  .sort((a, b) => b.date.localeCompare(a.date))
-                  .map(t => {
+              {/* Account Transactions */}
+              <div>
+                <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Transactions</p>
+                <div className="divide-y divide-[var(--divider)] max-h-64 overflow-y-auto">
+                  {accountTransactions.map(t => {
                     const isExpense = t.type === "expense";
                     const isTransfer = t.type === "transfer";
                     const isCreditPayment = t.type === "credit_payment";
-                    
+                    const category = t.categoryId ? categories.find(c => c.id === t.categoryId) : undefined;
+                    const isIncomingHere =
+                      t.type === "income" ||
+                      ((isTransfer || isCreditPayment) && t.toAccountId === selectedAccount.id);
+
                     return (
-                      <div key={t.id} className="py-2.5">
-                        <div className="flex items-center justify-between">
-                          <div className="flex-1">
-                            <p className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium">
-                              {isTransfer ? `Transfer` : isCreditPayment ? `Credit Payment` : t.description || (isExpense ? "Expense" : "Income")}
-                            </p>
-                            <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs tabular-nums">{t.date}</p>
-                          </div>
-                          <span className="font-bold text-sm tabular-nums" style={{ color: isExpense || isTransfer || isCreditPayment ? "#FF5722" : "#76ABAE" }}>
-                            {isExpense || isTransfer || isCreditPayment ? "-" : "+"}${t.amount.toFixed(2)}
+                      <div
+                        key={t.id}
+                        onClick={() => openEditTransaction(t)}
+                        className="py-2.5 flex items-center justify-between gap-3 cursor-pointer group"
+                      >
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium group-hover:text-[#76ABAE] transition-colors truncate">
+                            {isTransfer ? "Transfer" : isCreditPayment ? "Credit Payment" : t.description || (isExpense ? "Expense" : "Income")}
+                          </p>
+                          <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs tabular-nums">
+                            {t.date}
+                            {(t.type === "expense" || t.type === "income") && (
+                              <span className="ml-2">
+                                · {category ? category.name : "Uncategorized"}
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <span className="font-bold text-sm tabular-nums" style={{ color: isIncomingHere ? "#76ABAE" : "#FF5722" }}>
+                            {isIncomingHere ? "+" : "-"}${t.amount.toFixed(2)}
                           </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditTransaction(t);
+                            }}
+                            aria-label={`Edit ${t.description || "transaction"}`}
+                            className="w-7 h-7 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#76ABAE] transition-colors"
+                          >
+                            <MoreHorizontal size={12} />
+                          </button>
                         </div>
                       </div>
                     );
                   })}
-                {transactions.filter(t => t.accountId === selectedAccount.id || t.fromAccountId === selectedAccount.id || t.toAccountId === selectedAccount.id).length === 0 && (
-                  <p className="text-[#5B6570] dark:text-[#9AA5B1] text-center py-4 text-xs">No transactions yet</p>
-                )}
+                  {accountTransactions.length === 0 && (
+                    <p className="text-[#5B6570] dark:text-[#9AA5B1] text-center py-4 text-xs">No transactions yet</p>
+                  )}
+                </div>
               </div>
+
+              {/* Edit Account Button */}
+              <button 
+                type="button"
+                onClick={() => openEditAccount(selectedAccount.id)}
+                className="w-full py-3 rounded-full font-semibold text-sm bg-[#76ABAE]/18 text-[#76ABAE] hover:bg-[#76ABAE]/25 transition-colors"
+              >
+                Edit Account
+              </button>
             </div>
-
-            {/* Edit Account Button */}
-            <button 
-              onClick={() => {
-                const newName = prompt("Account name:", selectedAccount.name);
-                if (newName && newName.trim()) {
-                  onUpdateAccount({ ...selectedAccount, name: newName.trim() });
-                }
-              }}
-              className="w-full py-3 rounded-full font-semibold text-sm bg-[#76ABAE]/18 text-[#76ABAE]"
-            >
-              Edit Account
-            </button>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
-      {/* Transaction Edit/Delete Modal */}
-      {editingTransaction && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setEditingTransaction(null)}>
-          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
+      {/* Edit Account Modal */}
+      {editingAccount && (
+        <div
+          className="fixed inset-0 z-[60] flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm"
+          onClick={() => {
+            setConfirmDeleteAccount(false);
+            setEditingAccount(null);
+          }}
+        >
+          <div
+            className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]"
+            onClick={e => e.stopPropagation()}
+          >
             <div className="flex justify-center md:hidden">
               <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
             </div>
             <div className="flex items-center justify-between">
-              <h3 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-base tracking-tight">Edit Transaction</h3>
-              <button onClick={() => setEditingTransaction(null)} className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]">
+              <h3 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-base tracking-tight">Edit Account</h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDeleteAccount(false);
+                  setEditingAccount(null);
+                }}
+                className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]"
+              >
                 <X size={14} className="text-[#5B6570] dark:text-[#9AA5B1]" />
               </button>
             </div>
 
-            {/* Transaction Form */}
             <div className="space-y-3">
               <div>
-                <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Amount</p>
-                <input 
+                <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">Account Name</p>
+                <input
+                  className={modalInputCls}
+                  value={editingAccount.name}
+                  onChange={e => setEditingAccount({ ...editingAccount, name: e.target.value })}
+                  placeholder="Account name"
+                  autoFocus
+                />
+              </div>
+
+              <div>
+                <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">Account Type</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(["checking", "savings", "cash", "credit", "investment", "hysa"] as Account["type"][]).map(type => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => setEditingAccount({ ...editingAccount, type })}
+                      className="py-2 rounded-full text-xs font-semibold capitalize border border-[var(--divider)]"
+                      style={{
+                        backgroundColor: editingAccount.type === type ? "rgba(118,171,174,.22)" : "transparent",
+                        borderColor: editingAccount.type === type ? "#76ABAE" : "var(--divider)",
+                        color: editingAccount.type === type ? "#76ABAE" : "var(--text-secondary)",
+                      }}
+                    >
+                      {type}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">
+                  Current Balance ($)
+                </p>
+                <input
                   type="number"
+                  step="0.01"
                   className={modalInputCls}
-                  value={editingTransaction.amount}
-                  onChange={e => setEditingTransaction({ ...editingTransaction, amount: Number(e.target.value) || 0 })}
+                  value={editingAccount.balanceInput}
+                  onChange={e => setEditingAccount({ ...editingAccount, balanceInput: e.target.value })}
                 />
+                {editingAccount.type === "credit" && (
+                  <p className="mt-1 text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
+                    Credit card balances are stored as negative when carrying a balance (e.g., -250.00).
+                  </p>
+                )}
               </div>
-              <div>
-                <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Description</p>
-                <input 
-                  className={modalInputCls}
-                  value={editingTransaction.description}
-                  onChange={e => setEditingTransaction({ ...editingTransaction, description: e.target.value })}
-                />
-              </div>
-              <div>
-                <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Date</p>
-                <input 
-                  type="date"
-                  className={modalInputCls}
-                  value={editingTransaction.date}
-                  onChange={e => setEditingTransaction({ ...editingTransaction, date: e.target.value })}
-                />
-              </div>
+
+              {editingAccount.type === "credit" && (
+                <div>
+                  <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">
+                    Credit Limit ($)
+                  </p>
+                  <input
+                    type="number"
+                    step="0.01"
+                    className={modalInputCls}
+                    placeholder="Optional credit limit"
+                    value={editingAccount.creditLimitInput}
+                    onChange={e => setEditingAccount({ ...editingAccount, creditLimitInput: e.target.value })}
+                  />
+                </div>
+              )}
             </div>
 
-            {/* Actions */}
-            <div className="flex gap-2 pt-2">
-              <button 
-                onClick={() => {
-                  handleUpdateTransaction(editingTransaction);
-                }}
-                className="flex-1 py-3.5 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] transition-all duration-200 active:scale-[0.98]"
-              >
-                Save Changes
-              </button>
-              <button 
-                onClick={() => {
-                  if (confirm("Are you sure you want to delete this transaction?")) {
-                    handleDeleteTransactionWithReversal(editingTransaction.id);
-                  }
-                }}
-                className="flex-1 py-3.5 rounded-full font-semibold text-sm bg-[#FF5722]/12 text-[#FF5722]"
-              >
-                Delete
-              </button>
+            <button
+              type="button"
+              disabled={!editingAccount.name.trim()}
+              onClick={handleSaveEditedAccount}
+              className="w-full py-3.5 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-40 transition-all duration-200 active:scale-[0.98]"
+            >
+              Save Changes
+            </button>
+
+            {/* Clearly separated safe 2-step delete */}
+            <div className="pt-3 border-t border-[var(--divider)]">
+              {!confirmDeleteAccount ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteAccount(true)}
+                  className="w-full py-2.5 rounded-full text-xs font-semibold border border-[#FF5722]/35 text-[#FF5722] hover:bg-[#FF5722]/10 transition-colors"
+                >
+                  Delete Account
+                </button>
+              ) : (
+                <div className="space-y-2.5">
+                  <p className="text-xs font-semibold text-center text-[#FF5722]">
+                    Delete {editingAccount.name || "this account"}? This cannot be undone.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAccount(false)}
+                      className="flex-1 py-2.5 rounded-full text-xs font-semibold bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmDeleteAccount}
+                      className="flex-1 py-2.5 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white"
+                    >
+                      Confirm Delete
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
       )}
+
+      {/* Full Edit Transaction Modal */}
+      {editingTransaction && (() => {
+        const isTransfer = editingTransaction.type === "transfer";
+        const isCreditPayment = editingTransaction.type === "credit_payment";
+        const isIncome = editingTransaction.type === "income";
+        const isExpense = editingTransaction.type === "expense";
+
+        const relevantCategories = categories.filter(c =>
+          isIncome ? c.type === "income" : c.type === "expense"
+        );
+        const canSaveTx =
+          (Number(editingTransaction.amount) || 0) > 0 &&
+          (isTransfer || isCreditPayment
+            ? Boolean(
+                editingTransaction.fromAccountId &&
+                  editingTransaction.toAccountId &&
+                  editingTransaction.fromAccountId !== editingTransaction.toAccountId
+              )
+            : Boolean(editingTransaction.accountId));
+
+        return (
+          <div
+            className="fixed inset-0 z-[60] flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm"
+            onClick={() => {
+              setConfirmDeleteTx(false);
+              setEditingTransaction(null);
+            }}
+          >
+            <div
+              className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="flex justify-center md:hidden">
+                <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
+              </div>
+              <div className="flex items-center justify-between">
+                <h3 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-base tracking-tight">Edit Transaction</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDeleteTx(false);
+                    setEditingTransaction(null);
+                  }}
+                  className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]"
+                >
+                  <X size={14} className="text-[#5B6570] dark:text-[#9AA5B1]" />
+                </button>
+              </div>
+
+              {/* Transaction Type Selector */}
+              <div>
+                <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">Type</p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { id: "expense", label: "Expense" },
+                      { id: "income", label: "Income" },
+                      { id: "transfer", label: "Transfer" },
+                      { id: "credit_payment", label: "Credit Pay" },
+                    ] as { id: TransactionType; label: string }[]
+                  ).map(opt => {
+                    const active = editingTransaction.type === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setEditingTransaction(prev => {
+                            if (!prev) return null;
+                            if (opt.id === "transfer" || opt.id === "credit_payment") {
+                              return {
+                                ...prev,
+                                type: opt.id,
+                                fromAccountId: prev.fromAccountId || prev.accountId || accounts.find(a => a.type !== "credit")?.id || "",
+                                toAccountId:
+                                  prev.toAccountId ||
+                                  (opt.id === "credit_payment"
+                                    ? accounts.find(a => a.type === "credit")?.id || ""
+                                    : accounts.find(a => a.id !== (prev.fromAccountId || prev.accountId))?.id || ""),
+                              };
+                            }
+                            return {
+                              ...prev,
+                              type: opt.id,
+                              accountId: prev.accountId || prev.fromAccountId || accounts[0]?.id || "",
+                            };
+                          });
+                        }}
+                        className="py-2 rounded-full text-xs font-semibold border transition-colors"
+                        style={{
+                          backgroundColor: active ? "rgba(118,171,174,.22)" : "transparent",
+                          borderColor: active ? "#76ABAE" : "var(--divider)",
+                          color: active ? "#76ABAE" : "var(--text-secondary)",
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Form Fields */}
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">Amount ($)</p>
+                    <input
+                      type="number"
+                      step="0.01"
+                      className={modalInputCls}
+                      value={editingTransaction.amount}
+                      onChange={e =>
+                        setEditingTransaction({ ...editingTransaction, amount: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">Date</p>
+                    <input
+                      type="date"
+                      className={modalInputCls}
+                      value={editingTransaction.date}
+                      onChange={e => setEditingTransaction({ ...editingTransaction, date: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">Description</p>
+                  <input
+                    className={modalInputCls}
+                    value={editingTransaction.description}
+                    onChange={e => setEditingTransaction({ ...editingTransaction, description: e.target.value })}
+                    placeholder="Description"
+                  />
+                </div>
+
+                {/* Account selectors */}
+                {isTransfer || isCreditPayment ? (
+                  <div className="space-y-3">
+                    <div>
+                      <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">
+                        From Account
+                      </p>
+                      <select
+                        value={editingTransaction.fromAccountId || ""}
+                        onChange={e =>
+                          setEditingTransaction({ ...editingTransaction, fromAccountId: e.target.value })
+                        }
+                        className={modalInputCls}
+                      >
+                        <option value="">Select source account</option>
+                        {accounts.map(acc => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.name} ({acc.type})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">
+                        {isCreditPayment ? "To Credit Card" : "To Account"}
+                      </p>
+                      <select
+                        value={editingTransaction.toAccountId || ""}
+                        onChange={e =>
+                          setEditingTransaction({ ...editingTransaction, toAccountId: e.target.value })
+                        }
+                        className={modalInputCls}
+                      >
+                        <option value="">Select destination account</option>
+                        {accounts
+                          .filter(acc => acc.id !== editingTransaction.fromAccountId)
+                          .filter(acc => (isCreditPayment ? acc.type === "credit" : true))
+                          .map(acc => (
+                            <option key={acc.id} value={acc.id}>
+                              {acc.name} ({acc.type})
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">
+                        Account
+                      </p>
+                      <select
+                        value={editingTransaction.accountId || ""}
+                        onChange={e =>
+                          setEditingTransaction({ ...editingTransaction, accountId: e.target.value })
+                        }
+                        className={modalInputCls}
+                      >
+                        <option value="">Select account</option>
+                        {accounts.map(acc => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.name} ({acc.type})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {(isExpense || isIncome) && (
+                      <div>
+                        <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">
+                          Category (optional)
+                        </p>
+                        <select
+                          value={editingTransaction.categoryId || ""}
+                          onChange={e =>
+                            setEditingTransaction({ ...editingTransaction, categoryId: e.target.value || null })
+                          }
+                          className={modalInputCls}
+                        >
+                          <option value="">None (Uncategorized)</option>
+                          {relevantCategories.map(cat => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={!canSaveTx}
+                onClick={() => handleUpdateTransaction(editingTransaction)}
+                className="w-full py-3.5 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-40 transition-all duration-200 active:scale-[0.98]"
+              >
+                Save Changes
+              </button>
+
+              {/* Separated 2-step safe delete */}
+              <div className="pt-3 border-t border-[var(--divider)]">
+                {!confirmDeleteTx ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteTx(true)}
+                    className="w-full py-2.5 rounded-full text-xs font-semibold border border-[#FF5722]/35 text-[#FF5722] hover:bg-[#FF5722]/10 transition-colors"
+                  >
+                    Delete Transaction
+                  </button>
+                ) : (
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-semibold text-center text-[#FF5722]">
+                      Delete this transaction? Account balances will adjust once.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteTx(false)}
+                        className="flex-1 py-2.5 rounded-full text-xs font-semibold bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTransactionWithReversal(editingTransaction.id)}
+                        className="flex-1 py-2.5 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white"
+                      >
+                        Confirm Delete
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
     </div>
   );

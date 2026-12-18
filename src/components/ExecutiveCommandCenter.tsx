@@ -4,8 +4,9 @@ import {
   Check, Calendar, Target, Play,
   ChevronLeft, ChevronRight,
   Flame, Plus, ArrowRight,
-  Sparkles, Sun, Moon, Clock, X,
+  Sun, Moon, Clock, X,
 } from "lucide-react";
+import { CompassStarLogo } from "./CompassStarLogo";
 import type {
   CalEvent, CalTask, CalMeal, CalWorkout, CalGoal, GoalLog,
   Group, ActiveWO, Subtask, DetailKind, ModalKind, Screen,
@@ -17,6 +18,10 @@ import type {
   Category,
   Account,
 } from "./BudgetView";
+import {
+  DEFAULT_NUTRITION_GOALS,
+  type NutritionGoals,
+} from "../data/commonFoods";
 import {
   getDailyBrief,
   detectCrossDomainTrends,
@@ -60,6 +65,7 @@ export interface ExecutiveCommandCenterProps {
   onDismissInsight?: (id: string) => void;
   onOpenInsights?: () => void;
   onRolloverTasksToTomorrow?: (taskIds: string[]) => void;
+  nutritionGoals?: NutritionGoals;
   introComplete?: boolean;
 }
 
@@ -185,6 +191,7 @@ export default function ExecutiveCommandCenter({
   onDismissInsight,
   onOpenInsights,
   onRolloverTasksToTomorrow,
+  nutritionGoals = DEFAULT_NUTRITION_GOALS,
   introComplete = true,
 }: ExecutiveCommandCenterProps) {
   const now = new Date();
@@ -263,7 +270,10 @@ export default function ExecutiveCommandCenter({
   const totCarb = todaysMeals.reduce((a, m) => a + m.carbs, 0);
   const totFat  = todaysMeals.reduce((a, m) => a + m.fat, 0);
 
-  const CAL_TARGET = 2000, PRO_TARGET = 150, CARB_TARGET = 250, FAT_TARGET = 70;
+  const CAL_TARGET = nutritionGoals.calories || 2000;
+  const PRO_TARGET = nutritionGoals.protein || 150;
+  const CARB_TARGET = nutritionGoals.carbs || 250;
+  const FAT_TARGET = nutritionGoals.fat || 70;
 
   // ── Budget Calculations ──────────────────────────────────────────────────────
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -279,7 +289,9 @@ export default function ExecutiveCommandCenter({
   });
 
   const totalBudget = budgetCategories.reduce((sum, cat) => sum + cat.monthlyCap, 0);
-  const totalSpent = categorySpending.reduce((sum, cat) => sum + cat.spent, 0);
+  const totalSpent = monthBudgetTransactions
+    .filter(t => t.type === "expense")
+    .reduce((sum, t) => sum + t.amount, 0);
   const totalRemaining = totalBudget - totalSpent;
 
   // ── Habit Streaks ────────────────────────────────────────────────────────────
@@ -306,6 +318,7 @@ export default function ExecutiveCommandCenter({
     categories,
     budgetCategories,
     accounts,
+    nutritionGoals,
   };
   const dailyBrief = getDailyBrief(insightsDataset, { now, dismissedIds });
   const activeTrends = detectCrossDomainTrends(insightsDataset, now).filter(
@@ -649,7 +662,7 @@ export default function ExecutiveCommandCenter({
           <div className="lg:col-span-4 py-5 lg:pl-7 flex flex-col justify-between gap-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Sparkles size={15} className="text-[#76ABAE]" />
+                <CompassStarLogo variant="outline" size={16} strokeWidth={1.8} className="text-[#76ABAE]" />
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                   Insights
                 </p>
@@ -1032,7 +1045,13 @@ export default function ExecutiveCommandCenter({
                     </p>
                     <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
                       {activeWorkout
-                        ? `In progress · ${activeWorkout.exercises.length} exercises`
+                        ? activeWorkout.workoutType === "cardio"
+                          ? `In progress · ${activeWorkout.cardio?.activity || "Cardio"}`
+                          : activeWorkout.workoutType === "stretch"
+                          ? `In progress · ${activeWorkout.stretches?.length ?? 0} stretches`
+                          : activeWorkout.workoutType === "sport"
+                          ? `In progress · ${activeWorkout.sport?.sport || "Sport"}`
+                          : `In progress · ${activeWorkout.exercises.length} exercises`
                         : `${m2d(t2m(workoutsOnDay[0].startTime))} – ${m2d(t2m(workoutsOnDay[0].endTime))}`}
                     </p>
                   </div>

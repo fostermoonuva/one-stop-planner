@@ -3,6 +3,7 @@ import type {
   CalTask,
   CalGoal,
   GoalLog,
+  Group,
   CalWorkout,
   CalMeal,
 } from "../app/App";
@@ -13,6 +14,7 @@ import type {
   BudgetCategory,
   Account,
 } from "../components/BudgetView";
+import type { NutritionGoals } from "../data/commonFoods";
 
 // ─── Storage Constants ────────────────────────────────────────────────────────
 
@@ -145,6 +147,7 @@ export interface DayLoadEntry {
 export interface WeeklyOverviewResult {
   startDateStr: string;
   endDateStr: string;
+  rangeLabel: string;
   totalWorkouts: number;
   avgDailyProtein: number;
   avgDailyCalories: number;
@@ -195,6 +198,7 @@ export interface InsightsDataset {
   categories?: Category[];
   budgetCategories?: BudgetCategory[];
   accounts?: Account[];
+  nutritionGoals?: NutritionGoals;
 }
 
 // ─── Internal Date & Format Helpers ───────────────────────────────────────────
@@ -252,8 +256,12 @@ function taskAppliesOnDate(t: CalTask, dateStr: string, dow: number): boolean {
   return t.dueDate === dateStr;
 }
 
+function isHabitGoal(g: CalGoal): boolean {
+  return (g.goalType ?? "habit") === "habit";
+}
+
 function goalAppliesOnDate(g: CalGoal, dow: number): boolean {
-  return g.days.includes(dow);
+  return isHabitGoal(g) && (g.days?.includes(dow) ?? false);
 }
 
 function classifyLoad(eventCount: number): LoadRating {
@@ -307,9 +315,10 @@ function isFoodTransaction(
   legacyBudgetCategories: BudgetCategory[] = []
 ): boolean {
   if (tx.type !== "expense") return false;
-  const cat =
-    categories.find(c => c.id === tx.categoryId) ??
-    legacyBudgetCategories.find(c => c.id === tx.categoryId);
+  const cat = tx.categoryId
+    ? categories.find(c => c.id === tx.categoryId) ??
+      legacyBudgetCategories.find(c => c.id === tx.categoryId)
+    : undefined;
   const catName = (cat?.name ?? "").toLowerCase();
   const desc = (tx.description ?? "").toLowerCase();
   return FOOD_KEYWORDS.some(kw => catName.includes(kw) || desc.includes(kw));
@@ -622,10 +631,11 @@ export function detectCrossDomainTrends(
       }
     }
 
-    // 3. Workout Days vs. Protein Hit Rate (>= 90% of 150g = 135g)
+    // 3. Workout Days vs. Protein Hit Rate (>= 90% of configured target)
+    const proTarget = dataset.nutritionGoals?.protein || DEFAULT_PRO_TARGET;
     const workoutProteinHits: number[] = [];
     const restProteinHits: number[] = [];
-    const proteinFloor = DEFAULT_PRO_TARGET * 0.9;
+    const proteinFloor = proTarget * 0.9;
     for (const k of dayKeys) {
       if (!mealDays.has(k)) continue;
       const hit = (proteinByDay.get(k) ?? 0) >= proteinFloor ? 1 : 0;
@@ -783,14 +793,13 @@ export function getDailyBrief(
   );
 
   let totalBudget = 0;
-  let totalSpent = 0;
+  const totalSpent = monthExpenses.reduce((s, t) => s + t.amount, 0);
   let highestUtilCat: { name: string; pct: number } | null = null;
   for (const cat of monthCats) {
     totalBudget += cat.allocatedAmount;
     const catSpent = monthExpenses
       .filter(t => t.categoryId === cat.id)
       .reduce((s, t) => s + t.amount, 0);
-    totalSpent += catSpent;
     if (cat.allocatedAmount > 0) {
       const pct = Math.round((catSpent / cat.allocatedAmount) * 100);
       if (pct >= 80 && (!highestUtilCat || pct > highestUtilCat.pct)) {
@@ -858,15 +867,18 @@ export function getDailyBrief(
     t => !dismissedSet.has(t.id)
   );
 
+  const calTarget = dataset.nutritionGoals?.calories || DEFAULT_CAL_TARGET;
+  const proTarget = dataset.nutritionGoals?.protein || DEFAULT_PRO_TARGET;
+
   // Midday priority items (max 2)
   const middayItems: MiddayNudge[] = [];
-  const proteinPct = Math.round((proteinToday / DEFAULT_PRO_TARGET) * 100);
+  const proteinPct = Math.round((proteinToday / proTarget) * 100);
   if (hour >= 15 && proteinPct < 50) {
     middayItems.push({
       id: "midday-protein-pacing",
       kind: "protein",
-      title: `Protein pacing: ${proteinToday}g / ${DEFAULT_PRO_TARGET}g (${proteinPct}%)`,
-      detail: `Log a high-protein meal or snack to close the ${DEFAULT_PRO_TARGET - proteinToday}g gap.`,
+      title: `Protein pacing: ${proteinToday}g / ${proTarget}g (${proteinPct}%)`,
+      detail: `Log a high-protein meal or snack to close the ${proTarget - proteinToday}g gap.`,
       metricBadge: `${proteinPct}% protein`,
       dismissible: false,
     });
@@ -923,7 +935,7 @@ export function getDailyBrief(
         : middayItems[0].detail;
     } else {
       headline = `Midday Pulse · ${todayWindows.loadRating} schedule`;
-      subline = `${tasksDone}/${tasksTotal} tasks done · ${proteinToday}/${DEFAULT_PRO_TARGET}g protein · ${habitsDone}/${habitsTotal} habits`;
+      subline = `${tasksDone}/${tasksTotal} tasks done · ${proteinToday}/${proTarget}g protein · ${habitsDone}/${habitsTotal} habits`;
     }
   } else {
     const tomorrowFirst =
@@ -931,7 +943,7 @@ export function getDailyBrief(
         ? `First event ${formatMinutes(tomorrowWindows.firstEventStartMin)}`
         : "Open morning";
     headline = `Night Brief · ${tasksDone}/${tasksTotal} tasks · ${habitsDone}/${habitsTotal} habits · $${spentToday.toFixed(0)} spent`;
-    subline = `Nutrition: ${proteinToday}/${DEFAULT_PRO_TARGET}g protein, ${caloriesToday}/${DEFAULT_CAL_TARGET} cal · Tomorrow: ${tomorrowWindows.loadRating} (${tomorrowFirst})`;
+    subline = `Nutrition: ${proteinToday}/${proTarget}g protein, ${caloriesToday}/${calTarget} cal · Tomorrow: ${tomorrowWindows.loadRating} (${tomorrowFirst})`;
   }
 
   return {
@@ -957,8 +969,8 @@ export function getDailyBrief(
       remaining: {
         tasksOpen: Math.max(0, tasksTotal - tasksDone),
         habitsLeft: Math.max(0, habitsTotal - habitsDone),
-        proteinLeft: Math.max(0, DEFAULT_PRO_TARGET - proteinToday),
-        caloriesLeft: Math.max(0, DEFAULT_CAL_TARGET - caloriesToday),
+        proteinLeft: Math.max(0, proTarget - proteinToday),
+        caloriesLeft: Math.max(0, calTarget - caloriesToday),
         upcomingEventsCount: remainingEventsToday.length,
         nextEventLabel: nextRemainingEvent
           ? `${formatMinutes(timeToMinutes(nextRemainingEvent.startTime))} · ${nextRemainingEvent.title}`
@@ -973,9 +985,9 @@ export function getDailyBrief(
       habitsTotal,
       spentToday,
       proteinToday,
-      proteinTarget: DEFAULT_PRO_TARGET,
+      proteinTarget: proTarget,
       caloriesToday,
-      caloriesTarget: DEFAULT_CAL_TARGET,
+      caloriesTarget: calTarget,
     },
     unfinishedTasks,
     tomorrowFirstEventLabel:
@@ -988,6 +1000,12 @@ export function getDailyBrief(
 
 // ─── D. Weekly & Monthly Overviews ────────────────────────────────────────────
 
+export function formatSlashDateRange(startDateStr: string, endDateStr: string): string {
+  const [, sM, sD] = startDateStr.split("-").map(Number);
+  const [, eM, eD] = endDateStr.split("-").map(Number);
+  return `${sM}/${sD}-${eM}/${eD}`;
+}
+
 export function getWeeklyOverview(
   dataset: InsightsDataset,
   referenceDate = new Date()
@@ -997,6 +1015,7 @@ export function getWeeklyOverview(
   const startDate = shiftDate(today, -6);
   const startDateStr = toDateKey(startDate);
   const endDateStr = toDateKey(today);
+  const rangeLabel = formatSlashDateRange(startDateStr, endDateStr);
 
   const totalWorkouts = dataset.calWorkouts.filter(
     w => w.date >= startDateStr && w.date <= endDateStr
@@ -1085,6 +1104,7 @@ export function getWeeklyOverview(
   return {
     startDateStr,
     endDateStr,
+    rangeLabel,
     totalWorkouts,
     avgDailyProtein,
     avgDailyCalories,
@@ -1154,15 +1174,19 @@ export function getMonthlyOverview(
 
   const topCategories: MonthlyCategorySummary[] = Array.from(categorySpendMap.entries())
     .map(([catId, spent]) => {
-      const cat =
-        resolvedCats.find(c => c.id === catId) ??
-        dataset.categories?.find(c => c.id === catId);
-      const allocated = resolvedCats.find(c => c.id === catId)?.allocatedAmount ?? 0;
+      const isUncategorized = catId === "__uncategorized__";
+      const cat = !isUncategorized
+        ? resolvedCats.find(c => c.id === catId) ??
+          dataset.categories?.find(c => c.id === catId)
+        : undefined;
+      const allocated = !isUncategorized
+        ? resolvedCats.find(c => c.id === catId)?.allocatedAmount ?? 0
+        : 0;
       const pct = allocated > 0 ? Math.round((spent / allocated) * 100) : 0;
       return {
         id: catId,
-        name: cat?.name ?? "Other",
-        color: cat?.color ?? "#5B6570",
+        name: isUncategorized ? "Uncategorized" : (cat?.name ?? "Uncategorized"),
+        color: isUncategorized ? "#9AA5B1" : (cat?.color ?? "#9AA5B1"),
         spent,
         allocated,
         pct,
@@ -1276,4 +1300,251 @@ export function setPreferredWeeklyReviewDay(day: number): void {
 
 export function isWeeklyReviewDue(date = new Date()): boolean {
   return date.getDay() === getPreferredWeeklyReviewDay();
+}
+
+// ─── F. Goals & Habits Analytics ──────────────────────────────────────────────
+
+export interface GoalDailyTrendPoint {
+  dateStr: string;
+  label: string;
+  scheduled: number;
+  completed: number;
+  rate: number | null; // null when 0 habits scheduled on that day
+}
+
+export interface GoalWeekdayRate {
+  dayIndex: number;
+  label: string;
+  scheduled: number;
+  completed: number;
+  rate: number | null;
+}
+
+export interface GoalGroupRate {
+  groupId: string;
+  label: string;
+  color: string;
+  habitCount: number;
+  scheduled30d: number;
+  completed30d: number;
+  rate: number | null;
+}
+
+export interface GoalWorkloadCorrelation {
+  lightDays: number;
+  lightRate: number | null;
+  moderateDays: number;
+  moderateRate: number | null;
+  busyDays: number;
+  busyRate: number | null;
+  hasEnoughData: boolean;
+}
+
+export interface GoalsAnalyticsResult {
+  dailyTrend30d: GoalDailyTrendPoint[];
+  avg30dRate: number | null;
+  totalCheckins30d: number;
+  weekdayRates: GoalWeekdayRate[];
+  bestDay: GoalWeekdayRate | null;
+  weakestDay: GoalWeekdayRate | null;
+  groupBreakdown: GoalGroupRate[];
+  workloadCorrelation: GoalWorkloadCorrelation;
+}
+
+export function getGoalHabitStreak(goal: CalGoal, goalLogs: GoalLog[], anchorDate = new Date()): number {
+  if (!isHabitGoal(goal) || !goal.days?.length) return 0;
+  const logDates = new Set(goalLogs.filter(l => l.goalId === goal.id).map(l => l.date));
+  const cursor = new Date(anchorDate);
+  cursor.setHours(0, 0, 0, 0);
+
+  // If today is scheduled and not yet logged, start streak check from yesterday
+  if (goal.days.includes(cursor.getDay()) && !logDates.has(toDateKey(cursor))) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  let streak = 0;
+  for (let i = 0; i < 365; i++) {
+    if (goal.days.includes(cursor.getDay())) {
+      if (logDates.has(toDateKey(cursor))) {
+        streak++;
+      } else {
+        break;
+      }
+    }
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+
+export function getGoalWindowStats(
+  goal: CalGoal,
+  goalLogs: GoalLog[],
+  daysBack: number,
+  anchorDate = new Date()
+): { scheduled: number; completed: number; rate: number | null } {
+  if (!isHabitGoal(goal)) return { scheduled: 0, completed: 0, rate: null };
+  const logDates = new Set(goalLogs.filter(l => l.goalId === goal.id).map(l => l.date));
+  let scheduled = 0;
+  let completed = 0;
+  for (let i = daysBack - 1; i >= 0; i--) {
+    const d = shiftDate(anchorDate, -i);
+    if (!goalAppliesOnDate(goal, d.getDay())) continue;
+    scheduled++;
+    if (logDates.has(toDateKey(d))) completed++;
+  }
+  return {
+    scheduled,
+    completed,
+    rate: scheduled > 0 ? Math.round((completed / scheduled) * 100) : null,
+  };
+}
+
+export function computeGoalsAnalytics(
+  calGoals: CalGoal[],
+  goalLogs: GoalLog[],
+  groups: Group[],
+  calEvents: CalEvent[],
+  anchorDate = new Date()
+): GoalsAnalyticsResult {
+  const habits = calGoals.filter(isHabitGoal);
+  const logByKey = new Set(goalLogs.map(l => `${l.goalId}:${l.date}`));
+
+  // 1. 30-day daily consistency trend + weekday accumulators
+  const dailyTrend30d: GoalDailyTrendPoint[] = [];
+  const weekdayAcc = DAY_NAMES_SHORT.map((label, dayIndex) => ({
+    dayIndex,
+    label,
+    scheduled: 0,
+    completed: 0,
+  }));
+
+  let totalScheduled30d = 0;
+  let totalCompleted30d = 0;
+
+  for (let i = 29; i >= 0; i--) {
+    const d = shiftDate(anchorDate, -i);
+    const dateStr = toDateKey(d);
+    const dow = d.getDay();
+    let scheduled = 0;
+    let completed = 0;
+
+    for (const g of habits) {
+      if (!goalAppliesOnDate(g, dow)) continue;
+      scheduled++;
+      if (logByKey.has(`${g.id}:${dateStr}`)) completed++;
+    }
+
+    totalScheduled30d += scheduled;
+    totalCompleted30d += completed;
+    weekdayAcc[dow].scheduled += scheduled;
+    weekdayAcc[dow].completed += completed;
+
+    dailyTrend30d.push({
+      dateStr,
+      label: `${MONTH_NAMES_SHORT[d.getMonth()]} ${d.getDate()}`,
+      scheduled,
+      completed,
+      rate: scheduled > 0 ? Math.round((completed / scheduled) * 100) : null,
+    });
+  }
+
+  const weekdayRates: GoalWeekdayRate[] = weekdayAcc.map(w => ({
+    ...w,
+    rate: w.scheduled > 0 ? Math.round((w.completed / w.scheduled) * 100) : null,
+  }));
+
+  const activeWeekdays = weekdayRates.filter(w => w.rate !== null);
+  const bestDay =
+    activeWeekdays.length > 0
+      ? [...activeWeekdays].sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0))[0]
+      : null;
+  const weakestDay =
+    activeWeekdays.length > 1
+      ? [...activeWeekdays].sort((a, b) => (a.rate ?? 0) - (b.rate ?? 0))[0]
+      : null;
+
+  // 2. Group breakdown over last 30 days
+  const groupIds = Array.from(new Set(habits.map(g => g.groupId || "")));
+  const groupBreakdown: GoalGroupRate[] = groupIds
+    .map(groupId => {
+      const grp = groups.find(g => g.id === groupId);
+      const grpHabits = habits.filter(g => (g.groupId || "") === groupId);
+      let scheduled30d = 0;
+      let completed30d = 0;
+      for (const g of grpHabits) {
+        const st = getGoalWindowStats(g, goalLogs, 30, anchorDate);
+        scheduled30d += st.scheduled;
+        completed30d += st.completed;
+      }
+      return {
+        groupId,
+        label: grp?.name ?? "General",
+        color: grp?.color ?? "#76ABAE",
+        habitCount: grpHabits.length,
+        scheduled30d,
+        completed30d,
+        rate: scheduled30d > 0 ? Math.round((completed30d / scheduled30d) * 100) : null,
+      };
+    })
+    .sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1));
+
+  // 3. Busy vs Light Calendar Workload correlation (last 45 days)
+  let lightDays = 0;
+  let lightSch = 0;
+  let lightDone = 0;
+  let moderateDays = 0;
+  let modSch = 0;
+  let modDone = 0;
+  let busyDays = 0;
+  let busySch = 0;
+  let busyDone = 0;
+
+  for (let i = 44; i >= 0; i--) {
+    const d = shiftDate(anchorDate, -i);
+    const dateStr = toDateKey(d);
+    const dow = d.getDay();
+    let dayScheduled = 0;
+    let dayDone = 0;
+    for (const g of habits) {
+      if (!goalAppliesOnDate(g, dow)) continue;
+      dayScheduled++;
+      if (logByKey.has(`${g.id}:${dateStr}`)) dayDone++;
+    }
+    if (dayScheduled === 0) continue;
+
+    // Require at least one habit or calendar activity on past days so empty baseline doesn't skew
+    const win = findDailyWindows(calEvents, dateStr);
+    if (win.loadRating === "Light") {
+      lightDays++;
+      lightSch += dayScheduled;
+      lightDone += dayDone;
+    } else if (win.loadRating === "Moderate") {
+      moderateDays++;
+      modSch += dayScheduled;
+      modDone += dayDone;
+    } else {
+      busyDays++;
+      busySch += dayScheduled;
+      busyDone += dayDone;
+    }
+  }
+
+  return {
+    dailyTrend30d,
+    avg30dRate: totalScheduled30d > 0 ? Math.round((totalCompleted30d / totalScheduled30d) * 100) : null,
+    totalCheckins30d: totalCompleted30d,
+    weekdayRates,
+    bestDay,
+    weakestDay,
+    groupBreakdown,
+    workloadCorrelation: {
+      lightDays,
+      lightRate: lightSch > 0 ? Math.round((lightDone / lightSch) * 100) : null,
+      moderateDays,
+      moderateRate: modSch > 0 ? Math.round((modDone / modSch) * 100) : null,
+      busyDays,
+      busyRate: busySch > 0 ? Math.round((busyDone / busySch) * 100) : null,
+      hasEnoughData: lightDays >= 5 && busyDays >= 5,
+    },
+  };
 }
