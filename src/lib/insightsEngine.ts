@@ -16,6 +16,15 @@ import type {
 } from "../components/BudgetView";
 import type { NutritionGoals } from "../data/commonFoods";
 import { eventOccursOnDate } from "./recurrence";
+import type { SleepLog } from "./healthTypes";
+
+export interface DailyReflection {
+  id: string;
+  date: string; // YYYY-MM-DD
+  mood: 1 | 2 | 3 | 4 | 5;
+  highlight: string;
+  tags?: string[];
+}
 
 // ─── Storage Constants ────────────────────────────────────────────────────────
 
@@ -200,6 +209,8 @@ export interface InsightsDataset {
   budgetCategories?: BudgetCategory[];
   accounts?: Account[];
   nutritionGoals?: NutritionGoals;
+  sleepLogs?: SleepLog[];
+  dailyReflections?: DailyReflection[];
 }
 
 // ─── Internal Date & Format Helpers ───────────────────────────────────────────
@@ -258,8 +269,125 @@ function isHabitGoal(g: CalGoal): boolean {
   return (g.goalType ?? "habit") === "habit";
 }
 
+function isFlexibleWeeklyGoal(g: CalGoal): boolean {
+  return isHabitGoal(g) && g.frequencyType === "weekly_target" && (g.weeklyTargetDays ?? 0) > 0;
+}
+
+export interface FlexibleWeeklyProgress {
+  completed: number;
+  target: number;
+  remaining: number;
+  isMet: boolean;
+  daysLeftInWeek: number;
+  weekStartStr: string;
+  weekEndStr: string;
+}
+
+export function getFlexibleWeeklyProgress(
+  goal: CalGoal,
+  goalLogs: GoalLog[],
+  anchorDate = new Date()
+): FlexibleWeeklyProgress {
+  const anchor = new Date(anchorDate);
+  anchor.setHours(0, 0, 0, 0);
+  const dow = anchor.getDay(); // 0=Sun..6=Sat
+  const weekStart = shiftDate(anchor, -dow);
+  const weekEnd = shiftDate(weekStart, 6);
+  const weekStartStr = toDateKey(weekStart);
+  const weekEndStr = toDateKey(weekEnd);
+  const target = Math.max(1, Math.min(7, goal.weeklyTargetDays ?? 1));
+
+  const uniqueDays = new Set(
+    goalLogs
+      .filter(l => l.goalId === goal.id && l.date >= weekStartStr && l.date <= weekEndStr)
+      .map(l => l.date)
+  );
+  const completed = uniqueDays.size;
+  const remaining = Math.max(0, target - completed);
+  const daysLeftInWeek = 7 - dow; // includes today
+
+  return {
+    completed,
+    target,
+    remaining,
+    isMet: completed >= target,
+    daysLeftInWeek,
+    weekStartStr,
+    weekEndStr,
+  };
+}
+
+function buildFlexibleGoalNudges(
+  dataset: InsightsDataset,
+  nowDate = new Date()
+): CrossDomainTrend[] {
+  const nudges: CrossDomainTrend[] = [];
+  const today = new Date(nowDate);
+  today.setHours(0, 0, 0, 0);
+  const todayStr = toDateKey(today);
+  const dow = today.getDay();
+  const flexGoals = dataset.calGoals.filter(isFlexibleWeeklyGoal);
+  if (flexGoals.length === 0) return nudges;
+
+  const todayWin = findDailyWindows(dataset.calEvents, todayStr);
+  const hasOpenGap =
+    todayWin.bestWorkoutWindow !== null && todayWin.bestWorkoutWindow.durationMin >= 45;
+  const isLightToday = todayWin.loadRating === "Light" || hasOpenGap;
+
+  // Upcoming light days in the rest of this Sun–Sat week
+  const weekLightDayNames: string[] = [];
+  for (let d = dow; d <= 6; d++) {
+    const dayDate = shiftDate(today, d - dow);
+    const dayLoad = findDailyWindows(dataset.calEvents, toDateKey(dayDate)).loadRating;
+    if (dayLoad === "Light") weekLightDayNames.push(DAY_NAMES_SHORT[dayDate.getDay()]);
+  }
+
+  for (const g of flexGoals) {
+    const fp = getFlexibleWeeklyProgress(g, dataset.goalLogs, today);
+    if (fp.isMet) continue;
+    const doneToday = dataset.goalLogs.some(l => l.goalId === g.id && l.date === todayStr);
+
+    // 1. End-of-Week Catch-Up Alert (Thu–Sun, or whenever remaining >= daysLeftInWeek)
+    if ((dow >= 4 || dow === 0) && fp.remaining >= fp.daysLeftInWeek) {
+      nudges.push({
+        id: `flex-catchup-${g.id}-${fp.weekStartStr}`,
+        category: "cross",
+        title: `${fp.daysLeftInWeek} day${fp.daysLeftInWeek === 1 ? "" : "s"} left to hit "${g.title}"`,
+        detail: `You've logged ${fp.completed}/${fp.target} days this week. Fit in ${fp.remaining} more session${fp.remaining === 1 ? "" : "s"} before Saturday.`,
+        metricBadge: `${fp.completed}/${fp.target} this wk`,
+      });
+      continue;
+    }
+
+    // 2. Start-of-Week Planning Nudge (Sun / Mon)
+    if ((dow === 0 || dow === 1) && weekLightDayNames.length > 0) {
+      nudges.push({
+        id: `flex-plan-${g.id}-${fp.weekStartStr}`,
+        category: "schedule",
+        title: `${weekLightDayNames.length} light day${weekLightDayNames.length === 1 ? "" : "s"} this week for "${g.title}"`,
+        detail: `Best open spots: ${weekLightDayNames.join(", ")} — ideal for hitting ${fp.target} day${fp.target === 1 ? "" : "s"}/wk.`,
+        metricBadge: `${fp.target} days/wk`,
+      });
+      continue;
+    }
+
+    // 3. Light-Day Opportunity Nudge
+    if (isLightToday && !doneToday) {
+      nudges.push({
+        id: `flex-light-${g.id}-${todayStr}`,
+        category: "schedule",
+        title: `Light schedule — great chance for "${g.title}"`,
+        detail: `Your day looks open (${fp.completed}/${fp.target} this week). Knock out a flexible session today.`,
+        metricBadge: `${fp.completed}/${fp.target} this wk`,
+      });
+    }
+  }
+
+  return nudges;
+}
+
 function goalAppliesOnDate(g: CalGoal, dow: number): boolean {
-  return isHabitGoal(g) && (g.days?.includes(dow) ?? false);
+  return isHabitGoal(g) && (isFlexibleWeeklyGoal(g) || (g.days?.includes(dow) ?? false));
 }
 
 function classifyLoad(eventCount: number): LoadRating {
@@ -741,6 +869,175 @@ export function detectCrossDomainTrends(
     });
   }
 
+  // Sleep correlations (strict guardrails: >= 5 days in both buckets and >= 15% delta)
+  const sleepLogs = (dataset.sleepLogs ?? []).filter(
+    l => l.date >= lookbackStart && l.date <= todayStr
+  );
+  if (sleepLogs.length >= 10) {
+    const wellRested = sleepLogs.filter(l => l.hours >= 7);
+    const shortSleep = sleepLogs.filter(l => l.hours < 7);
+
+    if (wellRested.length >= 5 && shortSleep.length >= 5) {
+      const woDates = new Set(dataset.calWorkouts.map(w => w.date));
+
+      // 1. Sleep vs. Daily Productivity
+      const prodForDates = (logs: SleepLog[]): number[] => {
+        const vals: number[] = [];
+        for (const sl of logs) {
+          const d = parseDateKey(sl.date);
+          const dow = d.getDay();
+          const dayTasks = dataset.calTasks.filter(t => taskAppliesOnDate(t, sl.date, dow));
+          const dayGoals = dataset.calGoals.filter(g => goalAppliesOnDate(g, dow));
+          const total = dayTasks.length + dayGoals.length;
+          if (total === 0) continue;
+          const done =
+            dayTasks.filter(t => t.done).length +
+            dayGoals.filter(g =>
+              dataset.goalLogs.some(gl => gl.goalId === g.id && gl.date === sl.date)
+            ).length;
+          vals.push((done / total) * 100);
+        }
+        return vals;
+      };
+      const wrProd = prodForDates(wellRested);
+      const ssProd = prodForDates(shortSleep);
+      if (wrProd.length >= 5 && ssProd.length >= 5) {
+        const avgWr = avg(wrProd);
+        const avgSs = avg(ssProd);
+        const base = Math.max(1, Math.min(avgWr, avgSs));
+        if (Math.abs(avgWr - avgSs) / base >= 0.15) {
+          const higher = avgWr >= avgSs;
+          trends.push({
+            id: "trend-sleep-productivity",
+            category: "cross",
+            title: higher
+              ? "Well-rested days drive higher task completion"
+              : "Short sleep didn't lower recent completion",
+            detail: `Avg completion is ${Math.round(avgWr)}% on 7h+ sleep days vs. ${Math.round(avgSs)}% on <7h sleep days.`,
+            metricBadge: `${Math.round(avgWr)}% vs ${Math.round(avgSs)}%`,
+          });
+        }
+      }
+
+      // 2. Sleep vs. Workout Frequency
+      const wrWoRate = (wellRested.filter(l => woDates.has(l.date)).length / wellRested.length) * 100;
+      const ssWoRate = (shortSleep.filter(l => woDates.has(l.date)).length / shortSleep.length) * 100;
+      const woBase = Math.max(1, Math.min(wrWoRate, ssWoRate));
+      if (Math.abs(wrWoRate - ssWoRate) / woBase >= 0.15 && Math.abs(wrWoRate - ssWoRate) >= 10) {
+        trends.push({
+          id: "trend-sleep-workouts",
+          category: "fitness",
+          title:
+            wrWoRate > ssWoRate
+              ? "You work out more often after 7h+ sleep"
+              : "More workouts logged on shorter-sleep days",
+          detail: `Workout rate is ${Math.round(wrWoRate)}% on 7h+ sleep days vs. ${Math.round(ssWoRate)}% on <7h sleep days.`,
+          metricBadge: `${Math.round(wrWoRate)}% vs ${Math.round(ssWoRate)}%`,
+        });
+      }
+
+      // 3. Sleep vs. Food Spend
+      const foodFor = (logs: SleepLog[]): number => {
+        const sum = logs.reduce((acc, sl) => {
+          const daySum = dataset.budgetTransactions
+            .filter(
+              tx =>
+                tx.date === sl.date &&
+                isFoodTransaction(tx, categories, legacyCats)
+            )
+            .reduce((s, tx) => s + tx.amount, 0);
+          return acc + daySum;
+        }, 0);
+        return sum / logs.length;
+      };
+      const wrFood = foodFor(wellRested);
+      const ssFood = foodFor(shortSleep);
+      const foodBase = Math.max(1, Math.min(wrFood, ssFood));
+      if (ssFood > wrFood && (ssFood - wrFood) / foodBase >= 0.15 && ssFood - wrFood >= 5) {
+        const pctMore = Math.round(((ssFood - wrFood) / Math.max(1, wrFood)) * 100);
+        trends.push({
+          id: "trend-sleep-food-spend",
+          category: "budget",
+          title: `Food spending rises ${pctMore}% after short sleep`,
+          detail: `Avg food spend is $${ssFood.toFixed(0)} on <7h sleep days vs. $${wrFood.toFixed(0)} on 7h+ sleep days.`,
+          metricBadge: `+$${(ssFood - wrFood).toFixed(0)}/day`,
+        });
+      }
+    }
+  }
+
+  // Mood correlations (strict guardrails: >= 5 days in both buckets and >= 15% delta)
+  const reflections = (dataset.dailyReflections ?? []).filter(
+    r => r.date >= lookbackStart && r.date <= todayStr
+  );
+  if (reflections.length >= 10) {
+    const highMood = reflections.filter(r => r.mood >= 4);
+    const lowMood = reflections.filter(r => r.mood <= 3);
+    if (highMood.length >= 5 && lowMood.length >= 5) {
+      const woDates = new Set(dataset.calWorkouts.map(w => w.date));
+      const sleepByDate = new Map((dataset.sleepLogs ?? []).map(s => [s.date, s.hours]));
+
+      const hmWoRate = (highMood.filter(r => woDates.has(r.date)).length / highMood.length) * 100;
+      const lmWoRate = (lowMood.filter(r => woDates.has(r.date)).length / lowMood.length) * 100;
+      if (Math.abs(hmWoRate - lmWoRate) / Math.max(1, Math.min(hmWoRate, lmWoRate)) >= 0.15 && Math.abs(hmWoRate - lmWoRate) >= 10) {
+        trends.push({
+          id: "trend-mood-workouts",
+          category: "fitness",
+          title: hmWoRate >= lmWoRate ? "High-mood days pair with more workouts" : "Workouts stay strong even on lower-mood days",
+          detail: `Workout rate is ${Math.round(hmWoRate)}% on mood 4–5 days vs. ${Math.round(lmWoRate)}% on mood 1–3 days.`,
+          metricBadge: `${Math.round(hmWoRate)}% vs ${Math.round(lmWoRate)}%`,
+        });
+      }
+
+      const hmSleep = highMood.map(r => sleepByDate.get(r.date)).filter((x): x is number => typeof x === "number");
+      const lmSleep = lowMood.map(r => sleepByDate.get(r.date)).filter((x): x is number => typeof x === "number");
+      if (hmSleep.length >= 5 && lmSleep.length >= 5) {
+        const hmGoodSleep = (hmSleep.filter(h => h >= 7).length / hmSleep.length) * 100;
+        const lmGoodSleep = (lmSleep.filter(h => h >= 7).length / lmSleep.length) * 100;
+        if (Math.abs(hmGoodSleep - lmGoodSleep) / Math.max(1, Math.min(hmGoodSleep, lmGoodSleep)) >= 0.15 && Math.abs(hmGoodSleep - lmGoodSleep) >= 10) {
+          trends.push({
+            id: "trend-mood-sleep",
+            category: "cross",
+            title: "Better sleep tracks with higher daily mood",
+            detail: `7h+ sleep hit ${Math.round(hmGoodSleep)}% of mood 4–5 days vs. ${Math.round(lmGoodSleep)}% of mood 1–3 days.`,
+            metricBadge: `${Math.round(hmGoodSleep)}% vs ${Math.round(lmGoodSleep)}%`,
+          });
+        }
+      }
+
+      const habitRateFor = (rows: DailyReflection[]): number[] => {
+        const out: number[] = [];
+        for (const r of rows) {
+          const dow = parseDateKey(r.date).getDay();
+          const scheduled = dataset.calGoals.filter(g => goalAppliesOnDate(g, dow));
+          if (scheduled.length === 0) continue;
+          const done = scheduled.filter(g => dataset.goalLogs.some(gl => gl.goalId === g.id && gl.date === r.date)).length;
+          out.push((done / scheduled.length) * 100);
+        }
+        return out;
+      };
+      const hmHabits = habitRateFor(highMood);
+      const lmHabits = habitRateFor(lowMood);
+      if (hmHabits.length >= 5 && lmHabits.length >= 5) {
+        const avgHm = avg(hmHabits);
+        const avgLm = avg(lmHabits);
+        if (Math.abs(avgHm - avgLm) / Math.max(1, Math.min(avgHm, avgLm)) >= 0.15) {
+          trends.push({
+            id: "trend-mood-habits",
+            category: "cross",
+            title: avgHm >= avgLm ? "Higher mood days boost habit completion" : "Habits hold steady across moods",
+            detail: `Habit completion averages ${Math.round(avgHm)}% on mood 4–5 days vs. ${Math.round(avgLm)}% on mood 1–3 days.`,
+            metricBadge: `${Math.round(avgHm)}% vs ${Math.round(avgLm)}%`,
+          });
+        }
+      }
+    }
+  }
+
+  // Flexible Weekly Goal schedule-aware nudges
+  const flexNudges = buildFlexibleGoalNudges(dataset, referenceDate);
+  trends.push(...flexNudges);
+
   return trends;
 }
 
@@ -907,6 +1204,8 @@ export function getDailyBrief(
   let headline = "";
   let subline = "";
 
+  const flexGoalNudges = buildFlexibleGoalNudges(dataset, now);
+
   if (mode === "morning") {
     const cadencePart = workoutStreakDays > 0
       ? `${workoutStreakDays}d workout streak`
@@ -916,8 +1215,10 @@ export function getDailyBrief(
     const windowPart = todayWindows.bestWorkoutWindow
       ? `Workout window ${todayWindows.bestWorkoutWindow.label}`
       : "Schedule packed";
+    const flexHint = flexGoalNudges[0]?.title ?? null;
     headline = `Morning Brief · ${todayWindows.loadRating} Day (${todayWindows.eventCount} event${todayWindows.eventCount === 1 ? "" : "s"})`;
     subline = [
+      flexHint,
       windowPart,
       todayWindows.bestLunchWindow ? `Lunch ${todayWindows.bestLunchWindow.label}` : null,
       cadencePart,
@@ -1350,7 +1651,42 @@ export interface GoalsAnalyticsResult {
 }
 
 export function getGoalHabitStreak(goal: CalGoal, goalLogs: GoalLog[], anchorDate = new Date()): number {
-  if (!isHabitGoal(goal) || !goal.days?.length) return 0;
+  if (!isHabitGoal(goal)) return 0;
+
+  // Flexible weekly goal: consecutive Sun–Sat weeks meeting weeklyTargetDays
+  if (isFlexibleWeeklyGoal(goal)) {
+    const target = Math.max(1, Math.min(7, goal.weeklyTargetDays ?? 1));
+    const logDates = new Set(goalLogs.filter(l => l.goalId === goal.id).map(l => l.date));
+    const anchor = new Date(anchorDate);
+    anchor.setHours(0, 0, 0, 0);
+    let weekStart = shiftDate(anchor, -anchor.getDay());
+
+    const countWeek = (ws: Date): number => {
+      let cnt = 0;
+      for (let d = 0; d < 7; d++) {
+        if (logDates.has(toDateKey(shiftDate(ws, d)))) cnt++;
+      }
+      return cnt;
+    };
+
+    // If current week isn't yet met, start checking from previous week so active streak stays intact
+    if (countWeek(weekStart) < target) {
+      weekStart = shiftDate(weekStart, -7);
+    }
+
+    let streakWeeks = 0;
+    for (let w = 0; w < 104; w++) {
+      if (countWeek(weekStart) >= target) {
+        streakWeeks++;
+        weekStart = shiftDate(weekStart, -7);
+      } else {
+        break;
+      }
+    }
+    return streakWeeks;
+  }
+
+  if (!goal.days?.length) return 0;
   const logDates = new Set(goalLogs.filter(l => l.goalId === goal.id).map(l => l.date));
   const cursor = new Date(anchorDate);
   cursor.setHours(0, 0, 0, 0);
@@ -1381,6 +1717,31 @@ export function getGoalWindowStats(
   anchorDate = new Date()
 ): { scheduled: number; completed: number; rate: number | null } {
   if (!isHabitGoal(goal)) return { scheduled: 0, completed: 0, rate: null };
+
+  if (isFlexibleWeeklyGoal(goal)) {
+    const target = Math.max(1, Math.min(7, goal.weeklyTargetDays ?? 1));
+    if (daysBack === 7) {
+      const fp = getFlexibleWeeklyProgress(goal, goalLogs, anchorDate);
+      return {
+        scheduled: fp.target,
+        completed: fp.completed,
+        rate: Math.min(100, Math.round((fp.completed / fp.target) * 100)),
+      };
+    }
+    const logDates = new Set(goalLogs.filter(l => l.goalId === goal.id).map(l => l.date));
+    let completed = 0;
+    for (let i = daysBack - 1; i >= 0; i--) {
+      const d = shiftDate(anchorDate, -i);
+      if (logDates.has(toDateKey(d))) completed++;
+    }
+    const scheduled = Math.max(target, Math.round((daysBack / 7) * target));
+    return {
+      scheduled,
+      completed,
+      rate: Math.min(100, Math.round((completed / scheduled) * 100)),
+    };
+  }
+
   const logDates = new Set(goalLogs.filter(l => l.goalId === goal.id).map(l => l.date));
   let scheduled = 0;
   let completed = 0;

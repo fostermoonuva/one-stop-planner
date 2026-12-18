@@ -1,6 +1,7 @@
 import type { CalEvent, CalMeal, CalTask, CalWorkout, MealType } from "../app/App";
 import type { NutritionGoals } from "../data/commonFoods";
 import { eventOccursOnDate } from "./recurrence";
+import { resolveWorkoutCalories } from "./calorieEstimator";
 
 export type NutritionRange = "7d" | "30d" | "all";
 
@@ -8,6 +9,8 @@ export interface DailyNutritionPoint {
   dateStr: string;
   dateLabel: string;
   calories: number;
+  burned: number;
+  netCalories: number;
   protein: number;
   carbs: number;
   fat: number;
@@ -138,9 +141,10 @@ export function computeNutritionAnalytics(params: {
   calWorkouts: CalWorkout[];
   calEvents: CalEvent[];
   calTasks: CalTask[];
+  bodyWeightLbs?: number;
   refDate?: Date;
 }): NutritionAnalyticsResult {
-  const { calMeals, goals, range, calWorkouts, calEvents, calTasks, refDate = new Date() } = params;
+  const { calMeals, goals, range, calWorkouts, calEvents, calTasks, bodyWeightLbs, refDate = new Date() } = params;
   const today = new Date(refDate);
   today.setHours(0, 0, 0, 0);
   const todayStr = toDateKey(today);
@@ -153,6 +157,14 @@ export function computeNutritionAnalytics(params: {
       : "0000-00-00";
 
   const scopedMeals = calMeals.filter(m => m.date >= cutoff && m.date <= todayStr);
+  const scopedWorkouts = calWorkouts.filter(w => w.date >= cutoff && w.date <= todayStr);
+
+  // Workout burn per day
+  const burnedByDay = new Map<string, number>();
+  for (const w of scopedWorkouts) {
+    const { calories } = resolveWorkoutCalories(w, bodyWeightLbs);
+    burnedByDay.set(w.date, (burnedByDay.get(w.date) ?? 0) + calories);
+  }
 
   // Daily aggregation
   const byDay = new Map<string, { cal: number; pro: number; carb: number; fat: number }>();
@@ -167,14 +179,20 @@ export function computeNutritionAnalytics(params: {
 
   const dailySeries: DailyNutritionPoint[] = Array.from(byDay.entries())
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([dateStr, v]) => ({
-      dateStr,
-      dateLabel: formatShortDate(dateStr),
-      calories: Math.round(v.cal),
-      protein: Math.round(v.pro),
-      carbs: Math.round(v.carb),
-      fat: Math.round(v.fat),
-    }));
+    .map(([dateStr, v]) => {
+      const consumed = Math.round(v.cal);
+      const burned = Math.round(burnedByDay.get(dateStr) ?? 0);
+      return {
+        dateStr,
+        dateLabel: formatShortDate(dateStr),
+        calories: consumed,
+        burned,
+        netCalories: consumed - burned,
+        protein: Math.round(v.pro),
+        carbs: Math.round(v.carb),
+        fat: Math.round(v.fat),
+      };
+    });
 
   const loggedDaysCount = dailySeries.length;
   const avgDailyCalories = loggedDaysCount > 0 ? Math.round(avg(dailySeries.map(d => d.calories))) : 0;

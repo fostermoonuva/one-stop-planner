@@ -25,6 +25,12 @@ export function MacroGoalsModal({ goals, onSave, onClose }: MacroGoalsModalProps
   const [carbs, setCarbs] = useState(goals.carbs);
   const [fat, setFat] = useState(goals.fat);
   const [mode, setMode] = useState<NutritionGoalMode>(goals.mode ?? "maintain");
+  const [countWorkoutBurnTowardGoal, setCountWorkoutBurnTowardGoal] = useState<boolean>(
+    goals.countWorkoutBurnTowardGoal !== false
+  );
+  const [hydrationGoalCups, setHydrationGoalCups] = useState<number>(
+    goals.hydrationGoalCups ?? 8
+  );
 
   const [showHelper, setShowHelper] = useState(false);
 
@@ -61,6 +67,8 @@ export function MacroGoalsModal({ goals, onSave, onClose }: MacroGoalsModalProps
       carbs: Math.max(0, Math.round(carbs) || 0),
       fat: Math.max(0, Math.round(fat) || 0),
       mode,
+      countWorkoutBurnTowardGoal,
+      hydrationGoalCups: Math.max(1, Math.min(30, Math.round(hydrationGoalCups) || 8)),
     });
     onClose();
   };
@@ -231,6 +239,55 @@ export function MacroGoalsModal({ goals, onSave, onClose }: MacroGoalsModalProps
           <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
             Macro sum: <strong>{macroKcal} kcal</strong> ({protein * 4}P + {carbs * 4}C + {fat * 9}F)
           </p>
+
+          {/* Workout Burn Toggle */}
+          <div className="pt-3 border-t border-[var(--divider)] flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                Count workout burn toward calorie target
+              </p>
+              <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
+                Uses Net Calories (Consumed − Burned) for Remaining
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={countWorkoutBurnTowardGoal}
+              onClick={() => setCountWorkoutBurnTowardGoal(v => !v)}
+              className={`relative inline-flex h-6 w-11 items-center rounded-full flex-shrink-0 transition-colors duration-200 ${
+                countWorkoutBurnTowardGoal
+                  ? "bg-[#76ABAE]"
+                  : "bg-[#303841]/20 dark:bg-[#EFE8DD]/20"
+              }`}
+            >
+              <span
+                className={`inline-block h-[18px] w-[18px] transform rounded-full bg-white shadow transition-transform duration-200 ${
+                  countWorkoutBurnTowardGoal ? "translate-x-[22px]" : "translate-x-[3px]"
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Daily Hydration Goal */}
+          <div className="pt-3 border-t border-[var(--divider)] flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                Daily Hydration Goal (cups)
+              </p>
+              <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
+                1 cup = 8 oz ({(hydrationGoalCups || 8) * 8} oz/day)
+              </p>
+            </div>
+            <input
+              type="number"
+              min={1}
+              max={30}
+              value={hydrationGoalCups || ""}
+              onChange={e => setHydrationGoalCups(Math.max(1, Number(e.target.value) || 1))}
+              className="w-20 rounded-xl px-3 py-1.5 text-sm font-bold text-center tabular-nums outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] focus:border-[#76ABAE]"
+            />
+          </div>
         </div>
 
         {/* Footer */}

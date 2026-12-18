@@ -16,6 +16,12 @@ export interface PlannerDataPayload {
   userFoods?: unknown[];
   savedMeals?: unknown[];
   nutritionGoals?: unknown | null;
+  sleepLogs?: unknown[];
+  weightLogs?: unknown[];
+  hydrationLogs?: unknown[];
+  recurringTransactions?: unknown[];
+  externalCalendarFeeds?: unknown[];
+  dailyReflections?: unknown[];
   budgetCategories: unknown[];
   budgetTransactions: unknown[];
   accounts: unknown[];

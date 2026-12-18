@@ -1,6 +1,7 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { X, Search, Plus, Clock, Utensils, BookmarkCheck } from "lucide-react";
+import { X, Search, Plus, Clock, Utensils, BookmarkCheck, Globe, Loader2, Camera } from "lucide-react";
+import { BarcodeScannerModal } from "./BarcodeScannerModal";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
 import { CustomTimePicker } from "./ui/CustomTimePicker";
 import type { CalMeal, MealType } from "../app/App";
@@ -13,8 +14,15 @@ import {
   FOOD_CATEGORIES,
   scaleMacros,
 } from "../data/commonFoods";
+import {
+  searchOnlineFoods,
+  parseFoodQuery,
+  computeServingMultiplierForUnit,
+  type OnlineFoodResult,
+  type ParsedFoodUnit,
+} from "../lib/foodSearch";
 
-type AddFoodTab = "common" | "recent" | "my_foods" | "saved_meals" | "custom";
+type AddFoodTab = "common" | "online" | "recent" | "my_foods" | "saved_meals" | "custom";
 
 export interface AddFoodModalProps {
   selectedDate: Date;
@@ -25,6 +33,7 @@ export interface AddFoodModalProps {
   onAddUserFood: (food: FoodItem) => void;
   onAddMeals: (entries: CalMeal[]) => void;
   onClose: () => void;
+  initialOnlineQuery?: string;
 }
 
 const SERVING_PRESETS = [0.5, 1, 1.5, 2];
@@ -38,8 +47,10 @@ export function AddFoodModal({
   onAddUserFood,
   onAddMeals,
   onClose,
+  initialOnlineQuery,
 }: AddFoodModalProps) {
-  const [tab, setTab] = useState<AddFoodTab>("common");
+  const [tab, setTab] = useState<AddFoodTab>(initialOnlineQuery ? "online" : "common");
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [mealType, setMealType] = useState<MealType>(initialMealType);
   const [date, setDate] = useState(dKey(selectedDate));
   const [time, setTime] = useState(nowHHMM());
@@ -50,6 +61,85 @@ export function AddFoodModal({
   // Pending food staged for Servings Multiplier preview
   const [stagedFood, setStagedFood] = useState<FoodItem | null>(null);
   const [servings, setServings] = useState<number>(1);
+  const [stagedOnlineSource, setStagedOnlineSource] = useState<OnlineFoodResult | null>(null);
+  const [stagedUnit, setStagedUnit] = useState<ParsedFoodUnit>("serving");
+
+  // Online food search state
+  const [onlineQuery, setOnlineQuery] = useState(initialOnlineQuery ?? "");
+  const [onlineLoading, setOnlineLoading] = useState(false);
+  const [onlineResults, setOnlineResults] = useState<OnlineFoodResult[]>([]);
+  const [onlineSource, setOnlineSource] = useState<"USDA" | "OpenFoodFacts" | "none">("none");
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [onlineSearchedOnce, setOnlineSearchedOnce] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const parsedOnline = useMemo(() => parseFoodQuery(onlineQuery), [onlineQuery]);
+
+  // Debounced (400ms) online lookup
+  useEffect(() => {
+    if (tab !== "online") return;
+    const clean = parsedOnline.foodQuery.trim();
+    if (clean.length < 2) {
+      setOnlineResults([]);
+      setOnlineSource("none");
+      setOnlineError(null);
+      setOnlineLoading(false);
+      setOnlineSearchedOnce(false);
+      return;
+    }
+
+    setOnlineLoading(true);
+    setOnlineError(null);
+    const timer = window.setTimeout(async () => {
+      abortRef.current?.abort();
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      try {
+        const res = await searchOnlineFoods(onlineQuery, ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        setOnlineResults(res.results);
+        setOnlineSource(res.sourceUsed);
+        setOnlineError(res.error ?? null);
+        setOnlineSearchedOnce(true);
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
+        setOnlineError("Could not reach online nutrition databases. Try Common Foods or Custom Entry.");
+        setOnlineResults([]);
+        setOnlineSearchedOnce(true);
+      } finally {
+        if (!ctrl.signal.aborted) setOnlineLoading(false);
+      }
+    }, 400);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [tab, onlineQuery, parsedOnline.foodQuery]);
+
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
+
+  const stageOnlineFood = (result: OnlineFoodResult) => {
+    const unitLabel = `${result.servingSize} ${result.servingUnit}`;
+    const asFoodItem: FoodItem = {
+      id: `user-${result.id}`,
+      name: result.brand ? `${result.name} (${result.brand})` : result.name,
+      category: "Snacks & Drinks",
+      servingUnit: unitLabel,
+      calories: result.calories,
+      protein: result.protein,
+      carbs: result.carbs,
+      fat: result.fat,
+      isCustom: true,
+    };
+    const initialQty = parsedOnline.hasExplicitQuantity ? parsedOnline.quantity : 1;
+    const initialUnit = parsedOnline.hasExplicitQuantity ? parsedOnline.unit : "serving";
+    setStagedOnlineSource(result);
+    setStagedUnit(initialUnit);
+    setStagedFood(asFoodItem);
+    setServings(initialQty);
+  };
 
   // Custom entry form state
   const [customName, setCustomName] = useState("");
@@ -103,7 +193,10 @@ export function AddFoodModal({
       .slice(0, 15);
   }, [calMeals]);
 
-  const logFoodItem = (food: FoodItem, mult = 1) => {
+  const logFoodItem = (food: FoodItem, mult = 1, saveToMyFoods = false) => {
+    if (saveToMyFoods && !userFoods.some(f => f.id === food.id)) {
+      onAddUserFood({ ...food, isCustom: true });
+    }
     const scaled = scaleMacros(food, mult);
     const entry: CalMeal = {
       id: uid(),
@@ -269,7 +362,8 @@ export function AddFoodModal({
           <div className="flex flex-wrap gap-1.5">
             {(
               [
-                { id: "common", label: "Search / Common" },
+                { id: "common", label: "Common" },
+                { id: "online", label: "Search Online" },
                 { id: "recent", label: "Recent" },
                 { id: "my_foods", label: `My Foods (${userFoods.length})` },
                 { id: "saved_meals", label: `Saved Meals (${savedMeals.length})` },
@@ -282,6 +376,7 @@ export function AddFoodModal({
                 onClick={() => {
                   setTab(t.id);
                   setStagedFood(null);
+                  setStagedOnlineSource(null);
                   setServings(1);
                 }}
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
@@ -300,14 +395,26 @@ export function AddFoodModal({
         {stagedFood && (
           <div className="px-6 py-4 bg-[#EFE8DD]/80 dark:bg-[#1B222C]/90 border-b border-[var(--divider)] space-y-3 flex-shrink-0">
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="text-sm font-bold text-[#303841] dark:text-[#EFE8DD]">{stagedFood.name}</p>
-                <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">{stagedFood.servingUnit}</p>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#303841] dark:text-[#EFE8DD] truncate">
+                  {stagedFood.name}
+                </p>
+                <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">
+                  Base: {stagedFood.servingUnit}
+                  {stagedOnlineSource && (
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#76ABAE]/18 text-[#76ABAE]">
+                      {stagedOnlineSource.source}
+                    </span>
+                  )}
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setStagedFood(null)}
-                className="text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] hover:underline"
+                onClick={() => {
+                  setStagedFood(null);
+                  setStagedOnlineSource(null);
+                }}
+                className="text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] hover:underline flex-shrink-0"
               >
                 Change
               </button>
@@ -315,7 +422,7 @@ export function AddFoodModal({
 
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                Servings
+                {stagedOnlineSource ? "Amount" : "Servings"}
               </span>
               {SERVING_PRESETS.map(p => (
                 <button
@@ -328,7 +435,7 @@ export function AddFoodModal({
                       : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
                   }`}
                 >
-                  {p}×
+                  {p}{stagedOnlineSource ? "" : "×"}
                 </button>
               ))}
               <input
@@ -339,10 +446,28 @@ export function AddFoodModal({
                 onChange={e => setServings(Math.max(0.1, Number(e.target.value) || 0.1))}
                 className="w-20 px-2.5 py-1 rounded-full text-xs font-bold text-center tabular-nums border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD] outline-none"
               />
+              {stagedOnlineSource && (
+                <select
+                  value={stagedUnit}
+                  onChange={e => setStagedUnit(e.target.value as ParsedFoodUnit)}
+                  className="px-2.5 py-1 rounded-full text-xs font-semibold border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD] outline-none"
+                >
+                  <option value="serving">serving ({stagedOnlineSource.servingSize} {stagedOnlineSource.servingUnit})</option>
+                  <option value="g">g</option>
+                  <option value="oz">oz</option>
+                  <option value="cup">cup</option>
+                  <option value="tbsp">tbsp</option>
+                  <option value="tsp">tsp</option>
+                  <option value="ml">ml</option>
+                </select>
+              )}
             </div>
 
             {(() => {
-              const s = scaleMacros(stagedFood, servings);
+              const effMult = stagedOnlineSource
+                ? computeServingMultiplierForUnit(stagedOnlineSource, servings, stagedUnit)
+                : servings;
+              const s = scaleMacros(stagedFood, effMult);
               return (
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <div className="flex items-center gap-3 text-xs font-bold tabular-nums">
@@ -353,10 +478,10 @@ export function AddFoodModal({
                   </div>
                   <button
                     type="button"
-                    onClick={() => logFoodItem(stagedFood, servings)}
+                    onClick={() => logFoodItem(stagedFood, effMult, Boolean(stagedOnlineSource))}
                     className="px-5 py-2 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white active:scale-[0.97] transition-all"
                   >
-                    Add to {mealType}
+                    + Add to {mealType}
                   </button>
                 </div>
               );
@@ -449,6 +574,161 @@ export function AddFoodModal({
                 )}
               </div>
             </>
+          )}
+
+          {/* TAB 1B: SEARCH ONLINE (USDA + Open Food Facts) */}
+          {tab === "online" && (
+            <div className="space-y-3">
+              <div className="flex gap-2 items-center">
+                <div className="relative flex-1">
+                  <Globe size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#76ABAE]" />
+                  <input
+                    value={onlineQuery}
+                    onChange={e => setOnlineQuery(e.target.value)}
+                    placeholder='Try "2 cups of honey nut cheerios" or "150g grilled chicken"...'
+                    className="w-full rounded-xl pl-9 pr-9 py-2.5 text-sm outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] focus:border-[#76ABAE]"
+                    autoFocus
+                  />
+                  {onlineLoading && (
+                    <Loader2 size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#76ABAE] animate-spin" />
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  title="Scan Barcode"
+                  aria-label="Scan Barcode"
+                  className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#FF5722] flex-shrink-0"
+                >
+                  <Camera size={15} className="text-[#FF5722]" />
+                  <span className="hidden sm:inline">Scan</span>
+                </button>
+              </div>
+
+              {parsedOnline.hasExplicitQuantity && parsedOnline.foodQuery && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px] px-3 py-1.5 rounded-xl bg-[#76ABAE]/12 border border-[#76ABAE]/30 text-[#76ABAE]">
+                  <span className="font-bold">Parsed:</span>
+                  <span className="tabular-nums font-semibold">
+                    {parsedOnline.quantity} {parsedOnline.unit}
+                  </span>
+                  <span>· searching</span>
+                  <strong className="text-[#303841] dark:text-[#EFE8DD]">
+                    "{parsedOnline.foodQuery}"
+                  </strong>
+                </div>
+              )}
+
+              {onlineSource !== "none" && !onlineLoading && onlineResults.length > 0 && (
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Results from {onlineSource === "USDA" ? "USDA FoodData Central" : "Open Food Facts"} · auto-saves to My Foods on log
+                </p>
+              )}
+
+              {onlineLoading && (
+                <div className="divide-y divide-[var(--divider)]">
+                  {[0, 1, 2, 3].map(i => (
+                    <div key={i} className="py-3 space-y-2 animate-pulse">
+                      <div className="h-3.5 w-2/3 rounded bg-[#303841]/10 dark:bg-[#EFE8DD]/10" />
+                      <div className="h-2.5 w-1/2 rounded bg-[#303841]/10 dark:bg-[#EFE8DD]/10" />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!onlineLoading && onlineError && (
+                <div className="p-4 rounded-2xl border border-[#FF5722]/30 bg-[#FF5722]/10 space-y-2 text-xs">
+                  <p className="font-semibold text-[#FF5722]">{onlineError}</p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTab("common")}
+                      className="px-3 py-1.5 rounded-full font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD]"
+                    >
+                      Browse Common Foods
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomName(parsedOnline.foodQuery || onlineQuery.trim());
+                        setTab("custom");
+                      }}
+                      className="px-3 py-1.5 rounded-full font-semibold bg-[#76ABAE] text-white"
+                    >
+                      + Custom Entry
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!onlineLoading && !onlineError && onlineResults.length > 0 && (
+                <div className="divide-y divide-[var(--divider)]">
+                  {onlineResults.map(item => {
+                    const previewMult = parsedOnline.hasExplicitQuantity
+                      ? computeServingMultiplierForUnit(item, parsedOnline.quantity, parsedOnline.unit)
+                      : 1;
+                    const pCal = Math.round(item.calories * previewMult);
+                    const pPro = Math.round(item.protein * previewMult);
+                    const pCarb = Math.round(item.carbs * previewMult);
+                    const pFat = Math.round(item.fat * previewMult);
+                    return (
+                      <div key={item.id} className="py-2.5 flex items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => stageOnlineFood(item)}
+                          className="flex-1 min-w-0 text-left group"
+                        >
+                          <p className="text-sm font-semibold text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] truncate">
+                            {item.name}
+                            {item.brand && (
+                              <span className="ml-1.5 text-[11px] font-normal text-[#5B6570] dark:text-[#9AA5B1]">
+                                · {item.brand}
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                            {parsedOnline.hasExplicitQuantity
+                              ? `${parsedOnline.quantity} ${parsedOnline.unit}`
+                              : `${item.servingSize} ${item.servingUnit}`}{" "}
+                            · <span className="text-[#FF5722] font-semibold">{pCal} cal</span> · {pPro}P · {pCarb}C · {pFat}F
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => stageOnlineFood(item)}
+                          className="px-3 py-1 rounded-full text-xs font-bold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#76ABAE] hover:border-[#76ABAE] active:scale-[0.96] flex-shrink-0"
+                        >
+                          Select
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {!onlineLoading && !onlineError && onlineSearchedOnce && onlineResults.length === 0 && (
+                <div className="py-6 text-center space-y-2">
+                  <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">
+                    No online matches for "{parsedOnline.foodQuery}".
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomName(parsedOnline.foodQuery || onlineQuery.trim());
+                      setTab("custom");
+                    }}
+                    className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full text-xs font-bold bg-[#76ABAE] text-white"
+                  >
+                    <Plus size={12} /> Create Custom Entry
+                  </button>
+                </div>
+              )}
+
+              {!onlineLoading && !onlineSearchedOnce && (
+                <p className="py-6 text-center text-xs text-[#5B6570] dark:text-[#9AA5B1]">
+                  Type any branded or generic food with optional amount (e.g., <span className="font-semibold">1/2 cup oats</span>, <span className="font-semibold">2 cups of honey nut cheerios</span>, <span className="font-semibold">150g salmon</span>).
+                </p>
+              )}
+            </div>
           )}
 
           {/* TAB 2: RECENT / FREQUENT */}
@@ -702,5 +982,18 @@ export function AddFoodModal({
     </div>
   );
 
-  return typeof document !== "undefined" ? createPortal(modalContent, document.body) : modalContent;
+  return (
+    <>
+      {typeof document !== "undefined" ? createPortal(modalContent, document.body) : modalContent}
+      {scannerOpen && (
+        <BarcodeScannerModal
+          onProductFound={product => {
+            setScannerOpen(false);
+            stageOnlineFood(product);
+          }}
+          onClose={() => setScannerOpen(false)}
+        />
+      )}
+    </>
+  );
 }

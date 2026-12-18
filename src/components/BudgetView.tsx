@@ -1,11 +1,18 @@
 import { useState, useMemo } from "react";
 import { 
   Wallet, Plus, TrendingUp, TrendingDown, MoreHorizontal, 
-  ChevronLeft, ChevronRight, AlertTriangle, CheckCircle, XCircle, 
+  ChevronLeft, ChevronRight, ChevronDown, ChevronUp, AlertTriangle, CheckCircle, XCircle, 
   Settings, X, CreditCard,
-  Target, ArrowRight, Clock, Shield
+  Target, ArrowRight, Clock, Shield, Sliders, Repeat
 } from "lucide-react";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
+import {
+  BudgetInsightsPanel,
+  type AllocationMix,
+  type CreditCardSnapshot,
+  type VarianceRow,
+  type WatchlistRow,
+} from "./BudgetInsightsPanel";
 
 // ─── Enhanced Types ───────────────────────────────────────────────────────────
 export interface Account {
@@ -22,6 +29,7 @@ export interface Category {
   name: string;
   color: string;
   type: "expense" | "income";
+  categoryType?: "fixed" | "flexible";
   icon?: string;
 }
 
@@ -84,6 +92,10 @@ export interface OutlookProjection {
 export interface BudgetMetadata {
   lastUpdatedByMonth: Record<string, string>; // "YYYY-MM" -> ISO timestamp
   lastBudgetUpdate: string;
+  expectedIncomeByMonth?: Record<string, number>;
+  expectedTaxByMonth?: Record<string, number>;
+  expectedInvestByMonth?: Record<string, number>;
+  includePreviousSurplusByMonth?: Record<string, boolean>;
 }
 
 export interface SurplusCarryover {
@@ -92,6 +104,19 @@ export interface SurplusCarryover {
   toMonth: string;
   amount: number;
   applied: boolean;
+}
+
+export interface RecurringTransaction {
+  id: string;
+  title: string;
+  type: "income" | "expense";
+  amount: number;
+  accountId: string;
+  categoryId?: string | null;
+  dayOfMonth: number; // 1–31
+  frequency: "monthly" | "biweekly" | "weekly";
+  active: boolean;
+  lastConfirmedMonth?: string; // YYYY-MM
 }
 
 interface BudgetViewProps {
@@ -106,6 +131,7 @@ interface BudgetViewProps {
   
   // Callbacks
   onAddCategory: (category: Category) => void;
+  onUpdateCategory?: (category: Category) => void;
   onAddMonthlyCategory: (monthlyCat: MonthlyBudgetCategory) => void;
   onUpdateMonthlyCategory: (monthlyCat: MonthlyBudgetCategory) => void;
   onRemoveMonthlyCategory: (monthlyCatId: string) => void;
@@ -123,6 +149,9 @@ interface BudgetViewProps {
   onUpdateBudgetMetadata: (metadata: BudgetMetadata) => void;
   onCreateSurplusCarryover: (carryover: SurplusCarryover) => void;
   onMarkSurplusApplied: (carryoverId: string) => void;
+  recurringTransactions?: RecurringTransaction[];
+  onSaveRecurring?: (rec: RecurringTransaction) => void;
+  onDeleteRecurring?: (id: string) => void;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -233,6 +262,7 @@ export default function BudgetView({
   budgetMetadata,
   surplusCarryovers,
   onAddCategory,
+  onUpdateCategory,
   onAddMonthlyCategory,
   onUpdateMonthlyCategory,
   onRemoveMonthlyCategory,
@@ -245,7 +275,35 @@ export default function BudgetView({
   onUpdateAccounts: _onUpdateAccounts,
   onSaveCategoryGroupSet,
   onApplyCategoryGroupSet,
+  onUpdateBudgetMetadata,
+  recurringTransactions = [],
+  onSaveRecurring,
+  onDeleteRecurring,
 }: BudgetViewProps) {
+  const [budgetSubTab, setBudgetSubTab] = useState<"overview" | "insights">("overview");
+  const [expandedCatId, setExpandedCatId] = useState<string | null>(null);
+  const [showPlanTargets, setShowPlanTargets] = useState(false);
+  const [showRecurringModal, setShowRecurringModal] = useState(false);
+  const [skippedRecurringIds, setSkippedRecurringIds] = useState<string[]>([]);
+  const [recDraft, setRecDraft] = useState<{
+    id?: string;
+    title: string;
+    type: "income" | "expense";
+    amount: string;
+    accountId: string;
+    categoryId: string;
+    dayOfMonth: string;
+    frequency: "monthly" | "biweekly" | "weekly";
+  }>({
+    title: "",
+    type: "expense",
+    amount: "",
+    accountId: "",
+    categoryId: "",
+    dayOfMonth: "1",
+    frequency: "monthly",
+  });
+  const [newCategoryType, setNewCategoryType] = useState<"fixed" | "flexible">("flexible");
   const [showAddCategory, setShowAddCategory] = useState(false);
   const [showAddTransaction, setShowAddTransaction] = useState(false);
   const [showAccounts, setShowAccounts] = useState(false);
@@ -478,6 +536,320 @@ export default function BudgetView({
 
   const isViewingCurrentMonth = getMonthKey(currentMonth) === getMonthKey(new Date());
 
+  // ── Expected vs Actual Monthly Pillars & Pacing Math ──
+  const monthElapsedInfo = useMemo(() => {
+    const now = new Date();
+    const y = currentMonth.getFullYear();
+    const m = currentMonth.getMonth();
+    const daysInMonth = new Date(y, m + 1, 0).getDate();
+    const currentMonthKeyNow = getMonthKey(now);
+    const isPastMonth = currentMonthKey < currentMonthKeyNow;
+    const isFutureMonth = currentMonthKey > currentMonthKeyNow;
+    const dayOfMonth = isPastMonth ? daysInMonth : isFutureMonth ? 0 : now.getDate();
+    const daysLeft = isPastMonth ? 0 : isFutureMonth ? daysInMonth : Math.max(1, daysInMonth - now.getDate() + 1);
+    const elapsedPct = daysInMonth > 0 ? Math.min(100, Math.max(0, (dayOfMonth / daysInMonth) * 100)) : 0;
+    return { daysInMonth, dayOfMonth, daysLeft, elapsedPct, isPastMonth, isFutureMonth };
+  }, [currentMonth, currentMonthKey]);
+
+  const isTaxTransaction = (t: BudgetTransaction): boolean => {
+    const desc = (t.description || "").toLowerCase();
+    const catName = t.categoryId ? (categories.find(c => c.id === t.categoryId)?.name || "").toLowerCase() : "";
+    return desc.includes("tax") || desc.includes("withhold") || desc.includes("irs") || catName.includes("tax") || catName.includes("withhold");
+  };
+
+  const monthPlanTargets = useMemo(() => {
+    return {
+      expectedIncome: budgetMetadata?.expectedIncomeByMonth?.[currentMonthKey] ?? 0,
+      expectedTax: budgetMetadata?.expectedTaxByMonth?.[currentMonthKey] ?? 0,
+      expectedInvest: budgetMetadata?.expectedInvestByMonth?.[currentMonthKey] ?? 0,
+      includePrevSurplus: Boolean(budgetMetadata?.includePreviousSurplusByMonth?.[currentMonthKey]),
+    };
+  }, [budgetMetadata, currentMonthKey]);
+
+  const updateMonthPlanMeta = (patch: Partial<{
+    expectedIncome: number;
+    expectedTax: number;
+    expectedInvest: number;
+    includePrevSurplus: boolean;
+  }>) => {
+    const base: BudgetMetadata = budgetMetadata ?? {
+      lastUpdatedByMonth: {},
+      lastBudgetUpdate: new Date().toISOString(),
+    };
+    const next: BudgetMetadata = {
+      ...base,
+      lastBudgetUpdate: new Date().toISOString(),
+      expectedIncomeByMonth: {
+        ...(base.expectedIncomeByMonth ?? {}),
+        ...(patch.expectedIncome !== undefined ? { [currentMonthKey]: Math.max(0, patch.expectedIncome) } : {}),
+      },
+      expectedTaxByMonth: {
+        ...(base.expectedTaxByMonth ?? {}),
+        ...(patch.expectedTax !== undefined ? { [currentMonthKey]: Math.max(0, patch.expectedTax) } : {}),
+      },
+      expectedInvestByMonth: {
+        ...(base.expectedInvestByMonth ?? {}),
+        ...(patch.expectedInvest !== undefined ? { [currentMonthKey]: Math.max(0, patch.expectedInvest) } : {}),
+      },
+      includePreviousSurplusByMonth: {
+        ...(base.includePreviousSurplusByMonth ?? {}),
+        ...(patch.includePrevSurplus !== undefined ? { [currentMonthKey]: patch.includePrevSurplus } : {}),
+      },
+    };
+    onUpdateBudgetMetadata(next);
+  };
+
+  // Previous month actual net surplus for optional rollover toggle
+  const prevMonthActualSurplus = useMemo(() => {
+    const prevDate = new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1);
+    const prevKey = getMonthKey(prevDate);
+    const prevTxs = getMonthTransactions(transactions, prevKey);
+    const pInc = prevTxs.filter(t => t.type === "income").reduce((s, t) => s + t.amount, 0);
+    const pExp = prevTxs.filter(t => t.type === "expense").reduce((s, t) => s + t.amount, 0);
+    const pInv = prevTxs
+      .filter(t => t.type === "transfer" && t.toAccountId && accounts.find(a => a.id === t.toAccountId)?.type === "investment")
+      .reduce((s, t) => s + t.amount, 0);
+    return Math.max(0, pInc - pExp - pInv);
+  }, [currentMonth, transactions, accounts]);
+
+  const pillars = useMemo(() => {
+    const fixedCats = currentMonthCategories.filter(c => (c.categoryType ?? "flexible") === "fixed");
+    const flexCats = currentMonthCategories.filter(c => (c.categoryType ?? "flexible") !== "fixed");
+
+    const expectedFixed = fixedCats.reduce((s, c) => s + c.monthlyCap, 0);
+    const expectedFlexible = flexCats.reduce((s, c) => s + c.monthlyCap, 0);
+
+    const actualTax = monthTransactions
+      .filter(t => t.type === "expense" && isTaxTransaction(t))
+      .reduce((s, t) => s + t.amount, 0);
+
+    const nonTaxExpenses = monthTransactions.filter(t => t.type === "expense" && !isTaxTransaction(t));
+
+    const fixedCatIds = new Set(fixedCats.map(c => c.id));
+    const actualFixed = nonTaxExpenses
+      .filter(t => t.categoryId && fixedCatIds.has(t.categoryId))
+      .reduce((s, t) => s + t.amount, 0);
+    const actualFlexible = nonTaxExpenses
+      .filter(t => !t.categoryId || !fixedCatIds.has(t.categoryId))
+      .reduce((s, t) => s + t.amount, 0);
+
+    const actualInvest = financialMetrics.invest;
+    const rollover = monthPlanTargets.includePrevSurplus ? prevMonthActualSurplus : 0;
+
+    const baseExpectedIncome = monthPlanTargets.expectedIncome > 0 ? monthPlanTargets.expectedIncome : financialMetrics.income;
+    const expectedIncome = baseExpectedIncome + rollover;
+    const actualIncome = financialMetrics.income + rollover;
+
+    const expectedTax = monthPlanTargets.expectedTax;
+    const expectedInvest = monthPlanTargets.expectedInvest;
+
+    const expectedNet = expectedIncome - (expectedFixed + expectedFlexible + expectedTax + expectedInvest);
+    const actualNet = actualIncome - (actualFixed + actualFlexible + actualTax + actualInvest);
+    const netDelta = actualNet - expectedNet;
+
+    return {
+      fixedCats,
+      flexCats,
+      expectedIncome,
+      actualIncome,
+      rollover,
+      expectedFixed,
+      actualFixed,
+      expectedFlexible,
+      actualFlexible,
+      expectedTax,
+      actualTax,
+      expectedInvest,
+      actualInvest,
+      expectedNet,
+      actualNet,
+      netDelta,
+    };
+  }, [currentMonthCategories, monthTransactions, financialMetrics, monthPlanTargets, prevMonthActualSurplus, categories]);
+
+  const getFlexPaceStatus = (spent: number, budget: number) => {
+    if (budget <= 0) return { label: "No Cap", color: "#5B6570", status: "on-track" as const };
+    const spentPct = (spent / budget) * 100;
+    if (spent > budget) return { label: "Over Budget", color: "#FF5722", status: "over-budget" as const };
+    const diff = spentPct - monthElapsedInfo.elapsedPct;
+    if (diff <= 5) return { label: "On Track", color: "#76ABAE", status: "on-track" as const };
+    if (diff <= 15) return { label: "Watch", color: "#D99B43", status: "watch" as const };
+    return { label: "Over Pace", color: "#FF5722", status: "over-pace" as const };
+  };
+
+  const getFixedBillStatus = (spent: number, budget: number) => {
+    if (spent <= 0) return { label: "Pending", color: "#5B6570" };
+    if (budget > 0 && spent >= budget * 0.99) return { label: "Paid", color: "#76ABAE" };
+    return { label: "Partial", color: "#D99B43" };
+  };
+
+  const overallFlexPace = getFlexPaceStatus(pillars.actualFlexible, pillars.expectedFlexible);
+  const overallFlexRemaining = pillars.expectedFlexible - pillars.actualFlexible;
+
+  // Upcoming unconfirmed recurring bills & due-within-3-days items
+  const upcomingUnconfirmedBills = useMemo(() => {
+    const todayDay = isViewingCurrentMonth ? new Date().getDate() : 1;
+    return recurringTransactions.filter(
+      r => r.active && r.type === "expense" && r.lastConfirmedMonth !== currentMonthKey && r.dayOfMonth >= todayDay
+    );
+  }, [recurringTransactions, currentMonthKey, isViewingCurrentMonth]);
+
+  const upcomingUnconfirmedBillsTotal = useMemo(
+    () => upcomingUnconfirmedBills.reduce((s, r) => s + r.amount, 0),
+    [upcomingUnconfirmedBills]
+  );
+
+  const dueSoonRecurring = useMemo(() => {
+    if (!isViewingCurrentMonth) return [];
+    const todayDay = new Date().getDate();
+    return recurringTransactions.filter(r => {
+      if (!r.active) return false;
+      if (r.lastConfirmedMonth === currentMonthKey) return false;
+      if (skippedRecurringIds.includes(`${r.id}:${currentMonthKey}`)) return false;
+      return r.dayOfMonth - todayDay <= 3;
+    });
+  }, [recurringTransactions, currentMonthKey, isViewingCurrentMonth, skippedRecurringIds]);
+
+  const safeToSpendPerDay =
+    monthElapsedInfo.daysLeft > 0
+      ? Math.max(0, (overallFlexRemaining - upcomingUnconfirmedBillsTotal) / monthElapsedInfo.daysLeft)
+      : 0;
+
+  const handleConfirmRecurring = (rec: RecurringTransaction) => {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const txDate = `${currentMonthKey}-${pad(Math.min(28, Math.max(1, rec.dayOfMonth)))}`;
+    onAddTransaction({
+      id: `rec-tx-${Date.now()}`,
+      categoryId: rec.categoryId ?? null,
+      amount: rec.amount,
+      description: rec.title,
+      date: txDate,
+      type: rec.type,
+      accountId: rec.accountId || accounts[0]?.id || "",
+      paymentMethod: "debit",
+      isCreditPaid: true,
+      flowType: rec.type === "income" ? "income" : "spending",
+    });
+    onSaveRecurring?.({ ...rec, lastConfirmedMonth: currentMonthKey });
+  };
+
+  const handleSaveRecurringDraft = () => {
+    if (!onSaveRecurring || !recDraft.title.trim()) return;
+    const amt = Number(recDraft.amount);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    onSaveRecurring({
+      id: recDraft.id || `rec-${Date.now()}`,
+      title: recDraft.title.trim(),
+      type: recDraft.type,
+      amount: amt,
+      accountId: recDraft.accountId || accounts[0]?.id || "",
+      categoryId: recDraft.categoryId || null,
+      dayOfMonth: Math.max(1, Math.min(31, Number(recDraft.dayOfMonth) || 1)),
+      frequency: recDraft.frequency,
+      active: true,
+    });
+    setRecDraft({
+      title: "",
+      type: "expense",
+      amount: "",
+      accountId: accounts[0]?.id || "",
+      categoryId: "",
+      dayOfMonth: "1",
+      frequency: "monthly",
+    });
+  };
+
+  // Insights Panel derived data
+  const varianceRows: VarianceRow[] = useMemo(() => {
+    return currentMonthCategories
+      .map(cat => {
+        const actual = getCategoryTotal(transactions, cat.id, currentMonthKey);
+        return {
+          id: cat.monthlyId,
+          name: cat.name,
+          color: cat.color,
+          categoryType: cat.categoryType ?? "flexible",
+          expected: cat.monthlyCap,
+          actual,
+          variance: actual - cat.monthlyCap,
+        };
+      })
+      .sort((a, b) => b.variance - a.variance);
+  }, [currentMonthCategories, transactions, currentMonthKey]);
+
+  const watchlist: WatchlistRow[] = useMemo(() => {
+    return pillars.flexCats
+      .map(cat => {
+        const spent = getCategoryTotal(transactions, cat.id, currentMonthKey);
+        if (cat.monthlyCap <= 0) return null;
+        const st = getFlexPaceStatus(spent, cat.monthlyCap);
+        if (st.status === "on-track") return null;
+        const remaining = cat.monthlyCap - spent;
+        const dailyCap = monthElapsedInfo.daysLeft > 0 ? Math.max(0, remaining / monthElapsedInfo.daysLeft) : 0;
+        return {
+          id: cat.monthlyId,
+          name: cat.name,
+          pctSpent: Math.round((spent / cat.monthlyCap) * 100),
+          remaining,
+          dailyCap,
+          daysLeft: monthElapsedInfo.daysLeft,
+          status: st.status,
+        } as WatchlistRow;
+      })
+      .filter((x): x is WatchlistRow => x !== null)
+      .sort((a, b) => b.pctSpent - a.pctSpent);
+  }, [pillars.flexCats, transactions, currentMonthKey, monthElapsedInfo.daysLeft, monthElapsedInfo.elapsedPct]);
+
+  const toAllocationMix = (inc: number, fixed: number, flex: number, tax: number, invest: number, net: number): AllocationMix => {
+    if (inc <= 0) return { fixedPct: 0, flexiblePct: 0, taxPct: 0, investPct: 0, netPct: 0 };
+    return {
+      fixedPct: Math.max(0, Math.round((fixed / inc) * 100)),
+      flexiblePct: Math.max(0, Math.round((flex / inc) * 100)),
+      taxPct: Math.max(0, Math.round((tax / inc) * 100)),
+      investPct: Math.max(0, Math.round((invest / inc) * 100)),
+      netPct: Math.max(0, Math.round((net / inc) * 100)),
+    };
+  };
+
+  const plannedMix = toAllocationMix(
+    pillars.expectedIncome,
+    pillars.expectedFixed,
+    pillars.expectedFlexible,
+    pillars.expectedTax,
+    pillars.expectedInvest,
+    pillars.expectedNet
+  );
+  const actualMix = toAllocationMix(
+    pillars.actualIncome,
+    pillars.actualFixed,
+    pillars.actualFlexible,
+    pillars.actualTax,
+    pillars.actualInvest,
+    pillars.actualNet
+  );
+
+  const creditSnapshot: CreditCardSnapshot = useMemo(() => {
+    const creditAccounts = accountBalances.filter(a => a.type === "credit");
+    const creditIds = new Set(creditAccounts.map(a => a.id));
+    const totalChargesThisMonth = monthTransactions
+      .filter(t => t.type === "expense" && (t.paymentMethod === "credit" || creditIds.has(t.accountId)))
+      .reduce((s, t) => s + t.amount, 0);
+    const totalPaymentsThisMonth = monthTransactions
+      .filter(t => t.type === "credit_payment" || (t.type === "transfer" && t.toAccountId && creditIds.has(t.toAccountId)))
+      .reduce((s, t) => s + t.amount, 0);
+    const totalCurrentBalance = creditAccounts.reduce((s, a) => s + Math.abs(a.currentBalance), 0);
+    const totalLimit = creditAccounts.reduce((s, a) => s + (a.creditLimit ?? 0), 0);
+    const utilizationPct = totalLimit > 0 ? (totalCurrentBalance / totalLimit) * 100 : 0;
+    return {
+      totalChargesThisMonth,
+      totalPaymentsThisMonth,
+      totalCurrentBalance,
+      totalLimit,
+      utilizationPct,
+      cardCount: creditAccounts.length,
+    };
+  }, [accountBalances, monthTransactions]);
+
   const handleAddCategory = () => {
     if (!newCategoryName.trim()) return;
     onAddCategory({
@@ -485,8 +857,10 @@ export default function BudgetView({
       name: newCategoryName.trim(),
       color: newCategoryColor,
       type: "expense",
+      categoryType: newCategoryType,
     });
     setNewCategoryName("");
+    setNewCategoryType("flexible");
     setShowAddCategory(false);
   };
 
@@ -815,7 +1189,38 @@ export default function BudgetView({
               </h1>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Overview | Insights Sub-Tab Switcher */}
+            <div className="inline-flex rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
+              {(["overview", "insights"] as const).map(tab => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setBudgetSubTab(tab)}
+                  className={`px-3.5 py-1 rounded-full text-xs font-semibold capitalize transition-all ${
+                    budgetSubTab === tab
+                      ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                      : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowRecurringModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE]"
+            >
+              <Repeat size={12} className="text-[#7B6D8D]" /> Recurring
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPlanTargets(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE]"
+            >
+              <Sliders size={12} className="text-[#76ABAE]" /> Targets
+            </button>
             {!isViewingCurrentMonth && (
               <button
                 onClick={handleReturnToToday}
@@ -825,7 +1230,7 @@ export default function BudgetView({
               </button>
             )}
             {lastUpdatedFormatted && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
+              <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
                 <Clock size={12} className="text-[#76ABAE]" />
                 <span className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">{lastUpdatedFormatted}</span>
               </div>
@@ -837,93 +1242,227 @@ export default function BudgetView({
       {/* Scrollable Content Area */}
       <div className="flex-1 overflow-y-auto px-4 md:px-2 pb-4 md:pb-6" style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
 
-        {/* ─── FINANCIAL MATRIX: EDITORIAL SUMMARY ──────────────────────────── */}
-        <div className="py-6 border-b border-[var(--divider)]">
-          <div className="flex items-center justify-between mb-5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Financial Matrix</p>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
-              {paceStatus.status === "on-track" && <CheckCircle size={13} className="text-[#76ABAE]" />}
-              {paceStatus.status === "near" && <AlertTriangle size={13} className="text-[#D99B43]" />}
-              {paceStatus.status === "over" && <XCircle size={13} className="text-[#FF5722]" />}
-              <span className="text-xs font-semibold" style={{
-                color: paceStatus.status === "on-track" ? "#76ABAE" : paceStatus.status === "near" ? "#D99B43" : paceStatus.status === "over" ? "#FF5722" : "var(--text-secondary)"
-              }}>{paceStatus.label}</span>
+        {budgetSubTab === "insights" ? (
+          <BudgetInsightsPanel
+            monthLabel={`${MONTH_NAMES[currentMonth.getMonth()]} ${currentMonth.getFullYear()}`}
+            varianceRows={varianceRows}
+            watchlist={watchlist}
+            plannedMix={plannedMix}
+            actualMix={actualMix}
+            plannedIncome={pillars.expectedIncome}
+            actualIncome={pillars.actualIncome}
+            creditSnapshot={creditSnapshot}
+          />
+        ) : (
+        <>
+        {/* 1-Tap Confirm Banner for Due/Upcoming Recurring Transactions */}
+        {dueSoonRecurring.length > 0 && (
+          <div className="pt-4 space-y-2">
+            {dueSoonRecurring.map(rec => (
+              <div
+                key={rec.id}
+                className="px-4 py-2.5 rounded-2xl border border-[#76ABAE]/40 bg-[#76ABAE]/12 flex flex-wrap items-center justify-between gap-2 text-xs"
+              >
+                <span className="font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums">
+                  {rec.dayOfMonth === new Date().getDate() ? "Due today:" : `Due day ${rec.dayOfMonth}:`}{" "}
+                  <strong>{rec.title}</strong> (${rec.amount.toFixed(0)}{" "}
+                  {rec.type === "income" ? "income" : "bill"})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmRecurring(rec)}
+                    className="px-3 py-1 rounded-full font-bold bg-[#76ABAE] text-white active:scale-[0.96]"
+                  >
+                    Confirm & Log
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSkippedRecurringIds(prev => [...prev, `${rec.id}:${currentMonthKey}`])
+                    }
+                    className="px-2.5 py-1 rounded-full font-semibold border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                  >
+                    Skip
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* ─── MONTHLY COMMAND STRIP: EXPECTED VS ACTUAL PILLARS ─────────────── */}
+        <div className="py-6 border-b border-[var(--divider)] space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+              Expected vs. Actual · Cash-Flow Pillars
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {prevMonthActualSurplus > 0 && (
+                <button
+                  type="button"
+                  onClick={() => updateMonthPlanMeta({ includePrevSurplus: !monthPlanTargets.includePrevSurplus })}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                    monthPlanTargets.includePrevSurplus
+                      ? "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]"
+                      : "bg-[#F7F3EC] dark:bg-[#26303D] border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                  }`}
+                >
+                  <ArrowRight size={11} />
+                  Include prev. surplus (+${prevMonthActualSurplus.toFixed(0)})
+                </button>
+              )}
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
+                {paceStatus.status === "on-track" && <CheckCircle size={13} className="text-[#76ABAE]" />}
+                {paceStatus.status === "near" && <AlertTriangle size={13} className="text-[#D99B43]" />}
+                {paceStatus.status === "over" && <XCircle size={13} className="text-[#FF5722]" />}
+                <span className="text-xs font-semibold" style={{
+                  color: paceStatus.status === "on-track" ? "#76ABAE" : paceStatus.status === "near" ? "#D99B43" : paceStatus.status === "over" ? "#FF5722" : "var(--text-secondary)"
+                }}>{paceStatus.label}</span>
+              </div>
             </div>
           </div>
 
-          {financialMetrics.previousSurplus > 0 && (
-            <div className="mb-4 pb-3 border-b border-[var(--divider)] flex items-center justify-between">
+          {/* 5-Pillar Expected vs Actual Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+            {/* 1. Income */}
+            <div className="p-3.5 rounded-2xl bg-[#F7F3EC]/70 dark:bg-[#26303D]/60 border border-[var(--divider)] space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                <TrendingUp size={13} className="text-[#76ABAE]" /> Income
+              </div>
+              <p className="text-lg font-bold tabular-nums text-[#76ABAE]">${pillars.actualIncome.toFixed(0)}</p>
+              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
+                Exp. ${pillars.expectedIncome.toFixed(0)}
+                {pillars.rollover > 0 ? ` (+$${pillars.rollover.toFixed(0)} roll)` : ""}
+              </p>
+            </div>
+
+            {/* 2. Fixed Expenses */}
+            <div className="p-3.5 rounded-2xl bg-[#F7F3EC]/70 dark:bg-[#26303D]/60 border border-[var(--divider)] space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                <Shield size={13} className="text-[#4D6D82]" /> Fixed Bills
+              </div>
+              <p className="text-lg font-bold tabular-nums text-[#4D6D82] dark:text-[#EFE8DD]">${pillars.actualFixed.toFixed(0)}</p>
+              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
+                Exp. ${pillars.expectedFixed.toFixed(0)}
+              </p>
+            </div>
+
+            {/* 3. Discretionary Spend */}
+            <div className="p-3.5 rounded-2xl bg-[#F7F3EC]/70 dark:bg-[#26303D]/60 border border-[var(--divider)] space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                <TrendingDown size={13} className="text-[#FF5722]" /> Discretionary
+              </div>
+              <p className="text-lg font-bold tabular-nums text-[#FF5722]">${pillars.actualFlexible.toFixed(0)}</p>
+              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
+                Exp. ${pillars.expectedFlexible.toFixed(0)}
+              </p>
+            </div>
+
+            {/* 4. Taxes & Investments */}
+            <button
+              type="button"
+              onClick={() => setShowPlanTargets(true)}
+              className="p-3.5 rounded-2xl bg-[#F7F3EC]/70 dark:bg-[#26303D]/60 border border-[var(--divider)] hover:border-[#76ABAE] transition-colors text-left space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  <Target size={13} className="text-[#7B6D8D]" /> Tax & Invest
+                </span>
+                <span className="text-[10px] font-semibold text-[#76ABAE]">Edit</span>
+              </div>
+              <p className="text-lg font-bold tabular-nums text-[#7B6D8D]">
+                ${(pillars.actualTax + pillars.actualInvest).toFixed(0)}
+              </p>
+              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
+                T ${pillars.actualTax.toFixed(0)}/{pillars.expectedTax.toFixed(0)} · I ${pillars.actualInvest.toFixed(0)}/{pillars.expectedInvest.toFixed(0)}
+              </p>
+            </button>
+
+            {/* 5. Monthly Net (Highlighted) */}
+            <div className="p-3.5 rounded-2xl border border-[#76ABAE]/40 bg-[#76ABAE]/12 space-y-1.5">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#303841] dark:text-[#EFE8DD]">
+                  Monthly Net
+                </span>
+                <span
+                  className="text-[10px] font-bold px-2 py-0.5 rounded-full tabular-nums"
+                  style={{
+                    backgroundColor: pillars.netDelta >= 0 ? "rgba(118,171,174,0.22)" : "rgba(230,126,90,0.22)",
+                    color: pillars.netDelta >= 0 ? "#76ABAE" : "#E67E5A",
+                  }}
+                >
+                  {pillars.netDelta >= 0 ? `+$${pillars.netDelta.toFixed(0)} ahead` : `-$${Math.abs(pillars.netDelta).toFixed(0)} behind`}
+                </span>
+              </div>
+              <p className="text-lg font-bold tabular-nums" style={{ color: pillars.actualNet >= 0 ? "#76ABAE" : "#FF5722" }}>
+                {pillars.actualNet >= 0 ? "" : "-"}${Math.abs(pillars.actualNet).toFixed(0)}
+              </p>
+              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
+                Exp. Net {pillars.expectedNet >= 0 ? "" : "-"}${Math.abs(pillars.expectedNet).toFixed(0)}
+              </p>
+            </div>
+          </div>
+
+          {/* ─── Overall Discretionary Pace Bar ─── */}
+          <div className="pt-3 border-t border-[var(--divider)] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <ArrowRight size={13} className="text-[#76ABAE]" />
-                <span className="text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1]">Previous Surplus Carryover</span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Overall Discretionary Pace
+                </span>
+                <span
+                  className="px-2.5 py-0.5 rounded-full text-[11px] font-bold"
+                  style={{ backgroundColor: `${overallFlexPace.color}1E`, color: overallFlexPace.color }}
+                >
+                  {overallFlexPace.label}
+                </span>
               </div>
-              <span className="font-bold tabular-nums text-sm text-[#76ABAE]">+${financialMetrics.previousSurplus.toFixed(2)}</span>
-            </div>
-          )}
-
-          {/* 4-Metric Editorial Progress Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {/* Income */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <TrendingUp size={14} className="text-[#76ABAE]" />
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Income</span>
-                </div>
-                <span className="font-bold tabular-nums text-lg text-[#76ABAE]">${financialMetrics.income.toFixed(2)}</span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10">
-                <div className="h-1.5 rounded-full bg-[#76ABAE]" style={{ width: financialMetrics.income > 0 ? "100%" : "0%" }} />
-              </div>
-            </div>
-
-            {/* Spending */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <TrendingDown size={14} className="text-[#FF5722]" />
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Spending</span>
-                </div>
-                <span className="font-bold tabular-nums text-lg text-[#FF5722]">${financialMetrics.spending.toFixed(2)}</span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10">
-                <div className="h-1.5 rounded-full bg-[#FF5722] transition-all" style={{ width: `${Math.min((financialMetrics.spending / (financialMetrics.income || 1)) * 100, 100)}%` }} />
+              <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
+                <span className="text-[#5B6570] dark:text-[#9AA5B1]">
+                  Remaining:{" "}
+                  <strong style={{ color: overallFlexRemaining >= 0 ? "#76ABAE" : "#FF5722" }}>
+                    {overallFlexRemaining >= 0 ? `$${overallFlexRemaining.toFixed(0)}` : `-$${Math.abs(overallFlexRemaining).toFixed(0)}`}
+                  </strong>
+                </span>
+                <span className="text-[#5B6570] dark:text-[#9AA5B1]">
+                  Safe / Day:{" "}
+                  <strong className="text-[#303841] dark:text-[#EFE8DD]">${safeToSpendPerDay.toFixed(0)}/day</strong>
+                </span>
               </div>
             </div>
 
-            {/* Invest */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <Target size={14} className="text-[#7B6D8D]" />
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Invest</span>
-                </div>
-                <span className="font-bold tabular-nums text-lg text-[#7B6D8D]">${financialMetrics.invest.toFixed(2)}</span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10">
-                <div className="h-1.5 rounded-full bg-[#7B6D8D] transition-all" style={{ width: `${Math.min((financialMetrics.invest / (financialMetrics.income || 1)) * 100, 100)}%` }} />
-              </div>
+            <div className="relative h-3 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-visible">
+              <div
+                className="h-full rounded-full transition-all duration-500"
+                style={{
+                  width: `${pillars.expectedFlexible > 0 ? Math.min(100, (pillars.actualFlexible / pillars.expectedFlexible) * 100) : 0}%`,
+                  backgroundColor: overallFlexPace.color,
+                }}
+              />
+              {monthElapsedInfo.elapsedPct > 0 && monthElapsedInfo.elapsedPct < 100 && (
+                <div
+                  className="absolute -top-1 -bottom-1 w-0.5 bg-[#303841] dark:bg-[#EFE8DD] rounded-full"
+                  style={{ left: `${monthElapsedInfo.elapsedPct}%` }}
+                  title={`Day ${monthElapsedInfo.dayOfMonth} of ${monthElapsedInfo.daysInMonth} — ${Math.round(monthElapsedInfo.elapsedPct)}% through month`}
+                />
+              )}
             </div>
 
-            {/* Saving */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <Shield size={14} className="text-[#4D6D82]" />
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Saving</span>
-                </div>
-                <span className="font-bold tabular-nums text-lg text-[#4D6D82] dark:text-[#76ABAE]">${financialMetrics.saving.toFixed(2)}</span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10">
-                <div className="h-1.5 rounded-full bg-[#4D6D82] transition-all" style={{ width: `${Math.max(0, Math.min((financialMetrics.saving / (financialMetrics.income || 1)) * 100, 100))}%` }} />
-              </div>
+            <div className="flex items-center justify-between text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
+              <span>
+                ${pillars.actualFlexible.toFixed(0)} spent / ${pillars.expectedFlexible.toFixed(0)} budgeted
+              </span>
+              <span>
+                Day {monthElapsedInfo.dayOfMonth} of {monthElapsedInfo.daysInMonth} ({Math.round(monthElapsedInfo.elapsedPct)}% through month)
+              </span>
             </div>
           </div>
 
-          {/* Net Balance & Daily Rate Footer */}
-          <div className="mt-5 pt-4 border-t border-[var(--divider)] flex flex-wrap items-center justify-between gap-4 text-xs tabular-nums">
+          {/* Daily Rate Footer */}
+          <div className="pt-3 border-t border-[var(--divider)] flex flex-wrap items-center justify-between gap-4 text-xs tabular-nums">
             <div className="flex items-center gap-2">
-              <span className="font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Net Balance</span>
+              <span className="font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Cash Net</span>
               <span className={`font-bold text-sm ${netBalance >= 0 ? "text-[#76ABAE]" : "text-[#FF5722]"}`}>${netBalance.toFixed(2)}</span>
             </div>
             <div className="flex items-center gap-6">
@@ -1077,31 +1616,180 @@ export default function BudgetView({
                 </button>
               </div>
             ) : (
-              <div className="divide-y divide-[var(--divider)]">
-                {currentMonthCategories.map(cat => {
-                  const spent = getCategoryTotal(transactions, cat.id, currentMonthKey);
-                  const percent = cat.monthlyCap > 0 ? Math.min((spent / cat.monthlyCap) * 100, 100) : 0;
-                  const isOver = spent > cat.monthlyCap;
+              <div className="space-y-5">
+                {/* Flexible Spending Group */}
+                {pillars.flexCats.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] pb-1">
+                      Flexible Spending
+                    </p>
+                    <div className="divide-y divide-[var(--divider)]">
+                      {pillars.flexCats.map(cat => {
+                        const spent = getCategoryTotal(transactions, cat.id, currentMonthKey);
+                        const percent = cat.monthlyCap > 0 ? Math.min((spent / cat.monthlyCap) * 100, 100) : 0;
+                        const remaining = cat.monthlyCap - spent;
+                        const st = getFlexPaceStatus(spent, cat.monthlyCap);
+                        const isExpanded = expandedCatId === cat.id;
+                        const catTxs = sortedTransactions.filter(t => t.categoryId === cat.id && t.type === "expense");
 
-                  return (
-                    <div key={cat.monthlyId} className="py-3">
-                      <div className="flex items-center justify-between mb-1.5">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }} />
-                          <span className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium truncate">{cat.name}</span>
-                        </div>
-                        <span className="text-xs font-semibold tabular-nums flex-shrink-0" style={{ color: isOver ? "#FF5722" : "var(--text-secondary)" }}>
-                          ${spent.toFixed(2)} / ${cat.monthlyCap.toFixed(2)}
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10">
-                        <div className="h-1.5 rounded-full transition-all" style={{ width: `${percent}%`, backgroundColor: isOver ? "#FF5722" : cat.color }} />
-                      </div>
+                        return (
+                          <div key={cat.monthlyId} className="py-3">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedCatId(isExpanded ? null : cat.id)}
+                              className="w-full text-left space-y-1.5 group"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }} />
+                                  <span className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium truncate group-hover:text-[#76ABAE] transition-colors">
+                                    {cat.name}
+                                  </span>
+                                  <span
+                                    className="px-2 py-0.5 rounded-full text-[9px] font-bold flex-shrink-0"
+                                    style={{ backgroundColor: `${st.color}1E`, color: st.color }}
+                                  >
+                                    {st.label}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 flex-shrink-0">
+                                  <span className="text-xs font-semibold tabular-nums text-[#303841] dark:text-[#EFE8DD]">
+                                    ${spent.toFixed(0)} / ${cat.monthlyCap.toFixed(0)}
+                                  </span>
+                                  {isExpanded ? <ChevronUp size={13} className="text-[#5B6570]" /> : <ChevronDown size={13} className="text-[#5B6570]" />}
+                                </div>
+                              </div>
+                              <div className="relative w-full h-2 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-visible">
+                                <div
+                                  className="h-2 rounded-full transition-all duration-500"
+                                  style={{ width: `${percent}%`, backgroundColor: st.status === "over-budget" ? "#FF5722" : cat.color }}
+                                />
+                                {monthElapsedInfo.elapsedPct > 0 && monthElapsedInfo.elapsedPct < 100 && (
+                                  <div
+                                    className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[#303841]/75 dark:bg-[#EFE8DD]/75 rounded-full"
+                                    style={{ left: `${monthElapsedInfo.elapsedPct}%` }}
+                                  />
+                                )}
+                              </div>
+                              <div className="flex items-center justify-between text-[10px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
+                                <span>{catTxs.length} transaction{catTxs.length === 1 ? "" : "s"}</span>
+                                <span style={{ color: remaining >= 0 ? "#76ABAE" : "#FF5722" }} className="font-semibold">
+                                  {remaining >= 0 ? `$${remaining.toFixed(0)} left` : `$${Math.abs(remaining).toFixed(0)} over`}
+                                </span>
+                              </div>
+                            </button>
+
+                            {isExpanded && (
+                              <div className="mt-2.5 pl-4 border-l-2 border-[var(--divider)] space-y-1.5">
+                                {catTxs.length === 0 ? (
+                                  <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">No transactions this month.</p>
+                                ) : (
+                                  catTxs.map(tx => (
+                                    <button
+                                      key={tx.id}
+                                      type="button"
+                                      onClick={() => openEditTransaction(tx)}
+                                      className="w-full flex items-center justify-between gap-2 text-[11px] py-1 hover:text-[#76ABAE] transition-colors text-left"
+                                    >
+                                      <span className="truncate text-[#5B6570] dark:text-[#9AA5B1]">
+                                        {tx.date.slice(5)} · <strong className="text-[#303841] dark:text-[#EFE8DD]">{tx.description || "Expense"}</strong>
+                                      </span>
+                                      <span className="font-bold tabular-nums text-[#FF5722] flex-shrink-0">
+                                        ${tx.amount.toFixed(2)}
+                                      </span>
+                                    </button>
+                                  ))
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
+                  </div>
+                )}
+
+                {/* Fixed Bills Group (No Pace Tick — Paid / Partial / Pending) */}
+                {pillars.fixedCats.length > 0 && (
+                  <div className="space-y-1 pt-2 border-t border-[var(--divider)]">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] pb-1">
+                      Fixed Bills
+                    </p>
+                    <div className="divide-y divide-[var(--divider)]">
+                      {pillars.fixedCats.map(cat => {
+                        const spent = getCategoryTotal(transactions, cat.id, currentMonthKey);
+                        const percent = cat.monthlyCap > 0 ? Math.min((spent / cat.monthlyCap) * 100, 100) : 0;
+                        const fst = getFixedBillStatus(spent, cat.monthlyCap);
+                        const isExpanded = expandedCatId === cat.id;
+                        const catTxs = sortedTransactions.filter(t => t.categoryId === cat.id && t.type === "expense");
+
+                        return (
+                          <div key={cat.monthlyId} className="py-3">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedCatId(isExpanded ? null : cat.id)}
+                              className="w-full text-left space-y-1.5 group"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }} />
+                                  <span className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium truncate group-hover:text-[#76ABAE] transition-colors">
+                                    {cat.name}
+                                  </span>
+                                  <span
+                                    className="px-2 py-0.5 rounded-full text-[9px] font-bold flex-shrink-0"
+                                    style={{ backgroundColor: `${fst.color}1E`, color: fst.color }}
+                                  >
+                                    {fst.label}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 flex-shrink-0">
+                                  <span className="text-xs font-semibold tabular-nums text-[#303841] dark:text-[#EFE8DD]">
+                                    ${spent.toFixed(0)} / ${cat.monthlyCap.toFixed(0)}
+                                  </span>
+                                  {isExpanded ? <ChevronUp size={13} className="text-[#5B6570]" /> : <ChevronDown size={13} className="text-[#5B6570]" />}
+                                </div>
+                              </div>
+                              <div className="w-full h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden">
+                                <div
+                                  className="h-1.5 rounded-full transition-all duration-500"
+                                  style={{ width: `${percent}%`, backgroundColor: fst.color }}
+                                />
+                              </div>
+                            </button>
+
+                            {isExpanded && (
+                              <div className="mt-2.5 pl-4 border-l-2 border-[var(--divider)] space-y-1.5">
+                                {catTxs.length === 0 ? (
+                                  <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">No payments recorded yet.</p>
+                                ) : (
+                                  catTxs.map(tx => (
+                                    <button
+                                      key={tx.id}
+                                      type="button"
+                                      onClick={() => openEditTransaction(tx)}
+                                      className="w-full flex items-center justify-between gap-2 text-[11px] py-1 hover:text-[#76ABAE] transition-colors text-left"
+                                    >
+                                      <span className="truncate text-[#5B6570] dark:text-[#9AA5B1]">
+                                        {tx.date.slice(5)} · <strong className="text-[#303841] dark:text-[#EFE8DD]">{tx.description || "Bill"}</strong>
+                                      </span>
+                                      <span className="font-bold tabular-nums text-[#4D6D82] dark:text-[#EFE8DD] flex-shrink-0">
+                                        ${tx.amount.toFixed(2)}
+                                      </span>
+                                    </button>
+                                  ))
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {uncategorizedExpenseTotal > 0 && (
-                  <div className="py-3 flex items-center justify-between gap-2">
+                  <div className="py-3 border-t border-[var(--divider)] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="w-2.5 h-2.5 rounded-full flex-shrink-0 bg-[#9AA5B1]" />
                       <span className="text-[#5B6570] dark:text-[#9AA5B1] text-sm font-medium truncate">
@@ -1255,7 +1943,221 @@ export default function BudgetView({
             </div>
           )}
         </div>
+        </>
+        )}
       </div>
+
+      {/* Plan Targets Modal (Expected Income, Tax Withholdings, Investments) */}
+      {showPlanTargets && (
+        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowPlanTargets(false)}>
+          <div className="w-full md:max-w-md rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-base tracking-tight">
+                Monthly Plan Targets · {MONTH_NAMES[currentMonth.getMonth()]}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowPlanTargets(false)}
+                className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]"
+              >
+                <X size={13} className="text-[#5B6570] dark:text-[#9AA5B1]" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#76ABAE] mb-1">
+                  Expected Income ($)
+                </p>
+                <input
+                  type="number"
+                  min={0}
+                  className={modalInputCls}
+                  placeholder="Defaults to actual income if blank"
+                  value={monthPlanTargets.expectedIncome || ""}
+                  onChange={e => updateMonthPlanMeta({ expectedIncome: Number(e.target.value) || 0 })}
+                />
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#D99B43] mb-1">
+                  Expected Tax Withholdings ($)
+                </p>
+                <input
+                  type="number"
+                  min={0}
+                  className={modalInputCls}
+                  placeholder="e.g. 600"
+                  value={monthPlanTargets.expectedTax || ""}
+                  onChange={e => updateMonthPlanMeta({ expectedTax: Number(e.target.value) || 0 })}
+                />
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7B6D8D] mb-1">
+                  Expected Investments ($)
+                </p>
+                <input
+                  type="number"
+                  min={0}
+                  className={modalInputCls}
+                  placeholder="e.g. 500"
+                  value={monthPlanTargets.expectedInvest || ""}
+                  onChange={e => updateMonthPlanMeta({ expectedInvest: Number(e.target.value) || 0 })}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowPlanTargets(false)}
+              className="w-full py-3 rounded-full text-white font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19]"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Recurring Bills, Paychecks & Subscriptions Modal */}
+      {showRecurringModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm"
+          onClick={() => setShowRecurringModal(false)}
+        >
+          <div
+            className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Repeat size={15} className="text-[#7B6D8D]" />
+                <h3 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-base tracking-tight">
+                  Recurring Bills & Paychecks
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRecurringModal(false)}
+                className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]"
+              >
+                <X size={13} className="text-[#5B6570] dark:text-[#9AA5B1]" />
+              </button>
+            </div>
+
+            {recurringTransactions.length > 0 && (
+              <div className="divide-y divide-[var(--divider)] border-y border-[var(--divider)]">
+                {recurringTransactions.map(r => (
+                  <div key={r.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <p className={`font-semibold truncate ${r.active ? "text-[#303841] dark:text-[#EFE8DD]" : "line-through text-[#5B6570]"}`}>
+                        {r.title}
+                      </p>
+                      <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                        {r.type === "income" ? "Income" : "Expense"} · ${r.amount.toFixed(2)} · Day {r.dayOfMonth} ({r.frequency})
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      {onSaveRecurring && (
+                        <button
+                          type="button"
+                          onClick={() => onSaveRecurring({ ...r, active: !r.active })}
+                          className="px-2.5 py-1 rounded-full text-[10px] font-semibold border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D]"
+                        >
+                          {r.active ? "Pause" : "Resume"}
+                        </button>
+                      )}
+                      {onDeleteRecurring && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteRecurring(r.id)}
+                          className="px-2 py-1 rounded-full text-[10px] font-semibold text-[#FF5722] hover:bg-[#FF5722]/10"
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-2.5 pt-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Add Recurring Item
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {(["expense", "income"] as const).map(tp => (
+                  <button
+                    key={tp}
+                    type="button"
+                    onClick={() => setRecDraft(d => ({ ...d, type: tp }))}
+                    className={`py-1.5 rounded-full text-xs font-semibold capitalize border ${
+                      recDraft.type === tp
+                        ? "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]"
+                        : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                    }`}
+                  >
+                    {tp}
+                  </button>
+                ))}
+              </div>
+              <input
+                className={modalInputCls}
+                placeholder="Title (e.g. Rent, Paycheck, Spotify)"
+                value={recDraft.title}
+                onChange={e => setRecDraft(d => ({ ...d, title: e.target.value }))}
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  step="0.01"
+                  className={modalInputCls}
+                  placeholder="Amount ($)"
+                  value={recDraft.amount}
+                  onChange={e => setRecDraft(d => ({ ...d, amount: e.target.value }))}
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={31}
+                  className={modalInputCls}
+                  placeholder="Day of month (1-31)"
+                  value={recDraft.dayOfMonth}
+                  onChange={e => setRecDraft(d => ({ ...d, dayOfMonth: e.target.value }))}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  className={modalInputCls}
+                  value={recDraft.accountId}
+                  onChange={e => setRecDraft(d => ({ ...d, accountId: e.target.value }))}
+                >
+                  <option value="">Default Account</option>
+                  {accounts.map(a => (
+                    <option key={a.id} value={a.id}>{a.name}</option>
+                  ))}
+                </select>
+                <select
+                  className={modalInputCls}
+                  value={recDraft.categoryId}
+                  onChange={e => setRecDraft(d => ({ ...d, categoryId: e.target.value }))}
+                >
+                  <option value="">None (Uncategorized)</option>
+                  {categories.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveRecurringDraft}
+                className="w-full py-3 rounded-full text-white font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19]"
+              >
+                + Save Recurring Item
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ─── MODALS ─────────────────────────────────────────────────────────── */}
       
@@ -1646,6 +2548,22 @@ export default function BudgetView({
                   Create
                 </button>
               </div>
+              <div className="flex gap-2">
+                {(["flexible", "fixed"] as const).map(t => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setNewCategoryType(t)}
+                    className={`flex-1 py-1.5 rounded-full text-xs font-semibold capitalize border transition-colors ${
+                      newCategoryType === t
+                        ? "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]"
+                        : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                    }`}
+                  >
+                    {t === "fixed" ? "Fixed Bill" : "Flexible Spend"}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Available categories to add */}
@@ -1681,7 +2599,28 @@ export default function BudgetView({
                       <div className="flex items-center gap-2 flex-1">
                         <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }} />
                         <div className="flex-1">
-                          <p className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium">{cat.name}</p>
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium">{cat.name}</p>
+                            {onUpdateCategory && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextType = (cat.categoryType ?? "flexible") === "fixed" ? "flexible" : "fixed";
+                                  onUpdateCategory({
+                                    id: cat.id,
+                                    name: cat.name,
+                                    color: cat.color,
+                                    type: cat.type,
+                                    categoryType: nextType,
+                                    icon: cat.icon,
+                                  });
+                                }}
+                                className="px-2 py-0.5 rounded-full text-[10px] font-bold border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#5B6570] dark:text-[#9AA5B1] hover:border-[#76ABAE] hover:text-[#76ABAE]"
+                              >
+                                {(cat.categoryType ?? "flexible") === "fixed" ? "Fixed" : "Flexible"}
+                              </button>
+                            )}
+                          </div>
                           <input 
                             type="number" 
                             className="mt-1 w-full rounded-xl px-3 py-1.5 text-[#303841] dark:text-[#EFE8DD] text-xs outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C]"

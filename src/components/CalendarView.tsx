@@ -10,7 +10,14 @@ import {
   Dumbbell,
   Layers,
   MapPin,
+  RefreshCw,
+  Upload,
+  Trash2,
+  Timer,
 } from "lucide-react";
+import type { ExternalCalendarFeed } from "../lib/icsParser";
+import { TimeBlockPopover } from "./TimeBlockPopover";
+import type { FocusSessionTarget } from "./FocusTimerBar";
 import type {
   CalEvent,
   CalTask,
@@ -54,6 +61,14 @@ export interface CalendarViewProps {
   onToggleTask: (taskId: string) => void;
   onOpenDetail: (kind: DetailKind, id: string) => void;
   onModal: (m: ModalKind) => void;
+  externalCalendarFeeds?: ExternalCalendarFeed[];
+  onAddExternalFeed?: (feed: ExternalCalendarFeed) => void;
+  onDeleteExternalFeed?: (id: string) => void;
+  onSyncExternalFeeds?: () => void;
+  onUploadIcsFile?: (label: string, color: string, rawText: string) => void;
+  syncingExternal?: boolean;
+  onTimeBlockTask?: (taskId: string, dueTime: string, durationMinutes: number) => void;
+  onStartFocus?: (target: FocusSessionTarget) => void;
 }
 
 type WorkloadLevel = "light" | "moderate" | "busy" | null;
@@ -77,6 +92,8 @@ interface TimelineEntry {
   done?: boolean;
   subtitle?: string;
   location?: string;
+  isExternal?: boolean;
+  externalLabel?: string;
 }
 
 interface LaidOutEntry extends TimelineEntry {
@@ -204,8 +221,21 @@ export function CalendarView({
   onToggleTask,
   onOpenDetail,
   onModal,
+  externalCalendarFeeds = [],
+  onAddExternalFeed,
+  onDeleteExternalFeed,
+  onSyncExternalFeeds,
+  onUploadIcsFile,
+  syncingExternal = false,
+  onTimeBlockTask,
+  onStartFocus,
 }: CalendarViewProps) {
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
+  const [timeBlockTaskTarget, setTimeBlockTaskTarget] = useState<CalTask | null>(null);
+  const [extLabel, setExtLabel] = useState("");
+  const [extUrl, setExtUrl] = useState("");
+  const [extColor, setExtColor] = useState("#4D6D82");
+  const icsFileInputRef = useRef<HTMLInputElement>(null);
   const [viewMonthDate, setViewMonthDate] = useState<Date>(
     () => new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
   );
@@ -402,23 +432,32 @@ export function CalendarView({
       startMin: sM,
       endMin: Math.max(eM, sM + 30),
       type: "event",
-      color: gColor(groups, e.groupId),
+      color: e.externalColor || gColor(groups, e.groupId),
       location: e.location,
-      subtitle: e.notes ? e.notes.split("\n")[0] : gName(groups, e.groupId) !== "None" ? gName(groups, e.groupId) : undefined,
+      isExternal: Boolean(e.isExternal),
+      externalLabel: e.externalFeedLabel,
+      subtitle: e.isExternal
+        ? e.externalFeedLabel || "External"
+        : e.notes
+        ? e.notes.split("\n")[0]
+        : gName(groups, e.groupId) !== "None"
+        ? gName(groups, e.groupId)
+        : undefined,
     });
   });
   timedDayTasks.forEach(t => {
     const sM = t2m(t.dueTime);
+    const dur = Math.max(15, t.durationMinutes ?? 30);
     const st = subtaskStats(t.subtasks);
     timelineItems.push({
       id: t.id,
       title: t.title,
       startMin: sM,
-      endMin: sM + 30,
+      endMin: sM + dur,
       type: "task",
       color: gColor(groups, t.groupId),
       done: t.done,
-      subtitle: st ? `${st.done}/${st.total} subtasks` : "Task due",
+      subtitle: st ? `${st.done}/${st.total} subtasks` : `${dur}m task`,
     });
   });
   dayWorkouts.forEach(w => {
@@ -634,6 +673,126 @@ export function CalendarView({
                     <Layers size={12} className="text-[#76ABAE]" />
                     Manage Calendar Groups
                   </button>
+
+                  {/* External Calendars (.ics) */}
+                  {(onAddExternalFeed || onUploadIcsFile) && (
+                    <div className="pt-2.5 border-t border-[var(--divider)] space-y-2">
+                      <div className="flex items-center justify-between">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                          External Calendars (.ics)
+                        </p>
+                        {onSyncExternalFeeds && externalCalendarFeeds.some(f => f.url) && (
+                          <button
+                            type="button"
+                            onClick={onSyncExternalFeeds}
+                            disabled={syncingExternal}
+                            className="inline-flex items-center gap-1 text-[10px] font-bold text-[#76ABAE] hover:underline disabled:opacity-40"
+                          >
+                            <RefreshCw size={10} className={syncingExternal ? "animate-spin" : ""} /> Sync
+                          </button>
+                        )}
+                      </div>
+
+                      {externalCalendarFeeds.length > 0 && (
+                        <div className="space-y-1 max-h-24 overflow-y-auto">
+                          {externalCalendarFeeds.map(f => (
+                            <div key={f.id} className="flex items-center justify-between gap-2 text-[11px] py-1">
+                              <span className="inline-flex items-center gap-1.5 min-w-0">
+                                <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: f.color }} />
+                                <span className="truncate font-medium text-[#303841] dark:text-[#EFE8DD]">{f.label}</span>
+                              </span>
+                              {onDeleteExternalFeed && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteExternalFeed(f.id)}
+                                  className="text-[#5B6570] hover:text-[#FF5722]"
+                                  aria-label={`Remove ${f.label}`}
+                                >
+                                  <Trash2 size={11} />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <input
+                        type="text"
+                        placeholder="Label (e.g. Work, UVA)"
+                        value={extLabel}
+                        onChange={e => setExtLabel(e.target.value)}
+                        className="w-full rounded-lg px-2.5 py-1.5 text-[11px] outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]"
+                      />
+                      <input
+                        type="url"
+                        placeholder="Paste .ics feed URL..."
+                        value={extUrl}
+                        onChange={e => setExtUrl(e.target.value)}
+                        className="w-full rounded-lg px-2.5 py-1.5 text-[11px] outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        {["#4D6D82", "#76ABAE", "#7B6D8D", "#D99B43", "#E67E5A"].map(c => (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setExtColor(c)}
+                            className="w-4 h-4 rounded-full"
+                            style={{ backgroundColor: c, outline: extColor === c ? "2px solid #303841" : "none", outlineOffset: 1 }}
+                          />
+                        ))}
+                      </div>
+                      <div className="flex gap-1.5">
+                        {onAddExternalFeed && (
+                          <button
+                            type="button"
+                            disabled={!extLabel.trim() || !extUrl.trim()}
+                            onClick={() => {
+                              onAddExternalFeed({
+                                id: `feed-${Date.now()}`,
+                                label: extLabel.trim(),
+                                url: extUrl.trim(),
+                                color: extColor,
+                              });
+                              setExtLabel("");
+                              setExtUrl("");
+                            }}
+                            className="flex-1 py-1.5 rounded-full text-[11px] font-bold bg-[#76ABAE] text-white disabled:opacity-40"
+                          >
+                            Add URL
+                          </button>
+                        )}
+                        {onUploadIcsFile && (
+                          <>
+                            <input
+                              ref={icsFileInputRef}
+                              type="file"
+                              accept=".ics,text/calendar"
+                              className="hidden"
+                              onChange={async e => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                const raw = await file.text();
+                                onUploadIcsFile(
+                                  extLabel.trim() || file.name.replace(/\.ics$/i, ""),
+                                  extColor,
+                                  raw
+                                );
+                                setExtLabel("");
+                                e.target.value = "";
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => icsFileInputRef.current?.click()}
+                              className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]"
+                            >
+                              <Upload size={11} /> .ics
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -929,7 +1088,7 @@ export function CalendarView({
                         })}
 
                         {timedEvs.map(ev => {
-                          const c = gColor(groups, ev.groupId);
+                          const c = ev.externalColor || gColor(groups, ev.groupId);
                           return (
                             <button
                               key={`ev-${ev.id}-${key}`}
@@ -938,11 +1097,16 @@ export function CalendarView({
                                 e.stopPropagation();
                                 onOpenDetail("event", ev.parentId);
                               }}
-                              className="w-full text-left px-2.5 py-1.5 rounded-xl bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] hover:border-[#76ABAE] transition-colors min-w-0"
+                              className={`w-full text-left px-2.5 py-1.5 rounded-xl bg-[#F7F3EC] dark:bg-[#26303D] border ${
+                                ev.isExternal ? "border-dashed border-[#4D6D82]/60" : "border-[var(--divider)]"
+                              } hover:border-[#76ABAE] transition-colors min-w-0`}
                               style={{ borderLeft: `3px solid ${c}` }}
                             >
-                              <p className="text-[10px] font-semibold tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
-                                {m2d(t2m(ev.startTime))}
+                              <p className="text-[10px] font-semibold tabular-nums text-[#5B6570] dark:text-[#9AA5B1] flex items-center justify-between gap-1">
+                                <span>{m2d(t2m(ev.startTime))}</span>
+                                {ev.isExternal && (
+                                  <span className="text-[9px] uppercase tracking-wider opacity-75">Ext</span>
+                                )}
                               </p>
                               <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] truncate">
                                 {ev.title}
@@ -1162,6 +1326,32 @@ export function CalendarView({
                             {st.done}/{st.total}
                           </span>
                         )}
+                        {!t.done && onTimeBlockTask && (
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setTimeBlockTaskTarget(t);
+                            }}
+                            title="Time-block task"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#76ABAE] hover:border-[#76ABAE] flex-shrink-0"
+                          >
+                            <Clock size={10} /> Block
+                          </button>
+                        )}
+                        {!t.done && onStartFocus && (
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              onStartFocus({ kind: "task", id: t.id, title: t.title });
+                            }}
+                            title="Start Focus Timer"
+                            className="w-7 h-7 rounded-full flex items-center justify-center bg-[#FF5722]/12 text-[#FF5722] hover:bg-[#FF5722]/22 flex-shrink-0"
+                          >
+                            <Timer size={12} />
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -1205,6 +1395,18 @@ export function CalendarView({
           </div>
         )}
       </div>
+
+      {timeBlockTaskTarget && onTimeBlockTask && (
+        <TimeBlockPopover
+          task={timeBlockTaskTarget}
+          dateStr={dKey(selectedDate)}
+          calEvents={calEvents}
+          onConfirm={(dueTime, durationMinutes) =>
+            onTimeBlockTask(timeBlockTaskTarget.id, dueTime, durationMinutes)
+          }
+          onClose={() => setTimeBlockTaskTarget(null)}
+        />
+      )}
     </div>
   );
 }

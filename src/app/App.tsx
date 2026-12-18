@@ -1,18 +1,18 @@
 import { useState, useRef, useEffect } from "react";
 import {
-  Home, Apple, Utensils, Target,
+  Home, Heart, Utensils, Target,
   Plus, X, Check,
   Dumbbell, Trash2,
   Play, Calendar, Wallet,
   ChevronDown, Moon, Settings,
-  Edit3, BookmarkPlus,
+  Edit3, BookmarkPlus, Command,
 } from "lucide-react";
 import { SettingsView } from "../components/SettingsView";
 import { CustomDatePicker } from "../components/ui/CustomDatePicker";
 import { CustomTimePicker } from "../components/ui/CustomTimePicker";
 import ExecutiveCommandCenter from "../components/ExecutiveCommandCenter";
 import FitnessView from "../components/FitnessView";
-import { NutritionView } from "../components/NutritionView";
+import { HealthView } from "../components/HealthView";
 import { CalendarView } from "../components/CalendarView";
 import { GoalsView } from "../components/GoalsView";
 import InsightsView from "../components/InsightsView";
@@ -31,6 +31,17 @@ import {
   type EventRepeatRule,
 } from "../lib/recurrence";
 import { estimateWorkoutCalories, resolveWorkoutCalories } from "../lib/calorieEstimator";
+import type { SleepLog, WeightLog, HydrationLog } from "../lib/healthTypes";
+import { QuickCaptureModal } from "../components/QuickCaptureModal";
+import type { ParsedQuickCapture } from "../lib/quickCaptureParser";
+import {
+  fetchExternalCalendarFeed,
+  parseIcsTextToEvents,
+  readCachedExternalEvents,
+  writeCachedExternalEvents,
+  type ExternalCalendarFeed,
+} from "../lib/icsParser";
+import { enqueueOfflineOp, useOfflineSyncStatus } from "../lib/offlineQueue";
 import { AddFoodModal } from "../components/AddFoodModal";
 import {
   DEFAULT_NUTRITION_GOALS,
@@ -57,7 +68,9 @@ import {
   dismissInsight,
   isWeeklyReviewDue,
   type InsightsDataset,
+  type DailyReflection,
 } from "../lib/insightsEngine";
+import { FocusTimerBar, type FocusSessionTarget } from "../components/FocusTimerBar";
 import BudgetView, { getMonthKey } from "../components/BudgetView";
 import type { 
   Category, 
@@ -69,7 +82,8 @@ import type {
   OutlookProjection,
   BudgetMetadata,
   SurplusCarryover,
-  BudgetCategory
+  BudgetCategory,
+  RecurringTransaction
 } from "../components/BudgetView";
 import type { PlannerDataPayload, NotificationSettings } from "../lib/plannerStorage";
 import {
@@ -115,8 +129,12 @@ export interface CalEvent {
   alertOption?: EventAlertOption;
   notificationTimes?: EventAlertOption[];
   alertTimestamp?: string;
+  isExternal?: boolean;
+  externalFeedId?: string;
+  externalFeedLabel?: string;
+  externalColor?: string;
 }
-export interface CalTask    { id: string; title: string; dueDate: string; dueTime: string; groupId: string; notes: string; done: boolean; repeatDays: number[]; subtasks: Subtask[]; alertOption?: TaskAlertOption; }
+export interface CalTask    { id: string; title: string; dueDate: string; dueTime: string; durationMinutes?: number; groupId: string; notes: string; done: boolean; repeatDays: number[]; subtasks: Subtask[]; alertOption?: TaskAlertOption; }
 export interface CalMeal {
   id: string;
   name: string;
@@ -202,6 +220,12 @@ export interface WorkoutTemplate {
 }
 export type GoalType = "habit" | "target";
 export type GoalTargetMode = "numeric" | "milestones";
+export type GoalFrequencyType = "specific_days" | "weekly_target";
+export interface GoalBudgetLink {
+  mode: "none" | "account" | "surplus";
+  accountId?: string;
+  startDate?: string;
+}
 export interface GoalMilestone { id: string; title: string; done: boolean; }
 export interface CalGoal {
   id: string;
@@ -211,12 +235,15 @@ export interface CalGoal {
   unit: GoalUnit;
   groupId: string;
   goalType?: GoalType;
+  frequencyType?: GoalFrequencyType;
+  weeklyTargetDays?: number;
   targetMode?: GoalTargetMode;
   currentValue?: number;
   targetValue?: number;
   targetUnit?: string;
   milestones?: GoalMilestone[];
   targetDate?: string;
+  budgetLink?: GoalBudgetLink;
 }
 export interface GoalLog    { id: string; goalId: string; date: string; }
 export interface ActiveWO {
@@ -266,7 +293,7 @@ const SIDEBAR_ITEMS: { id: Screen; icon: React.ElementType; label: string }[] = 
   { id: "home",      icon: Home,                   label: "Home" },
   { id: "calendar",  icon: Calendar,               label: "Calendar" },
   { id: "fitness",   icon: Dumbbell,               label: "Fitness" },
-  { id: "nutrition", icon: Apple,                  label: "Nutrition" },
+  { id: "nutrition", icon: Heart,                  label: "Health" },
   { id: "goals",     icon: Target,                 label: "Goals" },
   { id: "budget",    icon: Wallet,                 label: "Budget" },
   { id: "insights",  icon: CompassStarOutlineIcon, label: "Insights" },
@@ -291,7 +318,10 @@ export const taskApplies = (t: CalTask, d: Date) => {
   return t.dueDate === k;
 };
 export const isHabitGoal = (g: CalGoal) => (g.goalType ?? "habit") === "habit";
-export const goalApplies = (g: CalGoal, d: Date) => isHabitGoal(g) && g.days.includes(d.getDay());
+export const isFlexibleWeeklyGoal = (g: CalGoal) =>
+  isHabitGoal(g) && g.frequencyType === "weekly_target" && (g.weeklyTargetDays ?? 0) > 0;
+export const goalApplies = (g: CalGoal, d: Date) =>
+  isHabitGoal(g) && (isFlexibleWeeklyGoal(g) || g.days.includes(d.getDay()));
 
 export const gColor = (groups: Group[], id?: string | null) =>
   (id ? groups.find(g => g.id === id)?.color : undefined) ?? "#76ABAE";
@@ -627,18 +657,26 @@ function TaskModal({ groups, selectedDate, onAdd, onClose, defaultTaskAlert }: {
 function GoalFormBody({
   initialGoal,
   groups,
+  accounts = [],
   submitLabel,
   onSave,
   onCancel,
 }: {
   initialGoal?: CalGoal;
   groups: Group[];
+  accounts?: Account[];
   submitLabel: string;
   onSave: (g: CalGoal) => void;
   onCancel?: () => void;
 }) {
   const [goalType, setGoalType] = useState<GoalType>(initialGoal?.goalType ?? "habit");
   const [title, setTitle] = useState(initialGoal?.title ?? "");
+  const [frequencyType, setFrequencyType] = useState<GoalFrequencyType>(
+    initialGoal?.frequencyType ?? "specific_days"
+  );
+  const [weeklyTargetDays, setWeeklyTargetDays] = useState<number>(
+    initialGoal?.weeklyTargetDays ?? 3
+  );
   const [days, setDays] = useState<number[]>(initialGoal?.days ?? []);
   const [amount, setAmount] = useState(String(initialGoal?.amount ?? 1));
   const [unit, setUnit] = useState<GoalUnit>(initialGoal?.unit ?? "times");
@@ -652,6 +690,12 @@ function GoalFormBody({
   const [milestones, setMilestones] = useState<GoalMilestone[]>(initialGoal?.milestones ?? []);
   const [newMilestoneTitle, setNewMilestoneTitle] = useState("");
   const [targetDate, setTargetDate] = useState(initialGoal?.targetDate ?? "");
+  const [budgetLinkMode, setBudgetLinkMode] = useState<GoalBudgetLink["mode"]>(
+    initialGoal?.budgetLink?.mode ?? "none"
+  );
+  const [budgetLinkAccountId, setBudgetLinkAccountId] = useState<string>(
+    initialGoal?.budgetLink?.accountId ?? ""
+  );
 
   const addMilestone = () => {
     const trimmed = newMilestoneTitle.trim();
@@ -663,7 +707,9 @@ function GoalFormBody({
   const canSubmit =
     title.trim().length > 0 &&
     (goalType === "habit"
-      ? days.length > 0
+      ? frequencyType === "weekly_target"
+        ? weeklyTargetDays >= 1 && weeklyTargetDays <= 7
+        : days.length > 0
       : targetMode === "numeric"
       ? (Number(targetValue) || 0) > 0
       : milestones.length > 0);
@@ -675,7 +721,9 @@ function GoalFormBody({
         id: initialGoal?.id ?? uid(),
         title: title.trim(),
         goalType: "habit",
-        days,
+        frequencyType,
+        weeklyTargetDays: frequencyType === "weekly_target" ? weeklyTargetDays : undefined,
+        days: frequencyType === "weekly_target" ? [0, 1, 2, 3, 4, 5, 6] : days,
         amount: Math.max(1, Number(amount) || 1),
         unit,
         groupId,
@@ -695,6 +743,14 @@ function GoalFormBody({
         targetUnit: targetMode === "numeric" ? targetUnit.trim() : undefined,
         milestones: targetMode === "milestones" ? milestones : undefined,
         targetDate: targetDate || undefined,
+        budgetLink:
+          targetMode === "numeric" && budgetLinkMode !== "none"
+            ? {
+                mode: budgetLinkMode,
+                accountId: budgetLinkMode === "account" ? budgetLinkAccountId || undefined : undefined,
+                startDate: initialGoal?.budgetLink?.startDate ?? dKey(todayDate()),
+              }
+            : undefined,
       });
     }
   };
@@ -736,9 +792,63 @@ function GoalFormBody({
       {goalType === "habit" ? (
         <>
           <div>
-            <p className="mb-1.5" style={labelSty}>Scheduled Days</p>
-            <DaySelector selected={days} onChange={setDays} />
+            <p className="mb-1.5" style={labelSty}>Frequency</p>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: "specific_days", label: "Specific Days" },
+                  { id: "weekly_target", label: "Flexible Weekly" },
+                ] as { id: GoalFrequencyType; label: string }[]
+              ).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFrequencyType(opt.id)}
+                  className="py-2 rounded-full text-xs font-semibold border transition-colors"
+                  style={{
+                    backgroundColor: frequencyType === opt.id ? "rgba(118,171,174,.20)" : "transparent",
+                    borderColor: frequencyType === opt.id ? "#76ABAE" : "var(--divider)",
+                    color: frequencyType === opt.id ? "#76ABAE" : "var(--text-secondary)",
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
+
+          {frequencyType === "weekly_target" ? (
+            <div>
+              <p className="mb-1.5" style={labelSty}>
+                Target Days Per Week ({weeklyTargetDays} day{weeklyTargetDays === 1 ? "" : "s"} / week)
+              </p>
+              <div className="grid grid-cols-7 gap-1.5">
+                {[1, 2, 3, 4, 5, 6, 7].map(n => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setWeeklyTargetDays(n)}
+                    className="h-9 rounded-full text-xs font-bold border tabular-nums transition-all active:scale-[0.95]"
+                    style={{
+                      backgroundColor: weeklyTargetDays === n ? "rgba(255,87,34,.18)" : "transparent",
+                      borderColor: weeklyTargetDays === n ? "#FF5722" : "var(--divider)",
+                      color: weeklyTargetDays === n ? "#FF5722" : "var(--text-secondary)",
+                    }}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
+                Complete on any {weeklyTargetDays} day{weeklyTargetDays === 1 ? "" : "s"} each week (Sun–Sat).
+              </p>
+            </div>
+          ) : (
+            <div>
+              <p className="mb-1.5" style={labelSty}>Scheduled Days</p>
+              <DaySelector selected={days} onChange={setDays} />
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <p className="mb-1.5" style={labelSty}>Amount</p>
@@ -918,6 +1028,39 @@ function GoalFormBody({
               placeholder="No target date"
             />
           </div>
+
+          {targetMode === "numeric" && (
+            <div className="space-y-2 pt-2 border-t border-[var(--divider)]">
+              <p style={labelSty}>Auto-Sync from Budget</p>
+              <select
+                className={inputCls}
+                style={inputSty}
+                value={budgetLinkMode}
+                onChange={e => setBudgetLinkMode(e.target.value as GoalBudgetLink["mode"])}
+              >
+                <option value="none">Manual (default)</option>
+                <option value="account">Account Balance</option>
+                <option value="surplus">Monthly Net Surplus</option>
+              </select>
+              {budgetLinkMode === "account" && (
+                <select
+                  className={inputCls}
+                  style={inputSty}
+                  value={budgetLinkAccountId}
+                  onChange={e => setBudgetLinkAccountId(e.target.value)}
+                >
+                  <option value="">Select Savings / Investment Account…</option>
+                  {accounts
+                    .filter(a => a.type === "savings" || a.type === "hysa" || a.type === "investment" || a.type === "checking")
+                    .map(a => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} (${a.currentBalance.toFixed(0)})
+                      </option>
+                    ))}
+                </select>
+              )}
+            </div>
+          )}
         </>
       )}
 
@@ -958,11 +1101,12 @@ function GoalFormBody({
   );
 }
 
-function GoalModal({ groups, onAdd, onClose }: { groups: Group[]; onAdd: (g: CalGoal) => void; onClose: () => void }) {
+function GoalModal({ groups, accounts, onAdd, onClose }: { groups: Group[]; accounts: Account[]; onAdd: (g: CalGoal) => void; onClose: () => void }) {
   return (
     <ModalShell title="New Goal" onClose={onClose}>
       <GoalFormBody
         groups={groups}
+        accounts={accounts}
         submitLabel="Create Goal"
         onSave={g => {
           onAdd(g);
@@ -1277,15 +1421,17 @@ function DetailModal({
               <h2 className="text-[#303841] dark:text-[#EFE8DD] font-bold leading-snug tracking-tight" style={{ fontSize: 18 }}>{title}</h2>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0 pt-1">
-              {!confirmDelete ? (
-                <button onClick={() => setConfirmDelete(true)} className="w-8 h-8 rounded-full flex items-center justify-center bg-[#FF5722]/12 text-[#FF5722]">
-                  <Trash2 size={13} />
-                </button>
-              ) : (
-                <div className="flex gap-1.5">
-                  <button onClick={handleDelete} className="px-3 py-1.5 rounded-full text-xs font-bold bg-[#FF5722]/20 text-[#FF5722]">Delete</button>
-                  <button onClick={() => setConfirmDelete(false)} className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]">Keep</button>
-                </div>
+              {!event?.isExternal && (
+                !confirmDelete ? (
+                  <button onClick={() => setConfirmDelete(true)} className="w-8 h-8 rounded-full flex items-center justify-center bg-[#FF5722]/12 text-[#FF5722]">
+                    <Trash2 size={13} />
+                  </button>
+                ) : (
+                  <div className="flex gap-1.5">
+                    <button onClick={handleDelete} className="px-3 py-1.5 rounded-full text-xs font-bold bg-[#FF5722]/20 text-[#FF5722]">Delete</button>
+                    <button onClick={() => setConfirmDelete(false)} className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]">Keep</button>
+                  </div>
+                )
               )}
               <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]">
                 <X size={13} className="text-[#5B6570] dark:text-[#9AA5B1]" />
@@ -1399,7 +1545,11 @@ function DetailModal({
                   {isHabitGoal(goal) ? (
                     <>
                       <InfoRow icon="📊" label="Target">{goal.amount} {goal.unit}</InfoRow>
-                      <InfoRow icon="📅" label="Schedule">{goal.days.map(d => DF[d]).join(", ")}</InfoRow>
+                      <InfoRow icon="📅" label="Schedule">
+                        {isFlexibleWeeklyGoal(goal)
+                          ? `${goal.weeklyTargetDays} day${goal.weeklyTargetDays === 1 ? "" : "s"} / week (flexible)`
+                          : goal.days.map(d => DF[d]).join(", ")}
+                      </InfoRow>
                       {goalApplies(goal, selectedDate) && (() => {
                         const logged = goalLogs.some(l => l.goalId === goal.id && l.date === dKey(selectedDate));
                         return (
@@ -1712,11 +1862,16 @@ function DetailModal({
                 );
               })()}
 
-              {kind !== "workout" && (
+              {kind !== "workout" && !event?.isExternal && (
                 <button onClick={() => setEditing(true)}
                   className="w-full py-3 rounded-full font-semibold text-sm bg-[#76ABAE]/18 text-[#76ABAE] transition-all duration-200 active:scale-[0.98]">
                   Edit
                 </button>
+              )}
+              {event?.isExternal && (
+                <p className="text-center text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] py-2 border-t border-[var(--divider)]">
+                  Read-only external calendar event ({event.externalFeedLabel || ".ics feed"})
+                </p>
               )}
             </>
           )}
@@ -1768,7 +1923,7 @@ function BottomNav({ screen, onChange, onAccountClick, onAddClick, username, has
     { id: "home",      icon: Home,                   label: "Home" },
     { id: "calendar",  icon: Calendar,               label: "Calendar" },
     { id: "fitness",   icon: Dumbbell,               label: "Fitness" },
-    { id: "nutrition", icon: Apple,                  label: "Nutrition" },
+    { id: "nutrition", icon: Heart,                  label: "Health" },
     { id: "goals",     icon: Target,                 label: "Goals" },
     { id: "budget",    icon: Wallet,                 label: "Budget" },
     { id: "insights",  icon: CompassStarOutlineIcon, label: "Insights" },
@@ -1866,6 +2021,12 @@ function applyPlannerPayload(
     setUserFoods: (v: FoodItem[]) => void;
     setSavedMeals: (v: SavedMeal[]) => void;
     setNutritionGoals: (v: NutritionGoals) => void;
+    setSleepLogs: (v: SleepLog[]) => void;
+    setWeightLogs: (v: WeightLog[]) => void;
+    setHydrationLogs: (v: HydrationLog[]) => void;
+    setRecurringTransactions: (v: RecurringTransaction[]) => void;
+    setExternalCalendarFeeds: (v: ExternalCalendarFeed[]) => void;
+    setDailyReflections: (v: DailyReflection[]) => void;
     setShowWorkoutOverlay: (v: boolean) => void;
     setCategories: (v: Category[]) => void;
     setMonthlyBudgetCategories: (v: MonthlyBudgetCategory[]) => void;
@@ -1905,6 +2066,12 @@ function applyPlannerPayload(
   if (data.nutritionGoals && typeof data.nutritionGoals === "object") {
     apply.setNutritionGoals({ ...DEFAULT_NUTRITION_GOALS, ...(data.nutritionGoals as Partial<NutritionGoals>) });
   }
+  if (Array.isArray(data.sleepLogs)) apply.setSleepLogs(data.sleepLogs as SleepLog[]);
+  if (Array.isArray(data.weightLogs)) apply.setWeightLogs(data.weightLogs as WeightLog[]);
+  if (Array.isArray(data.hydrationLogs)) apply.setHydrationLogs(data.hydrationLogs as HydrationLog[]);
+  if (Array.isArray(data.recurringTransactions)) apply.setRecurringTransactions(data.recurringTransactions as RecurringTransaction[]);
+  if (Array.isArray(data.externalCalendarFeeds)) apply.setExternalCalendarFeeds(data.externalCalendarFeeds as ExternalCalendarFeed[]);
+  if (Array.isArray(data.dailyReflections)) apply.setDailyReflections(data.dailyReflections as DailyReflection[]);
   // ── Budget state ──────────────────────────────────────────────────────────
   if (Array.isArray(data.categories)) apply.setCategories(data.categories as Category[]);
   if (Array.isArray(data.monthlyBudgetCategories)) apply.setMonthlyBudgetCategories(data.monthlyBudgetCategories as MonthlyBudgetCategory[]);
@@ -1927,6 +2094,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const [showWorkoutOverlay, setShowWorkoutOverlay] = useState(false);
   const [detailItem, setDetailItem] = useState<{ kind: DetailKind; id: string } | null>(null);
   const [syncStatus, setSyncStatus] = useState<"idle" | "saving" | "error">("idle");
+  const offlineSync = useOfflineSyncStatus();
   const [darkMode, setDarkMode] = useState(() => {
     const saved = localStorage.getItem("darkMode");
     return saved ? JSON.parse(saved) : false;
@@ -1949,6 +2117,35 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const [userFoods, setUserFoods] = useState<FoodItem[]>([]);
   const [savedMeals, setSavedMeals] = useState<SavedMeal[]>([]);
   const [nutritionGoals, setNutritionGoals] = useState<NutritionGoals>(DEFAULT_NUTRITION_GOALS);
+  const [sleepLogs, setSleepLogs] = useState<SleepLog[]>([]);
+  const [weightLogs, setWeightLogs] = useState<WeightLog[]>([]);
+  const [hydrationLogs, setHydrationLogs] = useState<HydrationLog[]>([]);
+  const [recurringTransactions, setRecurringTransactions] = useState<RecurringTransaction[]>([]);
+  const [externalCalendarFeeds, setExternalCalendarFeeds] = useState<ExternalCalendarFeed[]>([]);
+  const [dailyReflections, setDailyReflections] = useState<DailyReflection[]>([]);
+  const [focusTarget, setFocusTarget] = useState<FocusSessionTarget | null>(null);
+  const [externalEvents, setExternalEvents] = useState<CalEvent[]>(() => readCachedExternalEvents());
+  const [syncingExternal, setSyncingExternal] = useState(false);
+  const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
+  const [foodModalInitialQuery, setFoodModalInitialQuery] = useState<string | undefined>(undefined);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg(curr => (curr === msg ? null : curr)), 2600);
+  };
+
+  // Global Cmd+K / Ctrl+K shortcut for Universal Quick-Capture
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setQuickCaptureOpen(open => !open);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
   
   // New two-tier category system
   const [categories, setCategories] = useState<Category[]>([]);
@@ -1979,7 +2176,9 @@ export default function App({ userId, username, onSignOut }: AppProps) {
         setCalEvents, setCalTasks, setCalMeals, setCalWorkouts, setCalGoals,
         setGoalLogs, setGroups, setActiveWorkout, setCustomExercises, setCustomStretches,
         setWorkoutTemplates, setBodyWeightLbs,
-        setUserFoods, setSavedMeals, setNutritionGoals, setShowWorkoutOverlay,
+        setUserFoods, setSavedMeals, setNutritionGoals,
+        setSleepLogs, setWeightLogs, setHydrationLogs,
+        setRecurringTransactions, setExternalCalendarFeeds, setDailyReflections, setShowWorkoutOverlay,
         setCategories, setMonthlyBudgetCategories, setBudgetCategories,
         setBudgetTransactions, setAccounts, setCategoryGroupSets,
         setTransactionItems, setOutlookProjection, setBudgetMetadata,
@@ -2038,6 +2237,8 @@ export default function App({ userId, username, onSignOut }: AppProps) {
       calEvents, calTasks, calMeals, calWorkouts, calGoals, goalLogs, groups, activeWorkout,
       customExercises, customStretches, workoutTemplates, bodyWeightLbs,
       userFoods, savedMeals, nutritionGoals,
+      sleepLogs, weightLogs, hydrationLogs,
+      recurringTransactions, externalCalendarFeeds, dailyReflections,
       budgetCategories, budgetTransactions, accounts,
       categories, monthlyBudgetCategories, transactionItems, categoryGroupSets,
       outlookProjection, budgetMetadata, surplusCarryovers,
@@ -2045,15 +2246,24 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     writeLocalPlannerBackup(userId, payload);
 
     const timer = window.setTimeout(() => {
+      if (!navigator.onLine) {
+        enqueueOfflineOp({ table: "planner_data", action: "update", userId, payload });
+        setSyncStatus("error");
+        return;
+      }
       setSyncStatus("saving");
       savePlannerData(userId, payload)
         .then(() => setSyncStatus("idle"))
-        .catch(() => setSyncStatus("error"));
+        .catch(() => {
+          enqueueOfflineOp({ table: "planner_data", action: "update", userId, payload });
+          setSyncStatus("error");
+        });
     }, 700);
 
     return () => window.clearTimeout(timer);
   }, [loaded, userId, calEvents, calTasks, calMeals, calWorkouts, calGoals, goalLogs, groups, activeWorkout,
       customExercises, customStretches, workoutTemplates, bodyWeightLbs, userFoods, savedMeals, nutritionGoals,
+      sleepLogs, weightLogs, hydrationLogs, recurringTransactions, externalCalendarFeeds, dailyReflections,
       categories, monthlyBudgetCategories, budgetCategories, budgetTransactions, accounts,
       categoryGroupSets, transactionItems, outlookProjection, budgetMetadata, surplusCarryovers]);
 
@@ -2281,10 +2491,208 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     setDismissedInsightIds(getActiveDismissedIds());
   };
 
+  const handleResetDismissedInsights = () => {
+    try {
+      localStorage.removeItem("osp_dismissed_insights");
+    } catch {
+      /* ignore */
+    }
+    setDismissedInsightIds([]);
+    showToast("Dismissed insights reset");
+  };
+
+  const fullBackupPayload: PlannerDataPayload = {
+    calEvents, calTasks, calMeals, calWorkouts, calGoals, goalLogs, groups, activeWorkout,
+    customExercises, customStretches, workoutTemplates, bodyWeightLbs,
+    userFoods, savedMeals, nutritionGoals,
+    sleepLogs, weightLogs, hydrationLogs,
+    recurringTransactions, externalCalendarFeeds, dailyReflections,
+    budgetCategories, budgetTransactions, accounts,
+    categories, monthlyBudgetCategories, transactionItems, categoryGroupSets,
+    outlookProjection, budgetMetadata, surplusCarryovers,
+  };
+
   const sharedProps = { selectedDate, setSelectedDate, calEvents, calTasks, calWorkouts, calGoals, groups };
 
+  const handleSaveSleepLog = (log: SleepLog) => {
+    setSleepLogs(prev => {
+      const idx = prev.findIndex(l => l.date === log.date);
+      if (idx >= 0) return prev.map((item, i) => (i === idx ? log : item));
+      return [log, ...prev];
+    });
+  };
+
+  const handleSaveWeightLog = (log: WeightLog) => {
+    setWeightLogs(prev => {
+      const idx = prev.findIndex(l => l.date === log.date);
+      if (idx >= 0) return prev.map((item, i) => (i === idx ? log : item));
+      return [log, ...prev];
+    });
+    const asLbs = log.unit === "lbs" ? log.weight : Number((log.weight * 2.20462).toFixed(1));
+    setBodyWeightLbs(asLbs);
+  };
+
+  const handleUpdateHydration = (dateStr: string, cups: number, goalCups: number) => {
+    setHydrationLogs(prev => {
+      const idx = prev.findIndex(h => h.date === dateStr);
+      const next: HydrationLog = { date: dateStr, cups: Math.max(0, cups), goalCups };
+      if (idx >= 0) return prev.map((item, i) => (i === idx ? next : item));
+      return [...prev, next];
+    });
+  };
+
+  const handleSaveRecurring = (rec: RecurringTransaction) => {
+    setRecurringTransactions(prev => {
+      const idx = prev.findIndex(r => r.id === rec.id);
+      if (idx >= 0) return prev.map((x, i) => (i === idx ? rec : x));
+      return [rec, ...prev];
+    });
+  };
+
+  const handleDeleteRecurring = (id: string) => {
+    setRecurringTransactions(prev => prev.filter(r => r.id !== id));
+  };
+
+  const syncAllExternalFeeds = async (feedsToSync: ExternalCalendarFeed[] = externalCalendarFeeds) => {
+    const urlFeeds = feedsToSync.filter(f => Boolean(f.url));
+    if (urlFeeds.length === 0) return;
+    setSyncingExternal(true);
+    try {
+      const fetchedGroups = await Promise.all(
+        urlFeeds.map(async f => {
+          try {
+            return await fetchExternalCalendarFeed(f);
+          } catch {
+            return externalEvents.filter(ev => ev.externalFeedId === f.id);
+          }
+        })
+      );
+      const urlFeedIds = new Set(urlFeeds.map(f => f.id));
+      const keptStatic = externalEvents.filter(ev => !ev.externalFeedId || !urlFeedIds.has(ev.externalFeedId));
+      const nextAll = [...keptStatic, ...fetchedGroups.flat()];
+      setExternalEvents(nextAll);
+      writeCachedExternalEvents(nextAll);
+      showToast("External calendars synced");
+    } finally {
+      setSyncingExternal(false);
+    }
+  };
+
+  const handleAddExternalFeed = async (feed: ExternalCalendarFeed) => {
+    const nextFeeds = [...externalCalendarFeeds, feed];
+    setExternalCalendarFeeds(nextFeeds);
+    await syncAllExternalFeeds(nextFeeds);
+  };
+
+  const handleDeleteExternalFeed = (feedId: string) => {
+    setExternalCalendarFeeds(prev => prev.filter(f => f.id !== feedId));
+    setExternalEvents(prev => {
+      const next = prev.filter(ev => ev.externalFeedId !== feedId);
+      writeCachedExternalEvents(next);
+      return next;
+    });
+  };
+
+  const handleUploadIcsFile = (label: string, color: string, rawText: string) => {
+    const feed: ExternalCalendarFeed = {
+      id: `ics-${uid()}`,
+      label,
+      color,
+      lastSyncedAt: new Date().toISOString(),
+    };
+    const parsedEvents = parseIcsTextToEvents(rawText, feed);
+    setExternalCalendarFeeds(prev => [...prev, feed]);
+    setExternalEvents(prev => {
+      const next = [...prev, ...parsedEvents];
+      writeCachedExternalEvents(next);
+      return next;
+    });
+    showToast(`Imported ${parsedEvents.length} event${parsedEvents.length === 1 ? "" : "s"} from ${label}`);
+  };
+
+  const handleQuickCaptureConfirm = (parsed: ParsedQuickCapture) => {
+    if (parsed.intent === "expense" && parsed.amount !== undefined) {
+      const primaryAcc = accounts.find(a => a.type === "checking") || accounts.find(a => a.type === "credit") || accounts[0];
+      handleAddBudgetTransaction({
+        id: `qc-tx-${uid()}`,
+        categoryId: parsed.categoryId ?? null,
+        amount: parsed.amount,
+        description: parsed.description || "Expense",
+        date: parsed.dateStr || dKey(todayDate()),
+        type: "expense",
+        accountId: primaryAcc?.id || "",
+        paymentMethod: primaryAcc?.type === "credit" ? "credit" : "debit",
+        isCreditPaid: primaryAcc?.type !== "credit",
+        flowType: "spending",
+      });
+      showToast(`Logged $${parsed.amount.toFixed(2)} — ${parsed.description}`);
+    } else if (parsed.intent === "event") {
+      handleAddEvent({
+        id: `qc-ev-${uid()}`,
+        title: parsed.title || "Event",
+        startDate: parsed.dateStr || dKey(todayDate()),
+        endDate: parsed.dateStr || dKey(todayDate()),
+        startTime: parsed.startTime || "12:00",
+        endTime: parsed.endTime || "13:00",
+        allDay: false,
+        groupId: null,
+        notes: "",
+        repeatDays: [],
+      });
+      showToast(`Added event: ${parsed.title}`);
+    } else if (parsed.intent === "task") {
+      handleAddTask({
+        id: `qc-tk-${uid()}`,
+        title: parsed.title || "Task",
+        dueDate: parsed.dateStr || dKey(todayDate()),
+        dueTime: "",
+        groupId: "",
+        notes: "",
+        done: false,
+        repeatDays: [],
+        subtasks: [],
+      });
+      showToast(`Added task: ${parsed.title}`);
+    } else if (parsed.intent === "food") {
+      setFoodModalInitialQuery(parsed.foodQuery || "");
+      setModal("meal");
+    }
+  };
+
+  const allCalEvents = [...calEvents, ...externalEvents];
+
+  const handleSaveReflection = (refl: DailyReflection) => {
+    setDailyReflections(prev => {
+      const idx = prev.findIndex(r => r.date === refl.date);
+      if (idx >= 0) return prev.map((x, i) => (i === idx ? refl : x));
+      return [refl, ...prev];
+    });
+  };
+
+  const handleTimeBlockTask = (taskId: string, dueTime: string, durationMinutes: number) => {
+    setCalTasks(prev =>
+      prev.map(t => (t.id === taskId ? { ...t, dueTime, durationMinutes } : t))
+    );
+    showToast(`Time-blocked at ${dueTime} (${durationMinutes}m)`);
+  };
+
+  const handleFocusComplete = (target: FocusSessionTarget) => {
+    if (target.kind === "task") {
+      setCalTasks(prev => prev.map(t => (t.id === target.id ? { ...t, done: true } : t)));
+      showToast(`Completed task: ${target.title}`);
+    } else {
+      const todayKey = dKey(todayDate());
+      setGoalLogs(prev =>
+        prev.some(l => l.goalId === target.id && l.date === todayKey)
+          ? prev
+          : [...prev, { id: uid(), goalId: target.id, date: todayKey }]
+      );
+      showToast(`Logged goal: ${target.title}`);
+    }
+  };
+
   const insightsDataset: InsightsDataset = {
-    calEvents,
+    calEvents: allCalEvents,
     calTasks,
     calGoals,
     goalLogs,
@@ -2296,6 +2704,8 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     budgetCategories,
     accounts,
     nutritionGoals,
+    sleepLogs,
+    dailyReflections,
   };
   const activeInsights = detectCrossDomainTrends(insightsDataset).filter(
     t => !dismissedInsightIds.includes(t.id)
@@ -2345,14 +2755,43 @@ export default function App({ userId, username, onSignOut }: AppProps) {
           })}
         </nav>
 
-        <div className="px-4 pb-5">
+        <div className="px-4 pb-5 space-y-2">
+          <button
+            type="button"
+            onClick={() => setQuickCaptureOpen(true)}
+            className="w-full flex items-center justify-between gap-2 px-3.5 py-2 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] hover:border-[#76ABAE] hover:text-[#303841] dark:hover:text-[#EFE8DD] transition-all"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Command size={12} className="text-[#76ABAE]" /> Quick Capture
+            </span>
+            <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]">⌘K</kbd>
+          </button>
           <button onClick={() => setAddOpen(true)}
             className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white font-bold text-sm transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.97]">
             <Plus size={16} /> Quick Add
           </button>
         </div>
 
-        <div className="px-3 py-4 border-t border-[var(--divider)]">
+        <div className="px-3 py-4 border-t border-[var(--divider)] space-y-2">
+          {(!offlineSync.isOnline || offlineSync.isSyncing || offlineSync.justSynced) && (
+            <div className="px-3 py-1.5 rounded-full text-[11px] font-semibold flex items-center gap-2 bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
+              <span
+                className="w-2 h-2 rounded-full flex-shrink-0"
+                style={{
+                  backgroundColor: !offlineSync.isOnline
+                    ? "#D99B43"
+                    : "#76ABAE",
+                }}
+              />
+              <span className="truncate text-[#303841] dark:text-[#EFE8DD]">
+                {!offlineSync.isOnline
+                  ? `Offline · ${offlineSync.pendingCount} pending`
+                  : offlineSync.isSyncing
+                  ? "Syncing..."
+                  : "Synced"}
+              </span>
+            </div>
+          )}
           <div
             onClick={() => setScreen("settings")}
             className={`flex items-center gap-3 px-3 py-2 rounded-full transition-all duration-200 active:scale-[0.97] cursor-pointer ${
@@ -2413,7 +2852,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
         <div className="max-w-6xl mx-auto px-0 md:px-6 lg:px-10 py-2 md:py-8 pb-28 md:pb-10">
           <div key={screen} className="animate-view-fade">
-          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={username} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} nutritionGoals={nutritionGoals} />}
+          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={username} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} />}
           {screen === "fitness" && (
             <FitnessView
               selectedDate={selectedDate}
@@ -2429,10 +2868,12 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               onEditWorkout={w => setEditingWorkout(w)}
               bodyWeightLbs={bodyWeightLbs ?? undefined}
               nutritionGoals={nutritionGoals}
+              sleepLogs={sleepLogs}
+              onSaveSleepLog={handleSaveSleepLog}
             />
           )}
           {screen === "nutrition" && (
-            <NutritionView
+            <HealthView
               selectedDate={selectedDate}
               setSelectedDate={setSelectedDate}
               calMeals={calMeals}
@@ -2451,19 +2892,36 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               calWorkouts={calWorkouts}
               calEvents={calEvents}
               calTasks={calTasks}
+              bodyWeightLbs={bodyWeightLbs ?? undefined}
+              weightLogs={weightLogs}
+              onSaveWeightLog={handleSaveWeightLog}
+              hydrationLogs={hydrationLogs}
+              onUpdateHydration={handleUpdateHydration}
+              sleepLogs={sleepLogs}
+              onSaveSleepLog={handleSaveSleepLog}
+              dailyReflections={dailyReflections}
+              onSaveReflection={handleSaveReflection}
             />
           )}
           {screen === "calendar" && (
             <CalendarView
               selectedDate={selectedDate}
               setSelectedDate={setSelectedDate}
-              calEvents={calEvents}
+              calEvents={allCalEvents}
               calTasks={calTasks}
               calWorkouts={calWorkouts}
               groups={groups}
               onToggleTask={id => setCalTasks(p => p.map(t => (t.id === id ? { ...t, done: !t.done } : t)))}
               onOpenDetail={openDetail}
               onModal={openModal}
+              externalCalendarFeeds={externalCalendarFeeds}
+              onAddExternalFeed={handleAddExternalFeed}
+              onDeleteExternalFeed={handleDeleteExternalFeed}
+              onSyncExternalFeeds={() => syncAllExternalFeeds()}
+              onUploadIcsFile={handleUploadIcsFile}
+              syncingExternal={syncingExternal}
+              onTimeBlockTask={handleTimeBlockTask}
+              onStartFocus={setFocusTarget}
             />
           )}
           {screen === "goals" && (
@@ -2476,6 +2934,9 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               toggleGoalLog={toggleGoalLog}
               onUpdateGoal={updateGoal}
               onDetail={openDetail}
+              accounts={accounts}
+              budgetTransactions={budgetTransactions}
+              onStartFocus={setFocusTarget}
             />
           )}
           {screen === "budget"  && <BudgetView 
@@ -2488,6 +2949,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             budgetMetadata={budgetMetadata}
             surplusCarryovers={surplusCarryovers}
             onAddCategory={(cat) => setCategories(p => [...p, cat])} 
+            onUpdateCategory={(cat) => setCategories(p => p.map(c => c.id === cat.id ? cat : c))}
             onAddMonthlyCategory={(mc) => setMonthlyBudgetCategories(p => [...p, mc])}
             onUpdateMonthlyCategory={(mc) => setMonthlyBudgetCategories(p => p.map(m => m.id === mc.id ? mc : m))}
             onRemoveMonthlyCategory={(id) => setMonthlyBudgetCategories(p => p.filter(m => m.id !== id))}
@@ -2505,6 +2967,9 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             onUpdateBudgetMetadata={(meta) => setBudgetMetadata(meta)}
             onCreateSurplusCarryover={(carryover) => setSurplusCarryovers(p => [...p, carryover])}
             onMarkSurplusApplied={(id) => setSurplusCarryovers(p => p.map(sc => sc.id === id ? { ...sc, applied: true } : sc))}
+            recurringTransactions={recurringTransactions}
+            onSaveRecurring={handleSaveRecurring}
+            onDeleteRecurring={handleDeleteRecurring}
           />}
           {screen === "insights" && (
             <InsightsView
@@ -2528,6 +2993,17 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               }}
               bodyWeightLbs={bodyWeightLbs}
               onChangeBodyWeightLbs={setBodyWeightLbs}
+              nutritionGoals={nutritionGoals}
+              onUpdateNutritionGoals={setNutritionGoals}
+              fullBackupPayload={fullBackupPayload}
+              budgetTransactions={budgetTransactions}
+              categories={categories}
+              accounts={accounts}
+              calWorkouts={calWorkouts}
+              calMeals={calMeals}
+              externalFeedCount={externalCalendarFeeds.length}
+              onResetDismissedInsights={handleResetDismissedInsights}
+              onNavigate={setScreen}
               onSignOut={onSignOut}
             />
           )}
@@ -2559,7 +3035,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             kind={detailItem.kind} id={detailItem.id}
             groups={groups} selectedDate={selectedDate}
             goalLogs={goalLogs} toggleGoalLog={toggleGoalLog}
-            calEvents={calEvents} calTasks={calTasks} calGoals={calGoals} calMeals={calMeals} calWorkouts={calWorkouts}
+            calEvents={allCalEvents} calTasks={calTasks} calGoals={calGoals} calMeals={calMeals} calWorkouts={calWorkouts}
             bodyWeightLbs={bodyWeightLbs ?? undefined}
             onClose={closeDetail}
             onUpdateEvent={updateEvent} onUpdateTask={updateTask} onUpdateGoal={updateGoal} onUpdateMeal={updateMeal}
@@ -2578,12 +3054,35 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             calMeals={calMeals}
             userFoods={userFoods}
             savedMeals={savedMeals}
+            initialOnlineQuery={foodModalInitialQuery}
             onAddUserFood={food => setUserFoods(p => [food, ...p])}
             onAddMeals={entries => setCalMeals(p => [...p, ...entries])}
-            onClose={() => setModal(null)}
+            onClose={() => {
+              setFoodModalInitialQuery(undefined);
+              setModal(null);
+            }}
           />
         )}
-        {modal === "goal"         && <GoalModal         groups={groups}                             onAdd={handleAddGoal}                          onClose={() => setModal(null)} />}
+        {quickCaptureOpen && (
+          <QuickCaptureModal
+            categories={categories}
+            onConfirm={handleQuickCaptureConfirm}
+            onClose={() => setQuickCaptureOpen(false)}
+          />
+        )}
+        {focusTarget && (
+          <FocusTimerBar
+            target={focusTarget}
+            onMarkComplete={handleFocusComplete}
+            onClose={() => setFocusTarget(null)}
+          />
+        )}
+        {toastMsg && (
+          <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-[130] px-4 py-2 rounded-full bg-[#303841] dark:bg-[#EFE8DD] text-[#EFE8DD] dark:text-[#1B222C] text-xs font-bold shadow-lg animate-modal-pop">
+            {toastMsg}
+          </div>
+        )}
+        {modal === "goal"         && <GoalModal         groups={groups} accounts={accounts}           onAdd={handleAddGoal}                          onClose={() => setModal(null)} />}
         {modal === "startWorkout" && (
           <StartWorkoutModal
             workoutTemplates={workoutTemplates}

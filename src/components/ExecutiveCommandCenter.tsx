@@ -4,8 +4,12 @@ import {
   Check, Calendar, Target, Play,
   ChevronLeft, ChevronRight,
   Flame, Plus, ArrowRight,
-  Sun, Moon, Clock, X, MapPin,
+  Sun, Moon, Clock, X, MapPin, Droplets, Minus, Timer,
 } from "lucide-react";
+import { DEFAULT_HYDRATION_GOAL_CUPS, type HydrationLog, type SleepLog } from "../lib/healthTypes";
+import type { DailyReflection } from "../lib/insightsEngine";
+import { TimeBlockPopover } from "./TimeBlockPopover";
+import type { FocusSessionTarget } from "./FocusTimerBar";
 import { CompassStarLogo } from "./CompassStarLogo";
 import type {
   CalEvent, CalTask, CalMeal, CalWorkout, CalGoal, GoalLog,
@@ -27,12 +31,13 @@ import {
   detectCrossDomainTrends,
   getActiveDismissedIds,
   dismissInsight,
+  getFlexibleWeeklyProgress,
   type InsightsDataset,
   type LoadRating,
 } from "../lib/insightsEngine";
 import {
   dKey, isToday, t2m, m2d, addDays, todayDate,
-  eventApplies, taskApplies, goalApplies,
+  eventApplies, taskApplies, goalApplies, isFlexibleWeeklyGoal,
   gColor, gName, subtaskStats,
   DS, DF, MF,
 } from "../app/App";
@@ -67,6 +72,14 @@ export interface ExecutiveCommandCenterProps {
   onRolloverTasksToTomorrow?: (taskIds: string[]) => void;
   nutritionGoals?: NutritionGoals;
   introComplete?: boolean;
+  sleepLogs?: SleepLog[];
+  onSaveSleepLog?: (log: SleepLog) => void;
+  hydrationLogs?: HydrationLog[];
+  onUpdateHydration?: (dateStr: string, cups: number, goalCups: number) => void;
+  dailyReflections?: DailyReflection[];
+  onSaveReflection?: (r: DailyReflection) => void;
+  onTimeBlockTask?: (taskId: string, dueTime: string, durationMinutes: number) => void;
+  onStartFocus?: (target: FocusSessionTarget) => void;
 }
 
 // ─── Progress Ring ─────────────────────────────────────────────────────────────
@@ -193,7 +206,14 @@ export default function ExecutiveCommandCenter({
   onRolloverTasksToTomorrow,
   nutritionGoals = DEFAULT_NUTRITION_GOALS,
   introComplete = true,
+  sleepLogs = [],
+  hydrationLogs = [],
+  onUpdateHydration,
+  dailyReflections = [],
+  onTimeBlockTask,
+  onStartFocus,
 }: ExecutiveCommandCenterProps) {
+  const [timeBlockTaskTarget, setTimeBlockTaskTarget] = useState<CalTask | null>(null);
   const now = new Date();
   const NowMin = now.getHours() * 60 + now.getMinutes();
 
@@ -202,7 +222,15 @@ export default function ExecutiveCommandCenter({
   const workoutsOnDay = calWorkouts.filter(w => w.date === dKey(selectedDate));
   const timedTasks    = calTasks.filter(t => taskApplies(t, selectedDate) && t.dueTime);
   const untimedTasks  = calTasks.filter(t => taskApplies(t, selectedDate) && !t.dueTime);
-  const todaysGoals   = calGoals.filter(g => goalApplies(g, selectedDate));
+  const todaysGoals   = calGoals.filter(g => {
+    if (!goalApplies(g, selectedDate)) return false;
+    if (isFlexibleWeeklyGoal(g)) {
+      const loggedToday = goalLogs.some(l => l.goalId === g.id && l.date === dKey(selectedDate));
+      const flex = getFlexibleWeeklyProgress(g, goalLogs, selectedDate);
+      return loggedToday || !flex.isMet;
+    }
+    return true;
+  });
   const todaysMeals   = calMeals.filter(m => m.date === dKey(selectedDate));
 
   // ── Metric ring calculations ─────────────────────────────────────────────────
@@ -324,6 +352,8 @@ export default function ExecutiveCommandCenter({
     budgetCategories,
     accounts,
     nutritionGoals,
+    sleepLogs,
+    dailyReflections,
   };
   const dailyBrief = getDailyBrief(insightsDataset, { now, dismissedIds });
   const activeTrends = detectCrossDomainTrends(insightsDataset, now).filter(
@@ -659,6 +689,22 @@ export default function ExecutiveCommandCenter({
                     </span>
                   )}
                 </div>
+
+                {/* Minimal Health Hub Link */}
+                {onNavigate && (
+                  <div className="pt-2 border-t border-[var(--divider)] flex items-center justify-between gap-2">
+                    <span className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">
+                      Sleep &amp; mood check-in lives in Health
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate("nutrition")}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#76ABAE] hover:underline whitespace-nowrap"
+                    >
+                      Log today&apos;s sleep &amp; mood <ArrowRight size={12} />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -826,6 +872,26 @@ export default function ExecutiveCommandCenter({
                           style={{ textDecoration: t.done ? "line-through" : "none" }}>{t.title}</p>
                       </div>
                       <SubtaskBadge subtasks={t.subtasks} accentColor="#76ABAE" />
+                      {!t.done && !t.dueTime && onTimeBlockTask && (
+                        <button
+                          type="button"
+                          onClick={e => { e.stopPropagation(); setTimeBlockTaskTarget(t); }}
+                          title="Time-block task"
+                          className="p-1.5 rounded-full text-[#76ABAE] hover:bg-[#76ABAE]/15 flex-shrink-0"
+                        >
+                          <Clock size={12} />
+                        </button>
+                      )}
+                      {!t.done && onStartFocus && (
+                        <button
+                          type="button"
+                          onClick={e => { e.stopPropagation(); onStartFocus({ kind: "task", id: t.id, title: t.title }); }}
+                          title="Start Focus Timer"
+                          className="p-1.5 rounded-full text-[#FF5722] hover:bg-[#FF5722]/15 flex-shrink-0"
+                        >
+                          <Timer size={12} />
+                        </button>
+                      )}
                       {t.groupId && (
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
                           style={{ backgroundColor: `${gColor(groups, t.groupId)}1F`, color: gColor(groups, t.groupId) }}>
@@ -999,10 +1065,35 @@ export default function ExecutiveCommandCenter({
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2.5 flex-shrink-0">
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          {isFlexibleWeeklyGoal(goal) && onStartFocus && (
+                            <button
+                              type="button"
+                              onClick={e => { e.stopPropagation(); onStartFocus({ kind: "goal", id: goal.id, title: goal.title }); }}
+                              title="Start Focus Timer"
+                              className="w-7 h-7 rounded-full flex items-center justify-center bg-[#FF5722]/12 text-[#FF5722] hover:bg-[#FF5722]/22"
+                            >
+                              <Timer size={12} />
+                            </button>
+                          )}
+                          {isFlexibleWeeklyGoal(goal) && (() => {
+                            const fp = getFlexibleWeeklyProgress(goal, goalLogs, selectedDate);
+                            return (
+                              <span
+                                className="inline-flex items-center text-[10px] font-bold tabular-nums px-2 py-0.5 rounded-full border"
+                                style={{
+                                  backgroundColor: fp.isMet ? "rgba(118,171,174,0.18)" : "var(--pill-bg)",
+                                  borderColor: fp.isMet ? "#76ABAE" : "var(--divider)",
+                                  color: fp.isMet ? "#76ABAE" : "#5B6570",
+                                }}
+                              >
+                                {fp.completed}/{fp.target} this wk
+                              </span>
+                            );
+                          })()}
                           {streak > 0 && (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold tabular-nums px-2.5 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#E67E5A]">
-                              <Flame size={11} /> {streak}d
+                              <Flame size={11} /> {streak}{isFlexibleWeeklyGoal(goal) ? " wk" : "d"}
                             </span>
                           )}
                           <button
@@ -1087,6 +1178,38 @@ export default function ExecutiveCommandCenter({
                 <MacroBar label="Carbs"    value={totCarb} target={CARB_TARGET} color="#D99B43" animateReady={animateReady} />
                 <MacroBar label="Fat"      value={totFat}  target={FAT_TARGET}  color="#76ABAE" animateReady={animateReady} />
               </div>
+
+              {/* Compact Hydration Pill */}
+              {onUpdateHydration && (() => {
+                const dateKey = dKey(selectedDate);
+                const hGoal = nutritionGoals.hydrationGoalCups ?? DEFAULT_HYDRATION_GOAL_CUPS;
+                const hCups = hydrationLogs.find(h => h.date === dateKey)?.cups ?? 0;
+                return (
+                  <div className="mt-4 pt-3 border-t border-[var(--divider)] flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums">
+                      <Droplets size={13} className="text-[#76ABAE]" />
+                      Water: {hCups} / {hGoal} cups
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateHydration(dateKey, Math.max(0, hCups - 1), hGoal)}
+                        className="w-6 h-6 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] active:scale-[0.94]"
+                        aria-label="Decrease water cups"
+                      >
+                        <Minus size={10} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateHydration(dateKey, hCups + 1, hGoal)}
+                        className="px-2 h-6 rounded-full text-[10px] font-bold bg-[#76ABAE]/18 border border-[#76ABAE]/40 text-[#76ABAE] active:scale-[0.94]"
+                      >
+                        +1
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Budget This Month */}
@@ -1169,6 +1292,18 @@ export default function ExecutiveCommandCenter({
           </div>
         </div>
       </div>
+
+      {timeBlockTaskTarget && onTimeBlockTask && (
+        <TimeBlockPopover
+          task={timeBlockTaskTarget}
+          dateStr={dKey(selectedDate)}
+          calEvents={calEvents}
+          onConfirm={(dueTime, durationMinutes) =>
+            onTimeBlockTask(timeBlockTaskTarget.id, dueTime, durationMinutes)
+          }
+          onClose={() => setTimeBlockTaskTarget(null)}
+        />
+      )}
     </div>
   );
 }

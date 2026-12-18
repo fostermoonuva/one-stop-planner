@@ -9,8 +9,12 @@ import {
   Settings2,
   Target,
   Trophy,
+  Timer,
+  Link2,
 } from "lucide-react";
 import type { CalEvent, CalGoal, GoalLog, Group, ModalKind, DetailKind } from "../app/App";
+import type { Account, BudgetTransaction } from "./BudgetView";
+import type { FocusSessionTarget } from "./FocusTimerBar";
 import {
   addDays,
   dKey,
@@ -18,11 +22,16 @@ import {
   gColor,
   gName,
   goalApplies,
+  isFlexibleWeeklyGoal,
   isHabitGoal,
   MF,
   todayDate,
 } from "../app/App";
-import { getGoalHabitStreak, getGoalWindowStats } from "../lib/insightsEngine";
+import {
+  getFlexibleWeeklyProgress,
+  getGoalHabitStreak,
+  getGoalWindowStats,
+} from "../lib/insightsEngine";
 import { CompassStarLogo } from "./CompassStarLogo";
 import { GoalsInsightsView } from "./GoalsInsightsView";
 
@@ -37,6 +46,9 @@ export interface GoalsViewProps {
   toggleGoalLog: (goalId: string, date: Date) => void;
   onUpdateGoal: (g: CalGoal) => void;
   onDetail: (kind: DetailKind, id: string) => void;
+  accounts?: Account[];
+  budgetTransactions?: BudgetTransaction[];
+  onStartFocus?: (target: FocusSessionTarget) => void;
 }
 
 function getGoalAccent(groups: Group[], groupId: string): string {
@@ -45,6 +57,10 @@ function getGoalAccent(groups: Group[], groupId: string): string {
 }
 
 function formatScheduleLabel(goal: CalGoal): string {
+  if (isFlexibleWeeklyGoal(goal)) {
+    const n = goal.weeklyTargetDays ?? 1;
+    return `${n} day${n === 1 ? "" : "s"} / week`;
+  }
   const days = [...goal.days].sort((a, b) => a - b);
   if (days.length === 7) return "Everyday";
   if (days.length === 5 && days.join(",") === "1,2,3,4,5") return "Mon–Fri";
@@ -52,7 +68,10 @@ function formatScheduleLabel(goal: CalGoal): string {
   return days.map(d => DS[d]).join(", ");
 }
 
-function getTargetProgress(goal: CalGoal): {
+function getTargetProgress(
+  goal: CalGoal,
+  overrideCurrentValue?: number
+): {
   pct: number;
   summary: string;
   isComplete: boolean;
@@ -68,7 +87,7 @@ function getTargetProgress(goal: CalGoal): {
       isComplete: total > 0 && done >= total,
     };
   }
-  const cur = goal.currentValue ?? 0;
+  const cur = overrideCurrentValue ?? goal.currentValue ?? 0;
   const tgt = Math.max(1, goal.targetValue ?? 100);
   const unit = goal.targetUnit ? ` ${goal.targetUnit}` : "";
   const pct = Math.min(100, Math.max(0, Math.round((cur / tgt) * 100)));
@@ -99,7 +118,46 @@ export function GoalsView({
   toggleGoalLog,
   onUpdateGoal,
   onDetail,
+  accounts = [],
+  budgetTransactions = [],
+  onStartFocus,
 }: GoalsViewProps) {
+  const computeSyncedValue = (goal: CalGoal): { synced: boolean; label: string; value?: number } => {
+    const link = goal.budgetLink;
+    if (!link || link.mode === "none") return { synced: false, label: "" };
+    if (link.mode === "account" && link.accountId) {
+      const acc = accounts.find(a => a.id === link.accountId);
+      if (acc) {
+        return {
+          synced: true,
+          label: `Synced with ${acc.name}`,
+          value: Math.max(0, Number(acc.currentBalance.toFixed(2))),
+        };
+      }
+    }
+    if (link.mode === "surplus") {
+      const startMonth = (link.startDate || "").slice(0, 7) || "0000-00";
+      const byMonth = new Map<string, { inc: number; exp: number }>();
+      for (const tx of budgetTransactions) {
+        const mk = tx.date.slice(0, 7);
+        if (mk < startMonth) continue;
+        const cur = byMonth.get(mk) ?? { inc: 0, exp: 0 };
+        if (tx.type === "income") cur.inc += tx.amount;
+        else if (tx.type === "expense") cur.exp += tx.amount;
+        byMonth.set(mk, cur);
+      }
+      let totalPos = 0;
+      for (const v of byMonth.values()) {
+        if (v.inc - v.exp > 0) totalPos += v.inc - v.exp;
+      }
+      return {
+        synced: true,
+        label: "Synced with Monthly Surplus",
+        value: Number(totalPos.toFixed(2)),
+      };
+    }
+    return { synced: false, label: "" };
+  };
   const [subTab, setSubTab] = useState<GoalsSubTab>("goals");
   const [selectedGroupId, setSelectedGroupId] = useState<string>("all");
   const [onlyScheduledToday, setOnlyScheduledToday] = useState(false);
@@ -109,6 +167,15 @@ export function GoalsView({
 
   const today = todayDate();
   const todayKey = dKey(today);
+  const weekSunday = useMemo(() => {
+    const s = addDays(today, -today.getDay());
+    s.setHours(0, 0, 0, 0);
+    return s;
+  }, [todayKey]);
+  const currentWeekDays = useMemo(
+    () => Array.from({ length: 7 }, (_, i) => addDays(weekSunday, i)),
+    [weekSunday]
+  );
   const last7 = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)), [todayKey]);
   const last30 = useMemo(() => Array.from({ length: 30 }, (_, i) => addDays(today, i - 29)), [todayKey]);
 
@@ -421,10 +488,11 @@ export function GoalsView({
 
                 // ══ TARGET / MILESTONE GOAL CARD ══
                 if (!isHabitGoal(goal)) {
-                  const prog = getTargetProgress(goal);
+                  const syncInfo = computeSyncedValue(goal);
+                  const prog = getTargetProgress(goal, syncInfo.value);
                   const due = formatDueCountdown(goal.targetDate);
                   const isMilestoneMode = (goal.targetMode ?? "numeric") === "milestones";
-                  const curVal = goal.currentValue ?? 0;
+                  const curVal = syncInfo.value ?? goal.currentValue ?? 0;
                   const tgtVal = Math.max(1, goal.targetValue ?? 100);
                   const step = tgtVal >= 1000 ? 50 : tgtVal >= 100 ? 10 : 1;
 
@@ -571,6 +639,10 @@ export function GoalsView({
                                 Cancel
                               </button>
                             </div>
+                          ) : syncInfo.synced ? (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#76ABAE]/15 border border-[#76ABAE]/35 text-[#76ABAE]">
+                              <Link2 size={11} /> {syncInfo.label}
+                            </span>
                           ) : (
                             <>
                               <button
@@ -620,12 +692,15 @@ export function GoalsView({
                 }
 
                 // ══ REPEATING HABIT GOAL CARD ══
+                const isFlex = isFlexibleWeeklyGoal(goal);
                 const scheduledToday = goalApplies(goal, today);
                 const todayLogged = goalLogs.some(l => l.goalId === goal.id && l.date === todayKey);
                 const streak = getGoalHabitStreak(goal, goalLogs, today);
                 const weekStats = getGoalWindowStats(goal, goalLogs, 7, today);
+                const flexProg = isFlex ? getFlexibleWeeklyProgress(goal, goalLogs, today) : null;
                 const monthStats = getGoalWindowStats(goal, goalLogs, 30, today);
                 const heatmapOpen = !!expandedHeatmaps[goal.id];
+                const stripDays = isFlex ? currentWeekDays : last7;
 
                 return (
                   <div
@@ -641,6 +716,7 @@ export function GoalsView({
                         </h3>
                         <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
                           {goal.amount} {goal.unit} · {formatScheduleLabel(goal)}
+                          {isFlex ? " (flexible)" : ""}
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                           {groupLabel && groupLabel !== "None" && (
@@ -651,15 +727,50 @@ export function GoalsView({
                               {groupLabel}
                             </span>
                           )}
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] tabular-nums">
-                            <Flame size={10} className="text-[#FF5722]" /> {streak}d · {weekStats.completed}/
-                            {weekStats.scheduled} wk
-                          </span>
+                          {isFlex && flexProg ? (
+                            <>
+                              <span
+                                className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border tabular-nums"
+                                style={{
+                                  backgroundColor: flexProg.isMet ? "rgba(118,171,174,0.2)" : "var(--pill-bg)",
+                                  borderColor: flexProg.isMet ? "#76ABAE" : "var(--divider)",
+                                  color: flexProg.isMet ? "#76ABAE" : "#303841",
+                                }}
+                              >
+                                {flexProg.isMet ? <Check size={10} /> : null}
+                                {flexProg.isMet
+                                  ? `${flexProg.completed}/${flexProg.target} Goal Met`
+                                  : `${flexProg.completed}/${flexProg.target} this week`}
+                              </span>
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] tabular-nums">
+                                <Flame size={10} className="text-[#FF5722]" /> {streak} wk streak
+                              </span>
+                            </>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] tabular-nums">
+                              <Flame size={10} className="text-[#FF5722]" /> {streak}d · {weekStats.completed}/
+                              {weekStats.scheduled} wk
+                            </span>
+                          )}
                         </div>
                       </div>
 
                       {/* Prominent Today Check-Off Button */}
-                      <button
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        {isFlex && onStartFocus && (
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              onStartFocus({ kind: "goal", id: goal.id, title: goal.title });
+                            }}
+                            title={`Focus on ${goal.title}`}
+                            className="w-8 h-8 rounded-full flex items-center justify-center bg-[#FF5722]/12 text-[#FF5722] hover:bg-[#FF5722]/22"
+                          >
+                            <Timer size={13} />
+                          </button>
+                        )}
+                        <button
                         type="button"
                         onClick={e => {
                           e.stopPropagation();
@@ -690,13 +801,36 @@ export function GoalsView({
                           <span className="w-1.5 h-1.5 rounded-full bg-[#5B6570]/40 dark:bg-[#9AA5B1]/40" />
                         )}
                       </button>
+                      </div>
                     </div>
+
+                    {/* Weekly Quota Segmented Progress Bar (Flexible Goals) */}
+                    {isFlex && flexProg && (
+                      <div className="flex gap-1.5">
+                        {Array.from({ length: flexProg.target }, (_, idx) => {
+                          const filled = idx < flexProg.completed;
+                          return (
+                            <div
+                              key={idx}
+                              className="h-1.5 flex-1 rounded-full transition-colors duration-300"
+                              style={{
+                                backgroundColor: filled
+                                  ? flexProg.isMet
+                                    ? "#76ABAE"
+                                    : accent
+                                  : "rgba(91,101,112,0.18)",
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
 
                     {/* Interactive 7-Day Tracker Pills */}
                     <div className="grid grid-cols-7 gap-1.5 pt-1">
-                      {last7.map(day => {
+                      {stripDays.map(day => {
                         const dateStr = dKey(day);
-                        const applies = goalApplies(goal, day);
+                        const applies = isFlex ? true : goalApplies(goal, day);
                         const logged = goalLogs.some(l => l.goalId === goal.id && l.date === dateStr);
                         const isT = dateStr === todayKey;
 
@@ -709,7 +843,13 @@ export function GoalsView({
                               toggleGoalLog(goal.id, day);
                             }}
                             title={`${MF[day.getMonth()].slice(0, 3)} ${day.getDate()} · ${
-                              logged ? "Completed" : applies ? "Scheduled" : "Off-day"
+                              logged
+                                ? "Completed"
+                                : isFlex
+                                ? "Flexible — tap to log"
+                                : applies
+                                ? "Scheduled"
+                                : "Off-day"
                             }`}
                             className="flex flex-col items-center gap-1 py-1 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors active:scale-[0.95]"
                           >

@@ -11,7 +11,13 @@ import {
   BookmarkCheck,
   Utensils,
   BookOpen,
+  Droplets,
+  Scale,
+  Minus,
+  X,
 } from "lucide-react";
+import { CustomDatePicker } from "./ui/CustomDatePicker";
+import { DEFAULT_HYDRATION_GOAL_CUPS, type HydrationLog, type WeightLog } from "../lib/healthTypes";
 import { CompassStarOutlineIcon } from "./CompassStarLogo";
 import type { CalEvent, CalMeal, CalTask, CalWorkout, MealType } from "../app/App";
 import { addDays, dKey, isToday, nowHHMM, uid, MF } from "../app/App";
@@ -28,6 +34,7 @@ import {
 import { MacroGoalsModal } from "./MacroGoalsModal";
 import { AddFoodModal } from "./AddFoodModal";
 import { NutritionInsightsView } from "./NutritionInsightsView";
+import { resolveWorkoutCalories } from "../lib/calorieEstimator";
 
 type NutritionInternalTab = "daily_log" | "library" | "insights";
 type LibrarySection = "common" | "my_foods" | "saved_meals";
@@ -51,6 +58,11 @@ export interface NutritionViewProps {
   calWorkouts: CalWorkout[];
   calEvents: CalEvent[];
   calTasks: CalTask[];
+  bodyWeightLbs?: number;
+  weightLogs?: WeightLog[];
+  onSaveWeightLog?: (log: WeightLog) => void;
+  hydrationLogs?: HydrationLog[];
+  onUpdateHydration?: (dateStr: string, cups: number, goalCups: number) => void;
 }
 
 const MEAL_SECTIONS: { id: MealType; label: string; icon: string }[] = [
@@ -79,7 +91,16 @@ export function NutritionView({
   calWorkouts,
   calEvents,
   calTasks,
+  bodyWeightLbs,
+  weightLogs = [],
+  onSaveWeightLog,
+  hydrationLogs = [],
+  onUpdateHydration,
 }: NutritionViewProps) {
+  const [weightModalOpen, setWeightModalOpen] = useState(false);
+  const [draftWeightDate, setDraftWeightDate] = useState(() => dKey(selectedDate));
+  const [draftWeightVal, setDraftWeightVal] = useState("");
+  const [draftWeightUnit, setDraftWeightUnit] = useState<"lbs" | "kg">("lbs");
   const [subTab, setSubTab] = useState<NutritionInternalTab>("daily_log");
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [addModalSlot, setAddModalSlot] = useState<MealType | null>(null);
@@ -114,7 +135,54 @@ export function NutritionView({
   const totCarb = todaysMeals.reduce((a, m) => a + m.carbs, 0);
   const totFat  = todaysMeals.reduce((a, m) => a + m.fat, 0);
 
-  const calRemaining = nutritionGoals.calories - totCal;
+  // Sum workout calories burned on selectedDate
+  const todaysWorkouts = calWorkouts.filter(w => w.date === dateKey);
+  const burnSummary = todaysWorkouts.reduce(
+    (acc, w) => {
+      const resolved = resolveWorkoutCalories(w, bodyWeightLbs);
+      return {
+        total: acc.total + resolved.calories,
+        hasEstimated: acc.hasEstimated || !resolved.isManual,
+      };
+    },
+    { total: 0, hasEstimated: false }
+  );
+  const burnedCal = burnSummary.total;
+  const netCal = totCal - burnedCal;
+  const countBurnTowardGoal = nutritionGoals.countWorkoutBurnTowardGoal !== false;
+  const calRemaining = nutritionGoals.calories - (countBurnTowardGoal ? netCal : totCal);
+
+  // Hydration & Body Weight state for selectedDate
+  const hydrationGoal = nutritionGoals.hydrationGoalCups ?? DEFAULT_HYDRATION_GOAL_CUPS;
+  const currentHydration = hydrationLogs.find(h => h.date === dateKey);
+  const waterCups = currentHydration?.cups ?? 0;
+  const waterPct = hydrationGoal > 0 ? Math.min(100, Math.round((waterCups / hydrationGoal) * 100)) : 0;
+
+  const latestWeightLog = useMemo(() => {
+    if (weightLogs.length === 0) return null;
+    return [...weightLogs].sort((a, b) => b.date.localeCompare(a.date))[0];
+  }, [weightLogs]);
+
+  const openWeightModal = () => {
+    setDraftWeightDate(dateKey);
+    setDraftWeightVal(latestWeightLog ? String(latestWeightLog.weight) : bodyWeightLbs ? String(bodyWeightLbs) : "");
+    setDraftWeightUnit(latestWeightLog?.unit ?? "lbs");
+    setWeightModalOpen(true);
+  };
+
+  const submitWeightLog = () => {
+    if (!onSaveWeightLog) return;
+    const num = Number(draftWeightVal);
+    if (!Number.isFinite(num) || num <= 0) return;
+    const existing = weightLogs.find(w => w.date === draftWeightDate);
+    onSaveWeightLog({
+      id: existing?.id ?? `weight-${uid()}`,
+      date: draftWeightDate,
+      weight: Number(num.toFixed(1)),
+      unit: draftWeightUnit,
+    });
+    setWeightModalOpen(false);
+  };
 
   const allLibraryFoods = useMemo(() => [...userFoods, ...COMMON_FOODS], [userFoods]);
   const filteredLibraryFoods = useMemo(() => {
@@ -375,34 +443,166 @@ export function NutritionView({
             </span>
           </div>
 
-          {/* Daily Summary Strip */}
-          <div className="py-4 border-y border-[var(--divider)] grid grid-cols-1 sm:grid-cols-4 gap-4">
-            {[
-              { label: "Calories", val: totCal, target: nutritionGoals.calories, unit: "kcal", color: "#FF5722" },
-              { label: "Protein",  val: totPro,  target: nutritionGoals.protein,  unit: "g",    color: "#E67E5A" },
-              { label: "Carbs",    val: totCarb, target: nutritionGoals.carbs,    unit: "g",    color: "#D99B43" },
-              { label: "Fat",      val: totFat,  target: nutritionGoals.fat,      unit: "g",    color: "#76ABAE" },
-            ].map(m => {
-              const pct = m.target > 0 ? Math.min(100, Math.round((m.val / m.target) * 100)) : 0;
+          {/* Daily Calorie Equation Strip + Comparison Bar */}
+          <div className="py-4 border-y border-[var(--divider)] space-y-4">
+            <div className="grid grid-cols-3 gap-3 sm:gap-5">
+              <div className="space-y-0.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Consumed
+                </p>
+                <p className="text-lg sm:text-xl font-bold tabular-nums text-[#FF5722]">
+                  {totCal.toLocaleString()}
+                  <span className="text-[11px] font-medium text-[#5B6570] dark:text-[#9AA5B1] ml-1">kcal</span>
+                </p>
+              </div>
+              <div className="space-y-0.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Burned
+                </p>
+                <p className="text-lg sm:text-xl font-bold tabular-nums text-[#76ABAE]">
+                  {burnedCal > 0 && burnSummary.hasEstimated ? "~" : ""}
+                  {burnedCal.toLocaleString()}
+                  <span className="text-[11px] font-medium text-[#5B6570] dark:text-[#9AA5B1] ml-1">kcal</span>
+                </p>
+              </div>
+              <div className="space-y-0.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Net Calories
+                </p>
+                <p className="text-lg sm:text-xl font-bold tabular-nums text-[#303841] dark:text-[#EFE8DD]">
+                  {netCal.toLocaleString()}
+                  <span className="text-[11px] font-medium text-[#5B6570] dark:text-[#9AA5B1] ml-1">net</span>
+                </p>
+              </div>
+            </div>
+
+            {/* Dual-segment Consumed vs. Burned Visual Comparison Bar */}
+            {(() => {
+              const scaleMax = Math.max(nutritionGoals.calories, totCal, burnedCal, 1);
+              const consumedW = Math.min(100, Math.round((totCal / scaleMax) * 100));
+              const burnedW = Math.min(100, Math.round((burnedCal / scaleMax) * 100));
               return (
-                <div key={m.label} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs whitespace-nowrap">
-                    <span className="font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                      {m.label}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] tabular-nums">
+                    <span className="text-[#5B6570] dark:text-[#9AA5B1]">
+                      Goal: <strong className="text-[#303841] dark:text-[#EFE8DD]">{nutritionGoals.calories.toLocaleString()} kcal</strong>
+                      {countBurnTowardGoal ? " (net)" : " (gross)"}
                     </span>
-                    <span className="font-bold tabular-nums text-[#303841] dark:text-[#EFE8DD]">
-                      <span style={{ color: m.color }}>{m.val}</span> / {m.target} {m.unit}
+                    <span className="font-semibold" style={{ color: calRemaining >= 0 ? "#76ABAE" : "#FF5722" }}>
+                      {calRemaining >= 0
+                        ? `${calRemaining.toLocaleString()} remaining`
+                        : `${Math.abs(calRemaining).toLocaleString()} over`}
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="h-2 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden flex">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{ width: `${consumedW}%`, backgroundColor: "#FF5722" }}
+                        title={`Consumed: ${totCal} kcal`}
+                      />
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden flex">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{ width: `${burnedW}%`, backgroundColor: "#76ABAE" }}
+                        title={`Burned: ${burnedCal} kcal`}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Macro Progress Bars */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-[var(--divider)]">
+              {[
+                { label: "Protein", val: totPro,  target: nutritionGoals.protein, unit: "g", color: "#E67E5A" },
+                { label: "Carbs",   val: totCarb, target: nutritionGoals.carbs,   unit: "g", color: "#D99B43" },
+                { label: "Fat",     val: totFat,  target: nutritionGoals.fat,     unit: "g", color: "#76ABAE" },
+              ].map(m => {
+                const pct = m.target > 0 ? Math.min(100, Math.round((m.val / m.target) * 100)) : 0;
+                return (
+                  <div key={m.label} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs whitespace-nowrap">
+                      <span className="font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                        {m.label}
+                      </span>
+                      <span className="font-bold tabular-nums text-[#303841] dark:text-[#EFE8DD]">
+                        <span style={{ color: m.color }}>{m.val}</span> / {m.target} {m.unit}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{ width: `${pct}%`, backgroundColor: m.color }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Hydration Quick-Tap + Body Weight Pill */}
+            <div className="pt-3 border-t border-[var(--divider)] flex flex-wrap items-center justify-between gap-3">
+              {/* Water Quick-Tap */}
+              <div className="flex items-center gap-3 flex-1 min-w-[220px]">
+                <Droplets size={15} className="text-[#76ABAE] flex-shrink-0" />
+                <div className="flex-1 space-y-1 min-w-[100px]">
+                  <div className="flex items-center justify-between text-[11px] tabular-nums">
+                    <span className="font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                      Water: {waterCups} / {hydrationGoal} cups
+                    </span>
+                    <span className="text-[#5B6570] dark:text-[#9AA5B1]">
+                      {waterCups * 8} oz
                     </span>
                   </div>
                   <div className="h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden">
                     <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{ width: `${pct}%`, backgroundColor: m.color }}
+                      className="h-full rounded-full bg-[#76ABAE] transition-all duration-300"
+                      style={{ width: `${waterPct}%` }}
                     />
                   </div>
                 </div>
-              );
-            })}
+                {onUpdateHydration && (
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateHydration(dateKey, Math.max(0, waterCups - 1), hydrationGoal)}
+                      aria-label="Remove 1 cup water"
+                      className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] active:scale-[0.94]"
+                    >
+                      <Minus size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateHydration(dateKey, waterCups + 1, hydrationGoal)}
+                      aria-label="Add 1 cup water"
+                      className="px-2.5 h-7 rounded-full text-[11px] font-bold bg-[#76ABAE]/18 border border-[#76ABAE]/40 text-[#76ABAE] active:scale-[0.94]"
+                    >
+                      +1 cup
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Body Weight Pill */}
+              {onSaveWeightLog && (
+                <button
+                  type="button"
+                  onClick={openWeightModal}
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.97] transition-all tabular-nums"
+                >
+                  <Scale size={13} className="text-[#7B6D8D]" />
+                  {latestWeightLog
+                    ? `${latestWeightLog.weight} ${latestWeightLog.unit}`
+                    : bodyWeightLbs
+                    ? `${bodyWeightLbs} lbs`
+                    : "Log Weight"}
+                  <span className="text-[10px] font-bold text-[#76ABAE]">+ Log</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* 4 Collapsible Meal Sections */}
@@ -835,7 +1035,78 @@ export function NutritionView({
           calWorkouts={calWorkouts}
           calEvents={calEvents}
           calTasks={calTasks}
+          bodyWeightLbs={bodyWeightLbs}
+          weightLogs={weightLogs}
         />
+      )}
+
+      {/* Body Weight Log Modal */}
+      {weightModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm"
+          onClick={() => setWeightModalOpen(false)}
+        >
+          <div
+            className="w-full md:max-w-sm rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[#303841] dark:text-[#EFE8DD]">
+                Log Body Weight
+              </h3>
+              <button
+                type="button"
+                onClick={() => setWeightModalOpen(false)}
+                className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]"
+              >
+                <X size={13} className="text-[#5B6570] dark:text-[#9AA5B1]" />
+              </button>
+            </div>
+
+            <CustomDatePicker label="Date" value={draftWeightDate} onChange={setDraftWeightDate} />
+
+            <div className="flex gap-2 items-end">
+              <div className="flex-1">
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Weight
+                </p>
+                <input
+                  type="number"
+                  step="0.1"
+                  placeholder="e.g. 165.4"
+                  value={draftWeightVal}
+                  onChange={e => setDraftWeightVal(e.target.value)}
+                  className="w-full rounded-xl px-3.5 py-2.5 text-sm font-bold tabular-nums outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] focus:border-[#76ABAE]"
+                  autoFocus
+                />
+              </div>
+              <div className="flex gap-1 pb-0.5">
+                {(["lbs", "kg"] as const).map(u => (
+                  <button
+                    key={u}
+                    type="button"
+                    onClick={() => setDraftWeightUnit(u)}
+                    className={`px-3 py-2.5 rounded-xl text-xs font-bold border ${
+                      draftWeightUnit === u
+                        ? "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]"
+                        : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                    }`}
+                  >
+                    {u}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={submitWeightLog}
+              className="w-full py-3 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white font-bold text-sm"
+            >
+              Save Weight
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Modals */}

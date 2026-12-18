@@ -390,6 +390,41 @@ export default function InsightsView({
                 })}
               </div>
             </div>
+
+            {/* Recent Night Reflections */}
+            {(dataset.dailyReflections?.length ?? 0) > 0 && (
+              <div className="pt-6 border-t border-[var(--divider)] space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Recent Reflections
+                </p>
+                <div className="divide-y divide-[var(--divider)] border-y border-[var(--divider)]">
+                  {[...(dataset.dailyReflections ?? [])]
+                    .sort((a, b) => b.date.localeCompare(a.date))
+                    .slice(0, 7)
+                    .map(r => (
+                      <div key={r.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium text-[#303841] dark:text-[#EFE8DD] truncate">
+                            {r.highlight || "No highlight noted"}
+                          </p>
+                          <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                            {r.date}
+                          </p>
+                        </div>
+                        <span
+                          className="px-2.5 py-0.5 rounded-full text-[11px] font-bold flex-shrink-0 tabular-nums"
+                          style={{
+                            backgroundColor: r.mood >= 4 ? "rgba(118,171,174,0.18)" : r.mood === 3 ? "rgba(217,155,67,0.18)" : "rgba(255,87,34,0.15)",
+                            color: r.mood >= 4 ? "#76ABAE" : r.mood === 3 ? "#D99B43" : "#FF5722",
+                          }}
+                        >
+                          Mood {r.mood}/5
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

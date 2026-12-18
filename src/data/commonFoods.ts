@@ -25,6 +25,8 @@ export interface NutritionGoals {
   carbs: number;
   fat: number;
   mode?: NutritionGoalMode;
+  countWorkoutBurnTowardGoal?: boolean;
+  hydrationGoalCups?: number;
 }
 
 export const DEFAULT_NUTRITION_GOALS: NutritionGoals = {
@@ -33,6 +35,8 @@ export const DEFAULT_NUTRITION_GOALS: NutritionGoals = {
   carbs: 250,
   fat: 70,
   mode: "maintain",
+  countWorkoutBurnTowardGoal: true,
+  hydrationGoalCups: 8,
 };
 
 export interface FoodItem {

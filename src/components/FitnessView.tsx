@@ -11,6 +11,7 @@ import {
   DEFAULT_NUTRITION_GOALS,
   type NutritionGoals,
 } from "../data/commonFoods";
+import type { SleepLog } from "../lib/healthTypes";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type WorkoutsInternalTab = "sessions" | "insights";
@@ -29,6 +30,8 @@ interface FitnessViewProps {
   onEditWorkout?: (workout: CalWorkout) => void;
   bodyWeightLbs?: number;
   nutritionGoals?: NutritionGoals;
+  sleepLogs?: SleepLog[];
+  onSaveSleepLog?: (log: SleepLog) => void;
 }
 
 // ─── Fitness Summary Banner ───────────────────────────────────────────────────

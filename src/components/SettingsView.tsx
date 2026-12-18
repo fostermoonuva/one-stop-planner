@@ -1,5 +1,20 @@
 import { useState, useEffect } from "react";
-import { Bell, LogOut, Moon, Sun, User, Sliders, Check, Dumbbell } from "lucide-react";
+import { Bell, LogOut, Moon, Sun, User, Sliders, Check, Dumbbell, Download, Calendar, Wallet, RotateCcw } from "lucide-react";
+import { CompassStarLogo } from "./CompassStarLogo";
+import type { NutritionGoals } from "../data/commonFoods";
+import type { PlannerDataPayload } from "../lib/plannerStorage";
+import type { CalMeal, CalWorkout, Screen } from "../app/App";
+import type { Account, BudgetTransaction, Category } from "./BudgetView";
+import {
+  exportFullBackupJson,
+  exportBudgetTransactionsCsv,
+  exportWorkoutHistoryCsv,
+  exportNutritionLogCsv,
+} from "../lib/dataExport";
+import {
+  getPreferredWeeklyReviewDay,
+  setPreferredWeeklyReviewDay,
+} from "../lib/insightsEngine";
 import {
   isPushSupported,
   getNotificationPermission,
@@ -25,6 +40,17 @@ export interface SettingsViewProps {
   onSaveNotificationSettings?: (settings: NotificationSettings) => Promise<void> | void;
   bodyWeightLbs?: number | null;
   onChangeBodyWeightLbs?: (lbs: number | null) => void;
+  nutritionGoals?: NutritionGoals;
+  onUpdateNutritionGoals?: (g: NutritionGoals) => void;
+  fullBackupPayload?: PlannerDataPayload;
+  budgetTransactions?: BudgetTransaction[];
+  categories?: Category[];
+  accounts?: Account[];
+  calWorkouts?: CalWorkout[];
+  calMeals?: CalMeal[];
+  externalFeedCount?: number;
+  onResetDismissedInsights?: () => void;
+  onNavigate?: (s: Screen) => void;
   onSignOut: () => void;
 }
 
@@ -56,8 +82,49 @@ export function SettingsView({
   onSaveNotificationSettings,
   bodyWeightLbs,
   onChangeBodyWeightLbs,
+  nutritionGoals,
+  onUpdateNutritionGoals,
+  fullBackupPayload,
+  budgetTransactions = [],
+  categories = [],
+  accounts = [],
+  calWorkouts = [],
+  calMeals = [],
+  externalFeedCount = 0,
+  onResetDismissedInsights,
+  onNavigate,
   onSignOut,
 }: SettingsViewProps) {
+  const [reviewDay, setReviewDay] = useState<number>(() => getPreferredWeeklyReviewDay());
+  const [weightUnitPref, setWeightUnitPref] = useState<"lbs" | "kg">(() => {
+    try {
+      return localStorage.getItem("osp_weight_unit") === "kg" ? "kg" : "lbs";
+    } catch {
+      return "lbs";
+    }
+  });
+  const [budgetPrefs, setBudgetPrefs] = useState<{ defaultIncludeSurplus: boolean; rolloverMode: "surplus_only" | "include_deficit" }>(() => {
+    try {
+      const raw = localStorage.getItem("osp_budget_prefs");
+      if (raw) return JSON.parse(raw);
+    } catch {
+      /* ignore */
+    }
+    return { defaultIncludeSurplus: false, rolloverMode: "surplus_only" };
+  });
+  const [resetDone, setResetDone] = useState(false);
+
+  const updateBudgetPrefs = (patch: Partial<typeof budgetPrefs>) => {
+    setBudgetPrefs(prev => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem("osp_budget_prefs", JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
   const initials = username.slice(0, 2).toUpperCase();
   const [accountEmail, setAccountEmail] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -644,6 +711,233 @@ export function SettingsView({
                 )}
               </div>
             )}
+          </section>
+
+          {/* ── 4B. Unified Module Preferences Hub ── */}
+          <section className="py-6 space-y-6">
+            <div className="flex items-center gap-2">
+              <Sliders size={15} className="text-[#76ABAE]" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Module Preferences
+              </p>
+            </div>
+
+            {/* Calendar */}
+            <div className="space-y-2 pb-5 border-b border-[var(--divider)]">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                  <Calendar size={14} className="text-[#4D6D82]" /> Calendar
+                </span>
+                {onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("calendar")}
+                    className="text-xs font-semibold text-[#76ABAE] hover:underline"
+                  >
+                    Open Calendar →
+                  </button>
+                )}
+              </div>
+              <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                Workload thresholds: Light (≤ 2h) · Moderate (2–6h) · Busy (&gt; 6h) · External .ics feeds: {externalFeedCount}
+              </p>
+            </div>
+
+            {/* Fitness & Nutrition Targets */}
+            {nutritionGoals && onUpdateNutritionGoals && (
+              <div className="space-y-3 pb-5 border-b border-[var(--divider)]">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                    <Dumbbell size={14} className="text-[#FF5722]" /> Fitness & Nutrition Targets
+                  </span>
+                  <div className="flex gap-1">
+                    {(["lbs", "kg"] as const).map(u => (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() => {
+                          setWeightUnitPref(u);
+                          try { localStorage.setItem("osp_weight_unit", u); } catch { /* ignore */ }
+                        }}
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                          weightUnitPref === u
+                            ? "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]"
+                            : "border-[var(--divider)] text-[#5B6570]"
+                        }`}
+                      >
+                        {u}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  {[
+                    { label: "Calories", val: nutritionGoals.calories, key: "calories" as const },
+                    { label: "Protein (g)", val: nutritionGoals.protein, key: "protein" as const },
+                    { label: "Carbs (g)", val: nutritionGoals.carbs, key: "carbs" as const },
+                    { label: "Fat (g)", val: nutritionGoals.fat, key: "fat" as const },
+                    { label: "Water (cups)", val: nutritionGoals.hydrationGoalCups ?? 8, key: "hydrationGoalCups" as const },
+                  ].map(f => (
+                    <div key={f.key}>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] mb-1">
+                        {f.label}
+                      </p>
+                      <input
+                        type="number"
+                        min={1}
+                        value={f.val || ""}
+                        onChange={e =>
+                          onUpdateNutritionGoals({
+                            ...nutritionGoals,
+                            [f.key]: Math.max(1, Number(e.target.value) || 1),
+                          })
+                        }
+                        className={`${inputCls} text-center font-bold tabular-nums`}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <label className="flex items-center justify-between gap-3 cursor-pointer text-xs text-[#303841] dark:text-[#EFE8DD]">
+                  <span>Count workout burn toward daily calorie target (Net Calories)</span>
+                  <input
+                    type="checkbox"
+                    checked={nutritionGoals.countWorkoutBurnTowardGoal !== false}
+                    onChange={e =>
+                      onUpdateNutritionGoals({
+                        ...nutritionGoals,
+                        countWorkoutBurnTowardGoal: e.target.checked,
+                      })
+                    }
+                    className="accent-[#76ABAE] w-4 h-4 cursor-pointer"
+                  />
+                </label>
+              </div>
+            )}
+
+            {/* Budget Preferences */}
+            <div className="space-y-3 pb-5 border-b border-[var(--divider)]">
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                <Wallet size={14} className="text-[#76ABAE]" /> Budget Preferences
+              </span>
+              <label className="flex items-center justify-between gap-3 cursor-pointer text-xs text-[#303841] dark:text-[#EFE8DD]">
+                <span>Default: Include previous month surplus rollover</span>
+                <input
+                  type="checkbox"
+                  checked={budgetPrefs.defaultIncludeSurplus}
+                  onChange={e => updateBudgetPrefs({ defaultIncludeSurplus: e.target.checked })}
+                  className="accent-[#76ABAE] w-4 h-4 cursor-pointer"
+                />
+              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[#5B6570] dark:text-[#9AA5B1]">Rollover mode</span>
+                <div className="flex gap-1.5">
+                  {(
+                    [
+                      ["surplus_only", "Surplus Only"],
+                      ["include_deficit", "Include Deficits"],
+                    ] as const
+                  ).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => updateBudgetPrefs({ rolloverMode: val })}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold border ${
+                        budgetPrefs.rolloverMode === val
+                          ? "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]"
+                          : "border-[var(--divider)] text-[#5B6570]"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Insights & Reviews */}
+            <div className="space-y-3">
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                <CompassStarLogo variant="outline" size={14} strokeWidth={1.8} /> Insights & Reviews
+              </span>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">Weekly Review Day</span>
+                  <select
+                    value={reviewDay}
+                    onChange={e => {
+                      const next = Number(e.target.value);
+                      setReviewDay(next);
+                      setPreferredWeeklyReviewDay(next);
+                    }}
+                    className="rounded-xl px-3 py-1.5 text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD]"
+                  >
+                    {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d, i) => (
+                      <option key={d} value={i}>{d}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {onResetDismissedInsights && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onResetDismissedInsights();
+                      setResetDone(true);
+                      window.setTimeout(() => setResetDone(false), 2000);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE]"
+                  >
+                    <RotateCcw size={12} className="text-[#76ABAE]" />
+                    {resetDone ? "Dismissed Reset ✓" : "Reset Dismissed Insights"}
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* ── 4C. Data & Backup ── */}
+          <section className="py-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <Download size={15} className="text-[#FF5722]" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Data & Backup
+              </p>
+            </div>
+            <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">
+              Download a full JSON snapshot or Excel/Sheets-compatible CSV exports of your logs.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {fullBackupPayload && (
+                <button
+                  type="button"
+                  onClick={() => exportFullBackupJson(fullBackupPayload)}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white active:scale-[0.98]"
+                >
+                  <Download size={13} /> Export Full Backup (JSON)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => exportBudgetTransactionsCsv(budgetTransactions, categories, accounts)}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE]"
+              >
+                <Download size={13} className="text-[#76ABAE]" /> Budget Transactions (.csv)
+              </button>
+              <button
+                type="button"
+                onClick={() => exportWorkoutHistoryCsv(calWorkouts, bodyWeightLbs ?? undefined)}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE]"
+              >
+                <Download size={13} className="text-[#FF5722]" /> Workout History (.csv)
+              </button>
+              <button
+                type="button"
+                onClick={() => exportNutritionLogCsv(calMeals)}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE]"
+              >
+                <Download size={13} className="text-[#E67E5A]" /> Nutrition Log (.csv)
+              </button>
+            </div>
           </section>
 
           {/* ── 5. Account Actions ── */}

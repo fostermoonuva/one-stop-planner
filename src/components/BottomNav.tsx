@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ElementType } from "react";
-import { Apple, Calendar, ChevronDown, Dumbbell, Home, Plus, Settings, Target, Wallet } from "lucide-react";
+import { Heart, Calendar, ChevronDown, Dumbbell, Home, Plus, Settings, Target, Wallet } from "lucide-react";
 import { CompassStarOutlineIcon } from "./CompassStarLogo";
 
 export type BottomNavScreen = "home" | "fitness" | "nutrition" | "calendar" | "goals" | "budget" | "insights" | "settings";
@@ -20,7 +20,7 @@ export function BottomNav({ screen, onChange, onAccountClick, onAddClick, userna
     { id: "home", icon: Home, label: "Home" },
     { id: "calendar", icon: Calendar, label: "Calendar" },
     { id: "fitness", icon: Dumbbell, label: "Fitness" },
-    { id: "nutrition", icon: Apple, label: "Nutrition" },
+    { id: "nutrition", icon: Heart, label: "Health" },
     { id: "goals", icon: Target, label: "Goals" },
     { id: "budget", icon: Wallet, label: "Budget" },
     { id: "insights", icon: CompassStarOutlineIcon, label: "Insights" },

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Calendar, Dumbbell, Apple, Target, Wallet } from "lucide-react";
+import { Calendar, Dumbbell, Heart, Target, Wallet } from "lucide-react";
 import { CompassStarLogo } from "./CompassStarLogo";
 
 export interface CompassStarIntroProps {
@@ -21,7 +21,7 @@ interface PillarIcon {
 const PILLARS: PillarIcon[] = [
   { id: "calendar",  Icon: Calendar, angleDeg: -90, colorClass: "text-[#FF5722]" },
   { id: "fitness",   Icon: Dumbbell, angleDeg: -18, colorClass: "text-[#76ABAE]" },
-  { id: "nutrition", Icon: Apple,    angleDeg: 54,  colorClass: "text-[#303841] dark:text-[#4D6D82]" },
+  { id: "nutrition", Icon: Heart,    angleDeg: 54,  colorClass: "text-[#303841] dark:text-[#4D6D82]" },
   { id: "goals",     Icon: Target,   angleDeg: 126, colorClass: "text-[#D99B43]" },
   { id: "budget",    Icon: Wallet,   angleDeg: 198, colorClass: "text-[#7B6D8D]" },
 ];

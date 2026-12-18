@@ -1,22 +1,25 @@
 import { useState, useMemo } from "react";
-import { TrendingUp, Target, Flame, Dumbbell, Calendar, Award } from "lucide-react";
+import { TrendingUp, Target, Flame, Dumbbell, Calendar, Award, Scale } from "lucide-react";
 import type { CalEvent, CalMeal, CalTask, CalWorkout } from "../app/App";
 import type { NutritionGoals } from "../data/commonFoods";
 import {
   type NutritionRange,
   computeNutritionAnalytics,
 } from "../lib/nutritionInsights";
+import { computeWeightMovingAverage, type WeightLog } from "../lib/healthTypes";
 
 function TargetLineChart({
   points,
   target,
   color,
   unit,
+  extraSeries,
 }: {
   points: { label: string; value: number }[];
   target: number;
   color: string;
   unit: string;
+  extraSeries?: { label: string; color: string; values: number[]; dashed?: boolean }[];
 }) {
   if (points.length === 0) return null;
   const width = 460;
@@ -24,7 +27,8 @@ function TargetLineChart({
   const padX = 20;
   const padY = 18;
 
-  const vals = [...points.map(p => p.value), target];
+  const extraVals = extraSeries ? extraSeries.flatMap(s => s.values) : [];
+  const vals = [...points.map(p => p.value), ...extraVals, target];
   const rawMin = Math.min(...vals, 0);
   const rawMax = Math.max(...vals, 1);
   const span = rawMax - rawMin || 1;
@@ -32,18 +36,16 @@ function TargetLineChart({
   const yFor = (v: number) => padY + (1 - (v - rawMin) / span) * (height - padY * 2);
   const targetY = yFor(target);
 
-  const coords = points.map((p, i) => {
-    const x =
-      points.length === 1
-        ? width / 2
-        : padX + (i / (points.length - 1)) * (width - padX * 2);
-    return { x, y: yFor(p.value), ...p };
-  });
+  const xForIdx = (i: number) =>
+    points.length === 1
+      ? width / 2
+      : padX + (i / (points.length - 1)) * (width - padX * 2);
 
+  const coords = points.map((p, i) => ({ x: xForIdx(i), y: yFor(p.value), ...p }));
   const polyline = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-36 overflow-visible">
         <line
           x1={padX}
@@ -64,6 +66,28 @@ function TargetLineChart({
         >
           Target {target} {unit}
         </text>
+        {extraSeries?.map(series => {
+          const sCoords = series.values.map((val, i) => ({ x: xForIdx(i), y: yFor(val) }));
+          const sLine = sCoords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+          return (
+            <g key={series.label}>
+              {sCoords.length > 1 && (
+                <polyline
+                  fill="none"
+                  stroke={series.color}
+                  strokeWidth={2}
+                  strokeDasharray={series.dashed ? "4 3" : undefined}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points={sLine}
+                />
+              )}
+              {sCoords.map((c, idx) => (
+                <circle key={`${series.label}-${idx}`} cx={c.x} cy={c.y} r={3} fill={series.color} />
+              ))}
+            </g>
+          );
+        })}
         {coords.length > 1 && (
           <polyline
             fill="none"
@@ -92,6 +116,20 @@ function TargetLineChart({
           </g>
         ))}
       </svg>
+      {extraSeries && extraSeries.length > 0 && (
+        <div className="flex flex-wrap items-center gap-4 text-[10px] font-semibold px-1">
+          <span className="inline-flex items-center gap-1.5" style={{ color }}>
+            <span className="w-2.5 h-0.5 rounded-full" style={{ backgroundColor: color }} />
+            Consumed
+          </span>
+          {extraSeries.map(s => (
+            <span key={s.label} className="inline-flex items-center gap-1.5" style={{ color: s.color }}>
+              <span className="w-2.5 h-0.5 rounded-full" style={{ backgroundColor: s.color }} />
+              {s.label}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="flex items-center justify-between text-[10px] font-medium text-[#5B6570] dark:text-[#9AA5B1] tabular-nums px-1">
         <span>{points[0].label}</span>
         {points.length > 2 && <span>{points[Math.floor(points.length / 2)].label}</span>}
@@ -107,15 +145,20 @@ export function NutritionInsightsView({
   calWorkouts,
   calEvents,
   calTasks,
+  bodyWeightLbs,
+  weightLogs = [],
 }: {
   calMeals: CalMeal[];
   goals: NutritionGoals;
   calWorkouts: CalWorkout[];
   calEvents: CalEvent[];
   calTasks: CalTask[];
+  bodyWeightLbs?: number;
+  weightLogs?: WeightLog[];
 }) {
   const [range, setRange] = useState<NutritionRange>("30d");
   const [chartMetric, setChartMetric] = useState<"calories" | "protein">("calories");
+  const [showNetAndBurn, setShowNetAndBurn] = useState<boolean>(true);
 
   const analytics = useMemo(
     () =>
@@ -126,8 +169,9 @@ export function NutritionInsightsView({
         calWorkouts,
         calEvents,
         calTasks,
+        bodyWeightLbs,
       }),
-    [calMeals, goals, range, calWorkouts, calEvents, calTasks]
+    [calMeals, goals, range, calWorkouts, calEvents, calTasks, bodyWeightLbs]
   );
 
   if (calMeals.length === 0) {
@@ -149,6 +193,17 @@ export function NutritionInsightsView({
   const corr = analytics.correlations;
   const corrReady = corr.mealLoggedDays >= corr.minRequiredDays;
   const corrPct = Math.min(100, Math.round((corr.mealLoggedDays / corr.minRequiredDays) * 100));
+
+  const weightUnit = weightLogs[weightLogs.length - 1]?.unit ?? "lbs";
+  const weightMA = useMemo(
+    () => computeWeightMovingAverage(weightLogs, weightUnit),
+    [weightLogs, weightUnit]
+  );
+  const avgNetCalories = useMemo(() => {
+    if (analytics.dailySeries.length === 0) return 0;
+    const sum = analytics.dailySeries.reduce((s, d) => s + d.netCalories, 0);
+    return Math.round(sum / analytics.dailySeries.length);
+  }, [analytics.dailySeries]);
 
   return (
     <div className="flex-1 overflow-y-auto px-4 md:px-2 pb-10 space-y-8" style={{ scrollbarWidth: "none" }}>
@@ -208,33 +263,48 @@ export function NutritionInsightsView({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD]">
             Daily Trend vs. Target
           </p>
-          <div className="inline-flex rounded-full p-0.5 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
-            <button
-              type="button"
-              onClick={() => setChartMetric("calories")}
-              className={`px-3 py-1 rounded-full text-[11px] font-semibold ${
-                chartMetric === "calories"
-                  ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#FF5722]"
-                  : "text-[#5B6570] dark:text-[#9AA5B1]"
-              }`}
-            >
-              Calories
-            </button>
-            <button
-              type="button"
-              onClick={() => setChartMetric("protein")}
-              className={`px-3 py-1 rounded-full text-[11px] font-semibold ${
-                chartMetric === "protein"
-                  ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#E67E5A]"
-                  : "text-[#5B6570] dark:text-[#9AA5B1]"
-              }`}
-            >
-              Protein
-            </button>
+          <div className="flex items-center gap-2">
+            {chartMetric === "calories" && (
+              <button
+                type="button"
+                onClick={() => setShowNetAndBurn(v => !v)}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                  showNetAndBurn
+                    ? "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]"
+                    : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                }`}
+              >
+                Net & Burn
+              </button>
+            )}
+            <div className="inline-flex rounded-full p-0.5 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
+              <button
+                type="button"
+                onClick={() => setChartMetric("calories")}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold ${
+                  chartMetric === "calories"
+                    ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#FF5722]"
+                    : "text-[#5B6570] dark:text-[#9AA5B1]"
+                }`}
+              >
+                Calories
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMetric("protein")}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold ${
+                  chartMetric === "protein"
+                    ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#E67E5A]"
+                    : "text-[#5B6570] dark:text-[#9AA5B1]"
+                }`}
+              >
+                Protein
+              </button>
+            </div>
           </div>
         </div>
 
@@ -247,9 +317,121 @@ export function NutritionInsightsView({
             target={chartMetric === "calories" ? goals.calories : goals.protein}
             color={chartMetric === "calories" ? "#FF5722" : "#E67E5A"}
             unit={chartMetric === "calories" ? "kcal" : "g"}
+            extraSeries={
+              chartMetric === "calories" && showNetAndBurn
+                ? [
+                    {
+                      label: "Net Calories",
+                      color: "#D99B43",
+                      values: analytics.dailySeries.map(d => d.netCalories),
+                      dashed: true,
+                    },
+                    {
+                      label: "Workout Burn",
+                      color: "#76ABAE",
+                      values: analytics.dailySeries.map(d => d.burned),
+                    },
+                  ]
+                : undefined
+            }
           />
         ) : (
           <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">No meals logged in this window.</p>
+        )}
+      </section>
+
+      {/* 1B. Body Weight & 7-Day Moving Average */}
+      <section className="pt-6 border-t border-[var(--divider)] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Scale size={15} className="text-[#76ABAE]" />
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+              Body Weight · 7-Day Moving Average
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+            <span className="text-[#5B6570] dark:text-[#9AA5B1]">
+              Avg Net: <strong className="text-[#D99B43]">{avgNetCalories.toLocaleString()} kcal</strong>
+            </span>
+            {weightMA.weeklyRate !== null && (
+              <span
+                className="px-2.5 py-0.5 rounded-full font-bold"
+                style={{
+                  backgroundColor: "rgba(118,171,174,0.18)",
+                  color: "#76ABAE",
+                }}
+              >
+                {weightMA.weeklyRate > 0 ? `+${weightMA.weeklyRate}` : weightMA.weeklyRate} {weightUnit}/wk
+              </span>
+            )}
+          </div>
+        </div>
+
+        {weightMA.points.length === 0 ? (
+          <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">
+            Log your body weight in Daily Log to see daily weigh-ins and a smoothed 7-day moving average.
+          </p>
+        ) : (
+          (() => {
+            const pts = weightMA.points;
+            const w = 460;
+            const h = 135;
+            const px = 20;
+            const py = 18;
+            const allVals = pts.flatMap(p => [p.weight, p.ma7]);
+            const minV = Math.min(...allVals) - 1;
+            const maxV = Math.max(...allVals) + 1;
+            const span = maxV - minV || 1;
+            const xAt = (i: number) => (pts.length === 1 ? w / 2 : px + (i / (pts.length - 1)) * (w - px * 2));
+            const yAt = (v: number) => py + (1 - (v - minV) / span) * (h - py * 2);
+            const maLine = pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(p.ma7).toFixed(1)}`).join(" ");
+            return (
+              <div className="space-y-1.5">
+                <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-36 overflow-visible">
+                  {pts.length > 1 && (
+                    <polyline
+                      fill="none"
+                      stroke="#76ABAE"
+                      strokeWidth={2.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={maLine}
+                    />
+                  )}
+                  {pts.map((p, i) => (
+                    <circle
+                      key={p.date}
+                      cx={xAt(i)}
+                      cy={yAt(p.weight)}
+                      r={3}
+                      fill="#7B6D8D"
+                      fillOpacity={0.55}
+                    />
+                  ))}
+                  {pts.length > 0 && (
+                    <text
+                      x={xAt(pts.length - 1)}
+                      y={yAt(pts[pts.length - 1].ma7) - 8}
+                      textAnchor="end"
+                      fontSize="10"
+                      fontWeight="700"
+                      fill="#76ABAE"
+                    >
+                      {pts[pts.length - 1].ma7} {weightUnit}
+                    </text>
+                  )}
+                </svg>
+                <div className="flex items-center justify-between text-[10px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums px-1">
+                  <span>{pts[0].date.slice(5)}</span>
+                  <span className="inline-flex items-center gap-3">
+                    <span className="text-[#7B6D8D]">● Daily weigh-in</span>
+                    <span className="text-[#76ABAE]">— 7-day avg</span>
+                  </span>
+                  <span>{pts[pts.length - 1].date.slice(5)}</span>
+                </div>
+              </div>
+            );
+          })()
         )}
       </section>
 
