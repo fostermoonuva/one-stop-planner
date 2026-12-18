@@ -233,12 +233,12 @@ export function AccountMenu({
 
   return (
     <div
-      className="absolute inset-0 z-50 flex items-end sm:items-center justify-center"
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center"
       style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }}
       onClick={onClose}
     >
       <div
-        className="w-full max-h-[90vh] overflow-y-auto rounded-t-3xl px-5 pb-8 pt-3 glass-modal"
+        className="w-full md:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl md:rounded-2xl px-5 pb-8 pt-3 glass-modal md:mx-4"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky header with close button */}

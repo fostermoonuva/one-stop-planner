@@ -4,7 +4,7 @@ import {
   Plus, X, Check, ChevronLeft, ChevronRight,
   Dumbbell, Trash2,
   Play, Calendar, Wallet,
-  ChevronDown,
+  ChevronDown, Moon,
 } from "lucide-react";
 import { AccountMenu } from "../components/AccountMenu";
 import ExecutiveCommandCenter from "../components/ExecutiveCommandCenter";
@@ -88,6 +88,15 @@ export const ENTITY_COLORS = {
   budget:  "#059669", // Emerald / Forest
 } as const;
 export type EntityType = keyof typeof ENTITY_COLORS;
+
+// ─── Sidebar Navigation ───────────────────────────────────────────────────────
+const SIDEBAR_ITEMS: { id: Screen; icon: React.ElementType; label: string }[] = [
+  { id: "home",    icon: Home,      label: "Home" },
+  { id: "calendar",icon: BarChart3, label: "Calendar" },
+  { id: "fitness", icon: Dumbbell,  label: "Fitness" },
+  { id: "goals",   icon: Target,    label: "Goals" },
+  { id: "budget",  icon: Wallet,    label: "Budget" },
+];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -202,11 +211,11 @@ function computeLayout(items: TLItem[]): LayItem[] {
 }
 
 // ─── Shared Small Components ──────────────────────────────────────────────────
-export const inputCls = "w-full rounded-xl px-4 py-3 text-[#1C2421] dark:text-[#F0F4F2] text-sm outline-none border border-[#D1D8D5] dark:border-[rgba(74,222,128,0.2)] bg-white dark:bg-[#121A17] backdrop-blur-md transition-all duration-200 focus:border-[#2D5A27] dark:focus:border-[#4ADE80] focus:bg-white dark:focus:bg-[#121A17]";
-export const inputSty = { caretColor: "#2D5A27" } as React.CSSProperties;
-export const labelSty = { color: "#52605B", fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" as const, fontFamily: "'Inter', monospace" };
-export const cardSty  = { backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)" } as React.CSSProperties;
-export const cardCls  = "bg-white/85 dark:bg-[#17211D]/60 border border-[rgba(28,36,33,0.08)] dark:border-[rgba(74,222,128,0.15)]";
+export const inputCls = "w-full rounded-xl px-4 py-3 text-[#141715] dark:text-[#F4F6F5] placeholder:text-[#5C6460]/70 dark:placeholder:text-[#94A09A]/70 text-sm outline-none border border-black/[0.06] dark:border-white/[0.08] bg-[#F3F1EC] dark:bg-[#1E2723] transition-all duration-200 focus:border-[#2D5A27] dark:focus:border-[#4ADE80] focus:bg-white dark:focus:bg-[#1E2723]";
+export const inputSty = { caretColor: "var(--accent-primary)" } as React.CSSProperties;
+export const labelSty = { color: "var(--text-secondary)", fontSize: 11, fontWeight: 600, letterSpacing: "0.06em", textTransform: "uppercase" as const };
+export const cardSty  = { backgroundColor: "var(--card-bg)", border: "1px solid var(--card-border)", boxShadow: "var(--card-shadow)" } as React.CSSProperties;
+export const cardCls  = "bg-white dark:bg-[#161D1A] border border-black/[0.06] dark:border-white/[0.08]";
 
 function DaySelector({ selected, onChange }: { selected: number[]; onChange: (d: number[]) => void }) {
   const toggle = (i: number) => onChange(selected.includes(i) ? selected.filter(x => x !== i) : [...selected, i]);
@@ -386,16 +395,15 @@ function TaskSubtaskSection({ task, accentColor, onUpdate }: {
 
 function ModalShell({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="absolute inset-0 z-50 flex items-end glass-overlay dark:bg-black/60" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={onClose}>
-      <div className="w-full rounded-t-3xl glass-modal" onClick={e => e.stopPropagation()}>
-        <div className="flex justify-center pt-3">
-          <div className="w-10 h-1 rounded-full dark:bg-white/10 bg-black/15" />
+    <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={onClose}>
+      <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
+        <div className="flex justify-center pt-3 md:hidden">
+          <div className="w-10 h-1 rounded-full dark:bg-white/15 bg-black/15" />
         </div>
         <div className="flex items-center justify-between px-5 pt-3 pb-3">
-          <h2 className="dark:text-slate-50 text-slate-900 font-bold text-base">{title}</h2>
-          <button onClick={onClose} className="w-7 h-7 rounded-full flex items-center justify-center dark:bg-white/10"
-            style={{ backgroundColor: "rgba(0,0,0,.08)" }}>
-            <X size={13} className="dark:text-slate-400 text-slate-700" />
+          <h2 className="text-[#141715] dark:text-[#F4F6F5] font-bold text-base tracking-tight">{title}</h2>
+          <button onClick={onClose} className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F3F1EC] dark:bg-[#1E2723] active:scale-[0.98] transition-transform">
+            <X size={13} className="text-[#5C6460] dark:text-[#94A09A]" />
           </button>
         </div>
         <div className="px-5 pb-8 overflow-y-auto space-y-4" style={{ maxHeight: "82vh", scrollbarWidth: "none" }}>
@@ -597,8 +605,8 @@ function MonthView({
     <div className="flex flex-col h-full overflow-hidden">
       <div className="px-5 pt-10 pb-3 flex-shrink-0 flex items-end justify-between">
         <div>
-          <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "#475569" }}>Calendar</p>
-          <h1 className="text-slate-900 dark:text-slate-50 font-bold" style={{ fontSize: 18 }}>{MF[month]} {year}</h1>
+          <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Calendar</p>
+          <h1 className="text-slate-900 dark:text-slate-50 font-bold tracking-tight" style={{ fontSize: 18 }}>{MF[month]} {year}</h1>
         </div>
         <div className="flex gap-1.5 mb-1">
           {[{ Icon: ChevronLeft, delta: -1 }, { Icon: ChevronRight, delta: 1 }].map(({ Icon, delta }) => (
@@ -623,9 +631,11 @@ function MonthView({
           <div key={i} className="text-center" style={{ fontSize: 9, fontWeight: 700, color: "#78716C" }}>{d}</div>
         ))}
       </div>
-      <div className="flex-1 overflow-y-auto px-4 pb-24" style={{ scrollbarWidth: "none" }}>
-        {/* Monthly grid — auto-resizing cells; day number top-right, task badge centered */}
-        <div className="grid grid-cols-7 gap-1">
+      <div className="flex-1 overflow-y-auto px-4 pb-4 md:pb-6" style={{ scrollbarWidth: "none" }}>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5">
+          {/* Monthly grid — auto-resizing cells; day number top-right, task badge centered */}
+          <div className="lg:col-span-8">
+            <div className="grid grid-cols-7 gap-1">
           {cells.map((day, i) => {
             if (!day) return <div key={i} className="min-h-[54px]" />;
             const d = new Date(year, month, day);
@@ -671,10 +681,12 @@ function MonthView({
               </button>
             );
           })}
-        </div>
+            </div>
+          </div>
 
-        {/* ── Upcoming Events & Tasks feed ── */}
-        <div className="mt-6">
+          {/* ── Upcoming Events & Tasks feed ── */}
+          <div className="lg:col-span-4">
+            <div className="mt-6 lg:mt-0">
           <p className="mb-3 text-slate-900 dark:text-slate-50 font-bold" style={{ fontSize: 14 }}>
             Upcoming Events & Tasks
           </p>
@@ -722,6 +734,8 @@ function MonthView({
               })}
             </div>
           )}
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -765,7 +779,7 @@ function DayDrillDown({ day, onClose, calEvents, calTasks, calWorkouts, groups, 
   });
   workoutsOnDay.forEach(w => {
     const sM = t2m(w.startTime), eM = t2m(w.endTime) || sM + 60;
-    items.push({ id: w.id, title: w.name, startMin: sM, endMin: Math.max(eM, sM + 30), type: "workout", color: "#F43F5E", subtitle: `${w.exercises.length} exercise${w.exercises.length !== 1 ? "s" : ""}` });
+    items.push({ id: w.id, title: w.name, startMin: sM, endMin: Math.max(eM, sM + 30), type: "workout", color: "#F97316", subtitle: `${w.exercises.length} exercise${w.exercises.length !== 1 ? "s" : ""}` });
   });
 
   return (
@@ -859,41 +873,41 @@ function GoalsView({ calGoals, groups, onModal, goalLogs, toggleGoalLog, onDetai
     <div className="flex flex-col h-full overflow-hidden">
       <div className="px-5 pt-10 pb-3 flex-shrink-0 flex items-end justify-between">
         <div>
-          <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Goals & Habits</p>
-          <h1 className="text-slate-900 dark:text-slate-50 font-bold" style={{ fontSize: 18 }}>Your Goals</h1>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">Goals & Habits</p>
+          <h1 className="text-[#141715] dark:text-[#F4F6F5] font-bold tracking-tight" style={{ fontSize: 20 }}>Your Goals</h1>
         </div>
         <div className="mb-1">
-          <button onClick={() => onModal("goal")} className="w-8 h-8 rounded-full flex items-center justify-center"
-            style={{ backgroundColor: "rgba(99,102,241,.2)" }}>
-            <Plus size={16} style={{ color: "#818CF8" }} />
+          <button onClick={() => onModal("goal")} className="w-8 h-8 rounded-full flex items-center justify-center bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] transition-all duration-200 active:scale-[0.98]">
+            <Plus size={16} />
           </button>
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto px-4 pb-28 space-y-3" style={{ scrollbarWidth: "none" }}>
+      <div className="flex-1 overflow-y-auto px-4 pb-4 md:pb-6 space-y-3" style={{ scrollbarWidth: "none" }}>
         {calGoals.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-48 gap-3">
-            <Target size={32} style={{ color: "#3A3A5A" }} />
-            <p style={{ fontSize: 13, color: "#3A3A5A" }}>No goals yet</p>
-            <button onClick={() => onModal("goal")} className="px-5 py-2 rounded-full font-bold text-sm"
-              style={{ backgroundColor: "rgba(99,102,241,.2)", color: "#818CF8" }}>
-              Add your first goal
+            <div className="w-14 h-14 rounded-full flex items-center justify-center bg-[#7C3AED]/10">
+              <Target size={26} className="text-[#7C3AED] dark:text-[#A78BFA]" />
+            </div>
+            <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 13 }}>No goals yet</p>
+            <button onClick={() => onModal("goal")} className="px-5 py-2.5 rounded-xl font-bold text-sm bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] transition-all duration-200 active:scale-[0.98]">
+              + Add Daily Goal
             </button>
           </div>
         ) : calGoals.map(g => {
           const c = gColor(groups, g.groupId);
           const todayLogged = goalLogs.some(l => l.goalId === g.id && l.date === dKey(today));
           return (
-            <div key={g.id} onClick={() => onDetail("goal", g.id)} className="rounded-2xl p-4 bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-50" style={{ cursor: "pointer", backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)" }}>
+            <div key={g.id} onClick={() => onDetail("goal", g.id)} className="rounded-2xl p-4 glass-card-interactive text-[#141715] dark:text-[#F4F6F5]" style={{ cursor: "pointer" }}>
               <div className="flex items-start justify-between mb-2">
                 <div className="flex-1 min-w-0">
-                  <p className="text-slate-900 dark:text-slate-50 font-semibold text-sm">{g.title}</p>
-                  <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, marginTop: 2 }}>{g.amount} {g.unit} · {g.days.map(d => DS[d]).join(", ")}</p>
+                  <p className="text-[#141715] dark:text-[#F4F6F5] font-semibold text-sm">{g.title}</p>
+                  <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 11, marginTop: 2 }}>{g.amount} {g.unit} · {g.days.map(d => DS[d]).join(", ")}</p>
                 </div>
                 <div className="flex items-center gap-2 ml-2 flex-shrink-0">
-                  {g.groupId && <span className="text-[9px] font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: `${c}20`, color: c }}>{gName(groups, g.groupId)}</span>}
+                  {g.groupId && <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full" style={{ backgroundColor: `${c}1F`, color: c }}>{gName(groups, g.groupId)}</span>}
                   {goalApplies(g, today) && (
                     <button onClick={e => { e.stopPropagation(); toggleGoalLog(g.id, today); }}
-                      className="w-8 h-8 rounded-full border-2 flex items-center justify-center"
+                      className="w-8 h-8 rounded-full border-2 flex items-center justify-center active:scale-[0.98] transition-transform"
                       style={{ borderColor: c, backgroundColor: todayLogged ? c : "transparent" }}>
                       {todayLogged ? <Check size={13} className="text-white" /> : <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: `${c}40` }} />}
                     </button>
@@ -908,10 +922,10 @@ function GoalsView({ calGoals, groups, onModal, goalLogs, toggleGoalLog, onDetai
                   return (
                     <div key={dKey(day)} className="flex-1 flex flex-col items-center gap-1">
                       <div className="w-full h-1.5 rounded-full" style={{
-                        backgroundColor: logged ? c : applies ? `${c}25` : "rgba(255,255,255,.04)",
+                        backgroundColor: logged ? c : applies ? `${c}25` : "rgba(120,113,108,.14)",
                         outline: isT && applies ? `1px solid ${c}70` : "none",
                       }} />
-                      <span style={{ fontSize: 7, color: isT ? c : "#3A3A5A", fontWeight: isT ? 700 : 500 }}>{DS[day.getDay()]}</span>
+                      <span className={isT ? "" : "text-[#5C6460] dark:text-[#94A09A]"} style={{ fontSize: 8, color: isT ? c : undefined, fontWeight: isT ? 700 : 500 }}>{DS[day.getDay()]}</span>
                     </div>
                   );
                 })}
@@ -920,11 +934,11 @@ function GoalsView({ calGoals, groups, onModal, goalLogs, toggleGoalLog, onDetai
           );
         })}
         <div className="mt-4">
-          <div className="flex items-center justify-between mb-2">
-            <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "#3A3A5A" }}>Groups</p>
-            <button onClick={() => onModal("groups")} style={{ fontSize: 11, color: "#6366F1", fontWeight: 600 }}>Manage</button>
+          <div className="flex items-center justify-between gap-2 px-4 mb-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">Groups</p>
+            <button onClick={() => onModal("groups")} className="text-xs font-semibold text-[#7C3AED] dark:text-[#A78BFA] flex-shrink-0 active:scale-[0.98] transition-transform">Manage</button>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 px-4">
             {groups.map(g => (
               <div key={g.id} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full"
                 style={{ backgroundColor: `${g.color}18`, outline: `1px solid ${g.color}30` }}>
@@ -1038,60 +1052,60 @@ function WorkoutOverlay({ activeWorkout, setActiveWorkout, onComplete, onCancel 
   const totalSets = activeWorkout.exercises.reduce((a, e) => a + e.sets.length, 0);
 
   return (
-    <div className="absolute inset-0 z-50 flex flex-col" style={{ backgroundColor: "#0A0D14" }}>
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#0E1412] text-[#F4F6F5]">
       <div className="px-5 pt-10 pb-3 flex-shrink-0">
-        <div className="flex items-start justify-between mb-3">
-          <div className="flex-1">
-            <p style={{ fontSize: 10, fontWeight: 700, color: "#F43F5E", letterSpacing: "0.1em", textTransform: "uppercase" }}>Active Workout</p>
+        <div className="flex items-start justify-between mb-3 gap-3">
+          <div className="flex-1 min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#F97316]">Active Workout</p>
             <input
               value={activeWorkout.name}
               onChange={e => setActiveWorkout({ ...activeWorkout, name: e.target.value })}
-              className="bg-transparent text-white font-bold leading-tight outline-none w-full"
-              style={{ fontSize: 18 }}
+              className="bg-transparent text-[#F4F6F5] font-bold tracking-tight leading-tight outline-none w-full"
+              style={{ fontSize: 20 }}
             />
             <div className="flex gap-2 mt-2">
               <input
                 type="date"
                 value={activeWorkout.customDate || dKey(new Date(activeWorkout.startedAt))}
                 onChange={e => setActiveWorkout({ ...activeWorkout, customDate: e.target.value })}
-                className="bg-stone-900/40 text-[10px] text-slate-300 rounded px-2 py-1 outline-none border border-white/10 focus:border-rose-500/50"
+                className="bg-[#1E2723] text-[11px] text-[#94A09A] rounded-xl px-2.5 py-1.5 outline-none border border-white/[0.08] focus:border-[#F97316]/60"
               />
               <input
                 type="time"
                 value={activeWorkout.customStartTime || nowHHMM()}
                 onChange={e => setActiveWorkout({ ...activeWorkout, customStartTime: e.target.value })}
-                className="bg-stone-900/40 text-[10px] text-slate-300 rounded px-2 py-1 outline-none border border-white/10 focus:border-rose-500/50"
+                className="bg-[#1E2723] text-[11px] text-[#94A09A] rounded-xl px-2.5 py-1.5 outline-none border border-white/[0.08] focus:border-[#F97316]/60"
               />
             </div>
           </div>
-          <div className="rounded-2xl px-3 py-2.5 text-center" style={{ backgroundColor: "rgba(244,63,94,.12)" }}>
-            <p className="font-mono font-bold leading-none" style={{ color: "#F43F5E", fontSize: 20 }}>{fmtT(Math.max(0, elapsed))}</p>
-            <p style={{ fontSize: 9, color: "rgba(244,63,94,.5)", fontWeight: 600, marginTop: 2 }}>elapsed</p>
+          <div className="rounded-2xl px-3.5 py-2.5 text-center bg-[#F97316]/12 border border-[#F97316]/25">
+            <p className="font-mono font-bold leading-none tabular-nums text-[#F97316]" style={{ fontSize: 20 }}>{fmtT(Math.max(0, elapsed))}</p>
+            <p className="text-[10px] font-semibold text-[#FB923C]/80 mt-1">elapsed</p>
           </div>
         </div>
         {totalSets > 0 && (
           <div className="grid grid-cols-3 gap-2">
             {[
-              { l: "Sets", v: `${doneSets}/${totalSets}`, c: "#818CF8" },
-              { l: "Exercises", v: `${activeWorkout.exercises.length}`, c: "#38BDF8" },
-              { l: "Volume", v: `${activeWorkout.exercises.reduce((a, e) => a + e.sets.filter(s=>s.done).reduce((b,s)=>b+s.wt*s.reps,0),0)} lb`, c: "#F43F5E" },
+              { l: "Sets", v: `${doneSets}/${totalSets}`, c: "#34D399" },
+              { l: "Exercises", v: `${activeWorkout.exercises.length}`, c: "#94A09A" },
+              { l: "Volume", v: `${activeWorkout.exercises.reduce((a, e) => a + e.sets.filter(s=>s.done).reduce((b,s)=>b+s.wt*s.reps,0),0)} lb`, c: "#F97316" },
             ].map(s => (
-              <div key={s.l} className="rounded-xl py-2 text-center" style={{ backgroundColor: "rgba(255,255,255,.04)" }}>
-                <p style={{ color: s.c, fontWeight: 700, fontSize: 13 }}>{s.v}</p>
-                <p style={{ color: "#4E4E72", fontSize: 9 }}>{s.l}</p>
+              <div key={s.l} className="rounded-xl py-2 text-center bg-[#161D1A] border border-white/[0.08]">
+                <p className="tabular-nums font-bold text-[13px]" style={{ color: s.c }}>{s.v}</p>
+                <p className="text-[10px] text-[#94A09A]">{s.l}</p>
               </div>
             ))}
           </div>
         )}
       </div>
-      <div className="flex-1 overflow-y-auto px-4 pb-32 space-y-3" style={{ scrollbarWidth: "none" }}>
+      <div className="flex-1 overflow-y-auto px-4 pb-36 space-y-3" style={{ scrollbarWidth: "none" }}>
         {activeWorkout.exercises.length === 0 && !showExInput && (
           <div className="flex flex-col items-center justify-center h-48 gap-3">
-            <p style={{ fontSize: 13, color: "#3A3A5A" }}>Add your first exercise</p>
+            <p className="text-sm text-[#94A09A]">Add your first exercise</p>
           </div>
         )}
         {activeWorkout.exercises.map((ex, exIdx) => (
-          <div key={ex.id} className="rounded-2xl p-4" style={cardSty}>
+          <div key={ex.id} className="rounded-2xl p-4 bg-[#161D1A] border border-white/[0.08]">
             <div className="flex items-center justify-between mb-3">
               <input
                 value={ex.name}
@@ -1101,16 +1115,16 @@ function WorkoutOverlay({ activeWorkout, setActiveWorkout, onComplete, onCancel 
                     exercises: activeWorkout.exercises.map(exercise => exercise.id === ex.id ? { ...exercise, name: e.target.value } : exercise)
                   });
                 }}
-                className="bg-transparent text-white font-bold text-sm outline-none flex-1"
+                className="bg-transparent text-[#F4F6F5] font-bold text-sm outline-none flex-1"
               />
               <div className="flex items-center gap-2">
-                <button onClick={() => moveExercise(exIdx, -1)} className="p-1 text-slate-500 hover:text-white disabled:opacity-20" disabled={exIdx === 0}>
+                <button onClick={() => moveExercise(exIdx, -1)} className="p-1 text-[#94A09A] hover:text-[#F4F6F5] disabled:opacity-20" disabled={exIdx === 0}>
                   <ChevronLeft size={16} className="rotate-90" />
                 </button>
-                <button onClick={() => moveExercise(exIdx, 1)} className="p-1 text-slate-500 hover:text-white disabled:opacity-20" disabled={exIdx === activeWorkout.exercises.length - 1}>
+                <button onClick={() => moveExercise(exIdx, 1)} className="p-1 text-[#94A09A] hover:text-[#F4F6F5] disabled:opacity-20" disabled={exIdx === activeWorkout.exercises.length - 1}>
                   <ChevronRight size={16} className="rotate-90" />
                 </button>
-                <button onClick={() => removeExercise(ex.id)} className="p-1 text-rose-500/50 hover:text-rose-500">
+                <button onClick={() => removeExercise(ex.id)} className="p-1 text-[#F97316]/60 hover:text-[#F97316]">
                   <Trash2 size={16} />
                 </button>
               </div>
@@ -1118,37 +1132,37 @@ function WorkoutOverlay({ activeWorkout, setActiveWorkout, onComplete, onCancel 
             {ex.sets.length > 0 && (
               <div className="grid grid-cols-[3.5rem_1fr_1fr_3.5rem] gap-2 mb-2 px-1">
                 {["Type","lbs","Reps","✓"].map(h => (
-                  <p key={h} style={{ fontSize: 9, color: "#3A3A5A", fontWeight: 700, textTransform: "uppercase", textAlign: "center" }}>{h}</p>
+                  <p key={h} className="text-[10px] text-[#94A09A] font-bold uppercase text-center">{h}</p>
                 ))}
               </div>
             )}
             <div className="space-y-1.5">
               {ex.sets.map((s, si) => {
                 const typeLabels: Record<WSetType, string> = { normal: "N", warmup: "W", dropset: "D", failure: "F" };
-                const typeColors: Record<WSetType, string> = { normal: "#5A5A80", warmup: "#EAB308", dropset: "#818CF8", failure: "#F43F5E" };
+                const typeColors: Record<WSetType, string> = { normal: "#94A09A", warmup: "#FB923C", dropset: "#34D399", failure: "#F97316" };
                 return (
-                  <div key={si} className="grid grid-cols-[3.5rem_1fr_1fr_3.5rem] gap-2 items-center py-2 px-1 rounded-xl group relative"
-                    style={{ backgroundColor: s.done ? "rgba(244,63,94,.1)" : "rgba(255,255,255,.03)" }}>
+                  <div key={si} className={`grid grid-cols-[3.5rem_1fr_1fr_3.5rem] gap-2 items-center py-2 px-1.5 rounded-xl group relative ${
+                    s.done ? "bg-[#34D399]/10" : "bg-[#1E2723]"
+                  }`}>
                     <button
                       onClick={() => updateSetType(ex.id, si)}
-                      className="w-8 h-6 rounded flex items-center justify-center mx-auto text-[10px] font-bold"
+                      className="w-8 h-6 rounded-lg flex items-center justify-center mx-auto text-[10px] font-bold tabular-nums active:scale-[0.98] transition-transform"
                       style={{ backgroundColor: `${typeColors[s.type || "normal"]}20`, color: typeColors[s.type || "normal"], border: `1px solid ${typeColors[s.type || "normal"]}40` }}
                     >
                       {typeLabels[s.type || "normal"]}{si + 1}
                     </button>
                     <input type="number" value={s.wt || ""} onChange={e => updateSet(ex.id, si, "wt", Number(e.target.value))}
-                      className="text-white font-bold text-sm text-center rounded-lg py-1 outline-none"
-                      style={{ backgroundColor: "rgba(255,255,255,.06)", width: "100%" }} placeholder="0" />
+                      className="text-[#F4F6F5] font-bold text-sm text-center rounded-xl py-1.5 outline-none bg-[#161D1A] border border-white/[0.06] tabular-nums w-full" placeholder="0" />
                     <input type="number" value={s.reps || ""} onChange={e => updateSet(ex.id, si, "reps", Number(e.target.value))}
-                      className="text-white font-bold text-sm text-center rounded-lg py-1 outline-none"
-                      style={{ backgroundColor: "rgba(255,255,255,.06)", width: "100%" }} placeholder="0" />
+                      className="text-[#F4F6F5] font-bold text-sm text-center rounded-xl py-1.5 outline-none bg-[#161D1A] border border-white/[0.06] tabular-nums w-full" placeholder="0" />
                     <div className="flex items-center gap-1 justify-center">
                       <button onClick={() => toggleSet(ex.id, si)}
-                        className="w-7 h-7 rounded-full flex items-center justify-center"
-                        style={{ backgroundColor: s.done ? "#F43F5E" : "rgba(255,255,255,.08)" }}>
-                        {s.done ? <Check size={12} className="text-white" /> : <span style={{ width: 8, height: 8, borderRadius: 99, border: "1.5px solid #3A3A5E", display: "block" }} />}
+                        className={`w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200 active:scale-[0.98] ${
+                          s.done ? "bg-[#34D399] text-[#0A140D]" : "bg-white/10"
+                        }`}>
+                        {s.done ? <Check size={12} /> : <span className="w-2 h-2 rounded-full border border-[#94A09A] block" />}
                       </button>
-                      <button onClick={() => deleteSet(ex.id, si)} className="absolute -right-2 p-1 text-rose-500/0 group-hover:text-rose-500/50 transition-colors">
+                      <button onClick={() => deleteSet(ex.id, si)} className="absolute -right-2 p-1 text-[#F97316]/0 group-hover:text-[#F97316]/70 transition-colors">
                         <Trash2 size={12} />
                       </button>
                     </div>
@@ -1156,51 +1170,43 @@ function WorkoutOverlay({ activeWorkout, setActiveWorkout, onComplete, onCancel 
                 );
               })}
               <button onClick={() => addSet(ex.id)}
-                className="w-full py-2 rounded-xl border border-dashed text-xs font-semibold"
-                style={{ borderColor: "rgba(255,255,255,.1)", color: "#4E4E72" }}>
+                className="w-full py-2 rounded-xl border border-dashed border-white/15 text-xs font-semibold text-[#94A09A] hover:border-[#F97316]/40 active:scale-[0.98] transition-all">
                 + Add Set
               </button>
             </div>
           </div>
         ))}
         {showExInput ? (
-          <div className="rounded-2xl p-4 space-y-3" style={cardSty}>
+          <div className="space-y-2">
             <input ref={exRef} value={newExName} onChange={e => setNewExName(e.target.value)}
-              className={inputCls} style={inputSty} placeholder="Exercise name (e.g. Bench Press)"
+              className="w-full rounded-xl px-4 py-3 text-[#F4F6F5] placeholder:text-[#94A09A] text-sm outline-none border border-white/[0.08] bg-[#1E2723] focus:border-[#34D399]" placeholder="Exercise name (e.g. Bench Press)"
               onKeyDown={e => { if (e.key === "Enter") addEx(); if (e.key === "Escape") setShowExInput(false); }} />
             <div className="flex gap-2">
-              <button onClick={addEx} className="flex-1 py-2.5 rounded-xl font-bold text-sm text-white"
-                style={{ backgroundColor: "#6366F1" }}>Add</button>
+              <button onClick={addEx} className="flex-1 py-2.5 rounded-xl font-bold text-sm bg-[#34D399] text-[#0A140D] active:scale-[0.98] transition-transform">Add</button>
               <button onClick={() => { setShowExInput(false); setNewExName(""); }}
-                className="flex-1 py-2.5 rounded-xl font-bold text-sm"
-                style={{ backgroundColor: "rgba(255,255,255,.07)", color: "#7878A4" }}>Cancel</button>
+                className="flex-1 py-2.5 rounded-xl font-bold text-sm bg-[#1E2723] text-[#94A09A] active:scale-[0.98] transition-transform">Cancel</button>
             </div>
           </div>
         ) : (
           <button onClick={() => setShowExInput(true)}
-            className="w-full py-3.5 rounded-2xl border border-dashed font-semibold text-sm"
-            style={{ borderColor: "rgba(255,255,255,.1)", color: "#5A5A80", backgroundColor: "rgba(255,255,255,.03)" }}>
+            className="w-full py-3.5 rounded-2xl border border-dashed border-white/15 font-semibold text-sm text-[#94A09A] bg-[#161D1A] hover:border-[#34D399]/40 active:scale-[0.98] transition-all">
             + Add Exercise
           </button>
         )}
       </div>
-      <div className="absolute bottom-0 left-0 right-0 px-4 pb-8 pt-3 space-y-2"
-        style={{ background: "linear-gradient(to top, #0B0F17 60%, transparent)" }}>
+      <div className="absolute bottom-0 left-0 right-0 px-4 pb-8 pt-4 space-y-2"
+        style={{ background: "linear-gradient(to top, #0E1412 65%, transparent)" }}>
         <button onClick={onComplete}
-          className="w-full py-4 rounded-2xl text-white font-bold text-base"
-          style={{ backgroundColor: "#F43F5E" }}>
+          className="w-full py-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white font-bold text-base transition-all duration-200 active:scale-[0.98]">
           Finish Workout
         </button>
         {confirmCancel ? (
           <div className="flex gap-2">
-            <button onClick={onCancel} className="flex-1 py-3 rounded-2xl font-bold text-sm"
-              style={{ backgroundColor: "rgba(239,68,68,.2)", color: "#EF4444" }}>Cancel Workout</button>
-            <button onClick={() => setConfirmCancel(false)} className="flex-1 py-3 rounded-2xl font-bold text-sm"
-              style={{ backgroundColor: "rgba(255,255,255,.07)", color: "#7878A4" }}>Keep Going</button>
+            <button onClick={onCancel} className="flex-1 py-3 rounded-xl font-bold text-sm bg-[#DC2626]/20 text-[#F87171] active:scale-[0.98] transition-transform">Cancel Workout</button>
+            <button onClick={() => setConfirmCancel(false)} className="flex-1 py-3 rounded-xl font-bold text-sm bg-[#1E2723] text-[#94A09A] active:scale-[0.98] transition-transform">Keep Going</button>
           </div>
         ) : (
-          <button onClick={() => setConfirmCancel(true)} className="w-full py-2 text-sm font-semibold"
-            style={{ color: "#4E4E72" }}>
+          <button onClick={() => setConfirmCancel(true)} className="w-full py-2 text-sm font-semibold text-[#94A09A] hover:text-[#F4F6F5] transition-colors">
             Cancel workout
           </button>
         )}
@@ -1270,8 +1276,8 @@ function EventModal({ groups, selectedDate, onAdd, onClose, defaultEventAlert }:
       <div><p className="mb-1.5" style={labelSty}>Group</p><GroupPicker groups={groups} selected={groupId} onChange={setGroupId} /></div>
       <div><p className="mb-1.5" style={labelSty}>Notes</p>
         <textarea className={inputCls} style={{ ...inputSty, resize: "none" } as React.CSSProperties} rows={3} placeholder="Additional notes..." value={notes} onChange={e => setNotes(e.target.value)} /></div>
-      <button onClick={submit} className="w-full py-4 rounded-2xl font-bold text-sm"
-        style={{ backgroundColor: title.trim() ? "#6366F1" : "rgba(99,102,241,.3)", color: title.trim() ? "#fff" : "#6366F1" }}>
+      <button onClick={submit} className="w-full py-4 rounded-2xl font-bold text-sm transition-all duration-200 active:scale-[0.98]"
+        style={{ backgroundColor: title.trim() ? "#2D5A27" : "rgba(45,90,39,.3)", color: title.trim() ? "#fff" : "#2D5A27" }}>
         {title.trim() ? "Add Event" : "Enter a name to continue"}
       </button>
     </ModalShell>
@@ -1320,8 +1326,8 @@ function TaskModal({ groups, selectedDate, onAdd, onClose, defaultTaskAlert }: {
       <div><p className="mb-1.5" style={labelSty}>Notes</p>
         <textarea className={inputCls} style={{ ...inputSty, resize: "none" } as React.CSSProperties} rows={2} placeholder="Additional notes..." value={notes} onChange={e => setNotes(e.target.value)} /></div>
       <SubtaskEditor subtasks={subtasks} onChange={setSubtasks} parentDueDate={dueDate} accentColor={groupId ? gColor(groups, groupId) : "#6366F1"} />
-      <button onClick={submit} className="w-full py-4 rounded-2xl font-bold text-sm"
-        style={{ backgroundColor: title.trim() ? "#6366F1" : "rgba(99,102,241,.3)", color: title.trim() ? "#fff" : "#6366F1" }}>
+      <button onClick={submit} className="w-full py-4 rounded-2xl font-bold text-sm transition-all duration-200 active:scale-[0.98]"
+        style={{ backgroundColor: title.trim() ? "#2D5A27" : "rgba(45,90,39,.3)", color: title.trim() ? "#fff" : "#2D5A27" }}>
         {title.trim() ? "Add Task" : "Enter a name to continue"}
       </button>
     </ModalShell>
@@ -1373,7 +1379,7 @@ function MealModal({ selectedDate, onAdd, onClose }: { selectedDate: Date; onAdd
             <input type="number" className={inputCls} style={{ ...inputSty, outline: `1px solid ${f.c}30` } as React.CSSProperties} placeholder="0" value={f.v} onChange={e => f.s(e.target.value)} /></div>
         ))}
       </div>
-      <button onClick={submit} className="w-full py-4 rounded-2xl text-white font-bold text-sm" style={{ backgroundColor: "#FB923C" }}>Log Meal</button>
+      <button onClick={submit} className="w-full py-4 rounded-2xl text-white font-bold text-sm transition-all duration-200 active:scale-[0.98]" style={{ backgroundColor: "#2D5A27" }}>Log Meal</button>
     </ModalShell>
   );
 }
@@ -1403,16 +1409,16 @@ function GoalModal({ groups, onAdd, onClose }: { groups: Group[]; onAdd: (g: Cal
           <div className="flex gap-2">
             {(["times","minutes"] as GoalUnit[]).map(u => (
               <button key={u} onClick={() => setUnit(u)} className="flex-1 py-3 rounded-xl text-xs font-bold capitalize"
-                style={{ backgroundColor: unit === u ? "rgba(99,102,241,.2)" : "rgba(255,255,255,.06)", color: unit === u ? "#818CF8" : "#4E4E72", outline: unit === u ? "1px solid rgba(99,102,241,.4)" : "none" }}>
+                style={{ backgroundColor: unit === u ? "rgba(99,102,241,.2)" : "rgba(255,255,255,.06)", color: unit === u ? "#818CF8" : "#4E4E72" }}>
                 {u}
               </button>
             ))}
           </div>
         </div>
       </div>
-      <div><p className="mb-1.5" style={labelSty}>Group (optional)</p><GroupPicker groups={groups} selected={groupId} onChange={setGroupId} /></div>
-      <button onClick={submit} className="w-full py-4 rounded-2xl font-bold text-sm"
-        style={{ backgroundColor: title.trim() && days.length ? "#6366F1" : "rgba(99,102,241,.3)", color: title.trim() && days.length ? "#fff" : "#6366F1" }}>
+      <div><p className="mb-1.5" style={labelSty}>Group</p><GroupPicker groups={groups} selected={groupId} onChange={setGroupId} /></div>
+      <button onClick={submit} className="w-full py-4 rounded-2xl font-bold text-sm transition-all duration-200 active:scale-[0.98]"
+        style={{ backgroundColor: title.trim() && days.length ? "#2D5A27" : "rgba(45,90,39,.3)", color: title.trim() && days.length ? "#fff" : "#2D5A27" }}>
         {!title.trim() ? "Enter a goal name" : !days.length ? "Select at least one day" : "Create Goal"}
       </button>
     </ModalShell>
@@ -1427,8 +1433,8 @@ function StartWorkoutModal({ onStart, onClose }: { onStart: (name: string) => vo
       <input className={inputCls} style={inputSty} placeholder="Workout name (e.g. Push Day)" value={name} onChange={e => setName(e.target.value)} autoFocus
         onKeyDown={e => { if (e.key === "Enter" && name.trim()) { onStart(name.trim()); onClose(); } }} />
       <button onClick={() => { if (name.trim()) { onStart(name.trim()); onClose(); } }}
-        className="w-full py-4 rounded-2xl text-white font-bold text-base flex items-center justify-center gap-2"
-        style={{ backgroundColor: name.trim() ? "#F43F5E" : "rgba(244,63,94,.3)", color: name.trim() ? "#fff" : "#F43F5E" }}>
+        className="w-full py-4 rounded-2xl text-white font-bold text-base flex items-center justify-center gap-2 transition-all duration-200 active:scale-[0.98]"
+        style={{ backgroundColor: name.trim() ? "#2D5A27" : "rgba(45,90,39,.3)", color: name.trim() ? "#fff" : "#2D5A27" }}>
         <Play size={18} fill="currentColor" /> Start Workout
       </button>
     </ModalShell>
@@ -1451,7 +1457,7 @@ function GroupsModal({ groups, setGroups, onClose }: { groups: Group[]; setGroup
     <ModalShell title="Groups" onClose={onClose}>
       <div className="space-y-2">
         {groups.map(g => (
-          <div key={g.id} className="flex items-center gap-3 rounded-xl px-3 py-3" style={cardSty}>
+          <div key={g.id} className="flex items-center gap-3 rounded-xl px-3 py-3 bg-black/[0.03] dark:bg-white/[0.04] border border-black/[0.06] dark:border-white/[0.08]" style={cardSty}>
             <div className="w-8 h-8 rounded-full flex-shrink-0" style={{ backgroundColor: `${g.color}25`, outline: `2px solid ${g.color}` }} />
             <p className="flex-1 text-white font-semibold text-sm">{g.name}</p>
             <button onClick={() => setGroups(groups.filter(x => x.id !== g.id))}
@@ -1463,7 +1469,7 @@ function GroupsModal({ groups, setGroups, onClose }: { groups: Group[]; setGroup
         ))}
       </div>
       {adding ? (
-        <div className="rounded-2xl p-4 space-y-3" style={cardSty}>
+        <div className="rounded-2xl p-4 space-y-3 bg-black/[0.03] dark:bg-white/[0.04] border border-black/[0.06] dark:border-white/[0.08]" style={cardSty}>
           <input className={inputCls} style={inputSty} placeholder="Group name" value={newName} onChange={e => setNewName(e.target.value)} autoFocus />
           <div><p className="mb-2" style={labelSty}>Color</p>
             <div className="flex flex-wrap gap-2">
@@ -1475,7 +1481,8 @@ function GroupsModal({ groups, setGroups, onClose }: { groups: Group[]; setGroup
           </div>
           <div className="flex gap-2">
             <button onClick={addGroup} className="flex-1 py-2.5 rounded-xl font-bold text-white text-sm" style={{ backgroundColor: selColor }}>Add</button>
-            <button onClick={() => { setAdding(false); setNewName(""); }} className="flex-1 py-2.5 rounded-xl font-bold text-sm" style={{ backgroundColor: "rgba(255,255,255,.07)", color: "#7878A4" }}>Cancel</button>
+            <button onClick={() => { setAdding(false); setNewName(""); }} className="flex-1 py-2.5 rounded-xl font-bold text-sm"
+              style={{ backgroundColor: "rgba(255,255,255,.07)", color: "#7878A4" }}>Cancel</button>
           </div>
         </div>
       ) : (
@@ -1526,7 +1533,7 @@ function EventEditForm({ event, groups, onSave, onCancel }: { event: CalEvent; g
         <textarea className={inputCls} style={{ ...inputSty, resize: "none" } as React.CSSProperties} rows={3} value={notes} onChange={e => setNotes(e.target.value)} /></div>
       <div className="flex gap-2">
         <button onClick={() => onSave({ ...event, title, startDate, endDate, startTime, endTime, repeatDays, groupId, notes })}
-          className="flex-1 py-3.5 rounded-2xl font-bold text-sm text-white" style={{ backgroundColor: "#6366F1" }}>Save</button>
+          className="flex-1 py-3.5 rounded-2xl font-bold text-sm text-white transition-all duration-200 active:scale-[0.98]" style={{ backgroundColor: "#2D5A27" }}>Save</button>
         <button onClick={onCancel} className="flex-1 py-3.5 rounded-2xl font-bold text-sm"
           style={{ backgroundColor: "rgba(255,255,255,.07)", color: "#7878A4" }}>Cancel</button>
       </div>
@@ -1558,7 +1565,7 @@ function TaskEditForm({ task, groups, onSave, onCancel }: { task: CalTask; group
 
       <div className="flex gap-2">
         <button onClick={() => onSave(applySubtaskCompletion({ ...task, title, dueDate, dueTime, repeatDays, groupId, notes, subtasks }))}
-          className="flex-1 py-3.5 rounded-2xl font-bold text-sm text-white" style={{ backgroundColor: "#6366F1" }}>Save</button>
+          className="flex-1 py-3.5 rounded-2xl font-bold text-sm text-white transition-all duration-200 active:scale-[0.98]" style={{ backgroundColor: "#2D5A27" }}>Save</button>
         <button onClick={onCancel} className="flex-1 py-3.5 rounded-2xl font-bold text-sm"
           style={{ backgroundColor: "rgba(255,255,255,.07)", color: "#7878A4" }}>Cancel</button>
       </div>
@@ -1620,7 +1627,7 @@ function MealEditForm({ meal, onSave, onCancel }: { meal: CalMeal; onSave: (m: C
         <div className="grid grid-cols-4 gap-2">
           {MEAL_TYPES.map(t => (
             <button key={t} onClick={() => setMealType(t)} className="py-2.5 rounded-xl text-xs font-bold capitalize"
-              style={{ backgroundColor: mealType === t ? "rgba(251,146,60,.2)" : "rgba(255,255,255,.06)", color: mealType === t ? "#FB923C" : "#4E4E72" }}>
+              style={{ backgroundColor: mealType === t ? "rgba(251,146,60,.2)" : "rgba(255,255,255,.06)", color: mealType === t ? "#FB923C" : "#4E4E72", outline: mealType === t ? "1px solid rgba(251,146,60,.4)" : "none" }}>
               {t}
             </button>
           ))}
@@ -1633,14 +1640,14 @@ function MealEditForm({ meal, onSave, onCancel }: { meal: CalMeal; onSave: (m: C
       <div><p className="mb-1.5" style={labelSty}>Calories</p>
         <input type="number" className={inputCls} style={inputSty} value={calories} onChange={e => setCalories(e.target.value)} /></div>
       <div className="grid grid-cols-3 gap-2">
-        {[{l:"Protein (g)",v:protein,s:setProtein,c:"#38BDF8"},{l:"Carbs (g)",v:carbs,s:setCarbs,c:"#818CF8"},{l:"Fat (g)",v:fat,s:setFat,c:"#F472B6"}].map(f => (
+        {[{l:"Protein",v:meal.protein,s:setProtein,c:"#38BDF8"},{l:"Carbs",v:meal.carbs,s:setCarbs,c:"#818CF8"},{l:"Fat",v:meal.fat,s:setFat,c:"#F472B6"}].map(f => (
           <div key={f.l}><p className="mb-1.5" style={{ ...labelSty, color: f.c }}>{f.l}</p>
             <input type="number" className={inputCls} style={{ ...inputSty, outline: `1px solid ${f.c}30` } as React.CSSProperties} value={f.v} onChange={e => f.s(e.target.value)} /></div>
         ))}
       </div>
       <div className="flex gap-2">
         <button onClick={() => onSave({ ...meal, name, description, mealType, date, time, calories: Number(calories)||0, protein: Number(protein)||0, carbs: Number(carbs)||0, fat: Number(fat)||0 })}
-          className="flex-1 py-3.5 rounded-2xl font-bold text-sm text-white" style={{ backgroundColor: "#FB923C" }}>Save</button>
+          className="flex-1 py-3.5 rounded-2xl font-bold text-sm text-white transition-all duration-200 active:scale-[0.98]" style={{ backgroundColor: "#2D5A27" }}>Save</button>
         <button onClick={onCancel} className="flex-1 py-3.5 rounded-2xl font-bold text-sm"
           style={{ backgroundColor: "rgba(255,255,255,.07)", color: "#7878A4" }}>Cancel</button>
       </div>
@@ -1688,24 +1695,23 @@ function DetailModal({
   };
 
   const title = event?.title ?? task?.title ?? goal?.title ?? meal?.name ?? workout?.name ?? "";
-  const color = event ? gColor(groups, event.groupId) : task ? gColor(groups, task.groupId) : goal ? gColor(groups, goal.groupId) : meal ? "#FB923C" : "#F43F5E";
+  const color = event ? gColor(groups, event.groupId) : task ? gColor(groups, task.groupId) : goal ? gColor(groups, goal.groupId) : meal ? "#FB923C" : "#F97316";
   const kindLabel = kind === "event" ? "Event" : kind === "task" ? "Task" : kind === "goal" ? "Goal" : kind === "meal" ? "Meal" : "Workout";
 
   return (
-    <div className="absolute inset-0 z-50 flex items-end"
-      style={{ backgroundColor: "rgba(0,0,0,.72)", backdropFilter: "blur(10px)" }} onClick={onClose}>
-      <div className="w-full rounded-t-3xl glass-modal" onClick={e => e.stopPropagation()}>
-        <div className="flex justify-center pt-3">
+    <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={onClose}>
+      <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
+        <div className="flex justify-center pt-3 md:hidden">
           <div className="w-10 h-1 rounded-full" style={{ backgroundColor: "rgba(255,255,255,.14)" }} />
         </div>
         <div className="px-5 pt-3 pb-3">
-          <div className="flex items-start gap-2">
+          <div className="flex items-start gap-2 mb-1">
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-1">
                 <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
                 <span style={{ fontSize: 9, fontWeight: 700, color: "#4E4E72", textTransform: "uppercase", letterSpacing: "0.1em" }}>{kindLabel}</span>
               </div>
-              <h2 className="text-white font-bold leading-snug" style={{ fontSize: 18 }}>{title}</h2>
+              <h2 className="text-[#1C2421] dark:text-[#F0F4F2] font-bold leading-snug" style={{ fontSize: 18 }}>{title}</h2>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0 pt-1">
               {!confirmDelete ? (
@@ -1721,9 +1727,8 @@ function DetailModal({
                     style={{ backgroundColor: "rgba(255,255,255,.08)", color: "#7878A4" }}>Keep</button>
                 </div>
               )}
-              <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center"
-                style={{ backgroundColor: "rgba(255,255,255,.1)" }}>
-                <X size={13} className="text-white" />
+              <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center bg-black/5 dark:bg-white/10">
+                <X size={13} className="text-slate-700 dark:text-white" />
               </button>
             </div>
           </div>
@@ -1763,7 +1768,7 @@ function DetailModal({
                       {task.done && <Check size={12} className="text-white" />}
                     </div>
                     <span className="text-sm font-semibold flex-1 text-left"
-                      style={{ color: task.done ? "#7878A4" : "#EEEEF8", textDecoration: task.done ? "line-through" : "none" }}>
+                      style={{ color: task.done ? "#78716C" : "#EEEEF8", textDecoration: task.done ? "line-through" : "none" }}>
                       {task.done ? "Done — tap to undo" : "Mark as done"}
                     </span>
                   </button>
@@ -1844,8 +1849,8 @@ function DetailModal({
 
               {kind !== "workout" && (
                 <button onClick={() => setEditing(true)}
-                  className="w-full py-3.5 rounded-2xl font-bold text-sm"
-                  style={{ backgroundColor: "rgba(99,102,241,.12)", color: "#818CF8", outline: "1px solid rgba(99,102,241,.25)" }}>
+                  className="w-full py-3.5 rounded-2xl font-bold text-sm transition-all duration-200 active:scale-[0.98]"
+                  style={{ backgroundColor: "rgba(45,90,39,.12)", color: "#2D5A27", outline: "1px solid rgba(45,90,39,.25)" }}>
                   Edit
                 </button>
               )}
@@ -1860,30 +1865,27 @@ function DetailModal({
 // ─── Add Menu ─────────────────────────────────────────────────────────────────
 function AddMenu({ onSelect, onClose }: { onSelect: (m: ModalKind) => void; onClose: () => void }) {
   const opts: { icon: React.ElementType; label: string; m: ModalKind; c: string }[] = [
-    { icon: Calendar, label: "Event",   m: "event",        c: "#38BDF8" },
-    { icon: Check,    label: "Task",    m: "task",         c: "#818CF8" },
-    { icon: Utensils, label: "Meal",    m: "meal",         c: "#FB923C" },
-    { icon: Dumbbell, label: "Workout", m: "startWorkout", c: "#F43F5E" },
-    { icon: Target,   label: "Goal",    m: "goal",         c: "#F472B6" },
+    { icon: Calendar, label: "Event",   m: "event",        c: "#2563EB" },
+    { icon: Check,    label: "Task",    m: "task",         c: "#0D9488" },
+    { icon: Utensils, label: "Meal",    m: "meal",         c: "#EA580C" },
+    { icon: Dumbbell, label: "Workout", m: "startWorkout", c: "#EA580C" },
+    { icon: Target,   label: "Goal",    m: "goal",         c: "#7C3AED" },
   ];
   return (
-    <div className="absolute inset-0 z-40 flex items-end glass-overlay"
-      style={{ backgroundColor: "rgba(0,0,0,.6)", backdropFilter: "blur(8px)" }} onClick={onClose}>
-      <div className="w-full px-4 pb-24" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-40 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={onClose}>
+      <div className="w-full md:max-w-md px-4 pb-24 md:pb-6" onClick={e => e.stopPropagation()}>
         <div className="grid grid-cols-5 gap-2 mb-3">
           {opts.map(o => (
             <button key={o.label} onClick={() => { onSelect(o.m); onClose(); }}
-              className="flex flex-col items-center gap-2 py-4 rounded-2xl"
-              style={{ backgroundColor: "rgba(255,255,255,.09)" }}>
+              className="flex flex-col items-center gap-2 py-4 rounded-2xl bg-[#161D1A]/90 border border-white/[0.08] backdrop-blur-xl transition-all duration-200 hover:bg-[#1E2723] active:scale-[0.98]">
               <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ backgroundColor: `${o.c}20` }}>
                 <o.icon size={18} style={{ color: o.c }} />
               </div>
-              <span className="text-white font-semibold" style={{ fontSize: 10 }}>{o.label}</span>
+              <span className="text-[#F4F6F5] font-semibold" style={{ fontSize: 10 }}>{o.label}</span>
             </button>
           ))}
         </div>
-        <button onClick={onClose} className="w-full py-3.5 rounded-2xl font-bold text-sm"
-          style={{ backgroundColor: "rgba(255,255,255,.09)", color: "#7878A4" }}>
+        <button onClick={onClose} className="w-full py-3.5 rounded-xl font-bold text-sm bg-[#161D1A]/90 border border-white/[0.08] backdrop-blur-xl text-[#94A09A] active:scale-[0.98] transition-all">
           Cancel
         </button>
       </div>
@@ -1922,11 +1924,11 @@ function BottomNav({ screen, onChange, onAccountClick, onAddClick, username }: {
   }, [pageMenuOpen]);
 
   return (
-    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 w-auto max-w-md px-4">
-      <div className="relative flex items-center justify-between gap-4 px-4 py-2.5 rounded-full bg-[#17211D]/90 backdrop-blur-xl border border-[rgba(74,222,128,0.2)] shadow-2xl">
+    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 w-auto max-w-md px-4 md:hidden">
+      <div className="relative flex items-center justify-between gap-4 px-4 py-2.5 rounded-full bg-white/80 dark:bg-[#161D1A]/80 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-2xl">
         {/* Left: Account */}
         <button key="account" onClick={() => { setPageMenuOpen(false); onAccountClick(); }}
-          className="w-10 h-10 rounded-full flex items-center justify-center bg-[#2D5A27]/40 text-[#4ADE80] border border-[#4ADE80]/40 transition-all duration-200 hover:bg-[#2D5A27]/50"
+          className="w-10 h-10 rounded-full flex items-center justify-center bg-[#F3F1EC] dark:bg-[#1E2723] text-[#2D5A27] dark:text-[#4ADE80] border border-black/[0.06] dark:border-white/[0.08] transition-all duration-200 active:scale-[0.98]"
           style={{ fontSize: 11, fontWeight: 700 }}>
           {initials}
         </button>
@@ -1934,21 +1936,22 @@ function BottomNav({ screen, onChange, onAccountClick, onAddClick, username }: {
         {/* Middle: Current page + dropdown */}
         <div className="relative" ref={menuRef}>
           <button onClick={() => setPageMenuOpen(!pageMenuOpen)}
-            className="flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#1E2A25]/80 hover:bg-[#2A3A33]/80 text-[#F0F4F2] backdrop-blur-md transition-all duration-200">
-            <current.icon size={16} className="text-[#4ADE80]" />
-            <span style={{ fontSize: 12, fontWeight: 700 }}>{current.label}</span>
-            <ChevronDown size={12} className="text-[#6E8C7D]" />
+            className="flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#F3F1EC] dark:bg-[#1E2723] text-[#141715] dark:text-[#F4F6F5] transition-all duration-200 active:scale-[0.98]">
+            <current.icon size={16} className={current.icon === Home ? "text-[#2D5A27] dark:text-[#4ADE80]" : "text-[#5C6460] dark:text-[#94A09A]"} />
+            <span className="text-xs font-semibold text-[#141715] dark:text-[#F4F6F5]">{current.label}</span>
+            <ChevronDown size={12} className="text-[#5C6460] dark:text-[#94A09A]" />
           </button>
           {pageMenuOpen && (
-            <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-40 flex flex-col gap-1 p-2 rounded-2xl bg-white/95 dark:bg-[#17211D]/95 backdrop-blur-md border border-[rgba(28,36,33,0.08)] dark:border-[rgba(74,222,128,0.15)] shadow-lg dark:shadow-black/20">
+            <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-40 flex flex-col gap-1 p-2 rounded-2xl bg-white/90 dark:bg-[#161D1A]/90 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-lg dark:shadow-black/30">
               {items.map(item => {
                 const active = screen === item.id;
                 return (
                   <button key={item.id} onClick={() => { onChange(item.id); setPageMenuOpen(false); }}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-left transition-all duration-200"
-                    style={{ backgroundColor: active ? "rgba(45,90,39,.15)" : "transparent" }}>
-                    <item.icon size={16} style={{ color: active ? "#2D5A27" : "#78716C" }} />
-                    <span style={{ fontSize: 12, fontWeight: 600, color: active ? "#2D5A27" : "#78716C" }}>{item.label}</span>
+                    className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-left transition-all duration-200 active:scale-[0.98] ${
+                      active ? "bg-[#2D5A27]/12 dark:bg-[#4ADE80]/15" : "hover:bg-black/5 dark:hover:bg-white/5"
+                    }`}>
+                    <item.icon size={16} className={active ? "text-[#2D5A27] dark:text-[#4ADE80]" : "text-[#5C6460] dark:text-[#94A09A]"} />
+                    <span className={`text-xs font-semibold ${active ? "text-[#2D5A27] dark:text-[#4ADE80]" : "text-[#141715] dark:text-[#F4F6F5]"}`}>{item.label}</span>
                   </button>
                 );
               })}
@@ -1958,7 +1961,7 @@ function BottomNav({ screen, onChange, onAccountClick, onAddClick, username }: {
 
         {/* Right: + */}
         <button key="add" onClick={() => { setPageMenuOpen(false); onAddClick(); }}
-          className="w-10 h-10 rounded-full flex items-center justify-center bg-[#2D5A27] text-white shadow-lg shadow-[#2D5A27]/30 transition-all duration-200 hover:bg-[#3A7033]">
+          className="w-10 h-10 rounded-full flex items-center justify-center bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] shadow-lg shadow-[#2D5A27]/25 transition-all duration-200 active:scale-[0.98]">
           <Plus size={18} />
         </button>
       </div>
@@ -2227,8 +2230,6 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   };
 
   const handleDeleteBudgetTransaction = (id: string) => {
-    // Note: Account balance reversal is handled by BudgetView's handleDeleteTransactionWithReversal
-    // to avoid double-reversal. This function only removes the transaction from state.
     setBudgetTransactions(p => p.filter(t => t.id !== id));
   };
 
@@ -2262,12 +2263,59 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const sharedProps = { selectedDate, setSelectedDate, calEvents, calTasks, calWorkouts, calGoals, groups };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#FAF8F5] dark:bg-[#0E1412] text-[#1C2421] dark:text-[#F0F4F2]" style={{ fontFamily: "'Inter', sans-serif" }}>
-      <div className="relative w-full max-w-sm overflow-hidden bg-[#FAF8F5] dark:bg-[#0E1412] text-[#1C2421] dark:text-[#F0F4F2]"
-        style={{ height: "100dvh", maxHeight: 900, boxShadow: "0 0 60px rgba(0,0,0,.08)" }}>
+    <div className="relative min-h-screen w-full flex flex-col md:flex-row bg-[#FAF8F5] dark:bg-[#0E1412] text-[#141715] dark:text-[#F4F6F5]" style={{ fontFamily: "'Inter', sans-serif" }}>
+      {/* ── Desktop Sidebar ── */}
+      <aside className="hidden md:flex flex-col w-64 shrink-0 sticky top-0 h-[100dvh] bg-[#F3F1EC] dark:bg-[#121A17] border-r border-black/[0.06] dark:border-white/[0.08]">
+        <div className="px-6 pt-8 pb-6">
+          <h1 className="text-[#141715] dark:text-[#F4F6F5] font-bold text-lg tracking-tight">One Stop</h1>
+          <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">Planner</p>
+        </div>
 
-        <div className="absolute inset-0 overflow-hidden">
-          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} username={username} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} />}
+        <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
+          {SIDEBAR_ITEMS.map(item => {
+            const active = screen === item.id;
+            return (
+              <button key={item.id} onClick={() => setScreen(item.id)}
+                className={[
+                  "w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 active:scale-[0.98]",
+                  active
+                    ? "bg-[#2D5A27]/10 dark:bg-[#4ADE80]/15 text-[#2D5A27] dark:text-[#4ADE80]"
+                    : "text-[#5C6460] dark:text-[#94A09A] hover:bg-black/5 dark:hover:bg-white/5",
+                ].join(" ")}>
+                <item.icon size={17} className={active ? "" : "opacity-80"} />
+                <span className="flex-1 text-left">{item.label}</span>
+                {active && <span className="w-1.5 h-1.5 rounded-full bg-[#2D5A27] dark:bg-[#4ADE80]" />}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="px-4 pb-4">
+          <button onClick={() => setAddOpen(true)}
+            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] font-bold text-sm shadow-sm transition-all duration-200 active:scale-[0.98]">
+            <Plus size={16} /> Quick Add
+          </button>
+        </div>
+
+        <div className="px-3 py-4 border-t border-black/[0.06] dark:border-white/[0.08]">
+          <div onClick={() => setAccountOpen(true)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-all duration-200 cursor-pointer">
+            <div className="w-9 h-9 rounded-full flex items-center justify-center bg-[#FFFFFF] dark:bg-[#1E2723] text-[#2D5A27] dark:text-[#4ADE80] border border-black/[0.06] dark:border-white/[0.08] text-[11px] font-bold flex-shrink-0">
+              {username.slice(0, 2).toUpperCase()}
+            </div>
+            <span className="flex-1 text-left text-sm font-semibold text-[#141715] dark:text-[#F4F6F5] truncate capitalize">{username}</span>
+            <button onClick={e => { e.stopPropagation(); setDarkMode(!darkMode); }}
+              className="w-8 h-8 rounded-full flex items-center justify-center bg-black/5 dark:bg-white/10 hover:scale-110 transition-transform flex-shrink-0"
+              aria-label="Toggle theme">
+              <Moon size={14} className="text-[#5C6460] dark:text-[#4ADE80]" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* ── Main Content Area ── */}
+      <main className="flex-1 w-full min-w-0 overflow-x-hidden md:h-[100dvh] md:overflow-y-auto">
+        <div className="max-w-6xl mx-auto px-0 md:px-6 lg:px-10 py-4 md:py-8 pb-28 md:pb-10">
+          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={username} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} />}
           {screen === "fitness" && <FitnessView selectedDate={selectedDate} setSelectedDate={setSelectedDate} calMeals={calMeals} calWorkouts={calWorkouts} activeWorkout={activeWorkout} onModal={openModal} onResumeWorkout={() => setShowWorkoutOverlay(true)} onDetail={openDetail} />}
           {screen === "calendar"   && <MonthView {...sharedProps} onDrillDown={(d: Date) => setDrillDate(d)} onOpenDetail={openDetail} />}
 
@@ -2312,8 +2360,9 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             onMarkSurplusApplied={(id) => setSurplusCarryovers(p => p.map(sc => sc.id === id ? { ...sc, applied: true } : sc))}
           />}
         </div>
+      </main>
 
-        <BottomNav screen={screen} onChange={setScreen} onAccountClick={() => setAccountOpen(true)} onAddClick={() => setAddOpen(true)} username={username} />
+      <BottomNav screen={screen} onChange={setScreen} onAccountClick={() => setAccountOpen(true)} onAddClick={() => setAddOpen(true)} username={username} />
 
         {addOpen && <AddMenu onSelect={openModal} onClose={() => setAddOpen(false)} />}
         {showWorkoutOverlay && activeWorkout && (
@@ -2356,7 +2405,6 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             userId={userId}
           />
         )}
-      </div>
     </div>
   );
 }

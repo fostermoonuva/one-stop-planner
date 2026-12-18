@@ -3,6 +3,9 @@ import { Target } from "lucide-react";
 
 type Mode = "signin" | "signup";
 
+const authInputCls =
+  "w-full rounded-xl px-4 py-3 text-[#1C2421] dark:text-[#F0F4F2] placeholder:text-[#52605B]/60 dark:placeholder:text-[#6E8C7D]/70 text-sm outline-none border border-[#D1D8D5] dark:border-[rgba(74,222,128,0.2)] bg-white dark:bg-[#121A17] focus:bg-white dark:focus:bg-[#121A17] backdrop-blur-md transition-all duration-200 focus:border-[#2D5A27] dark:focus:border-[#4ADE80] caret-[#2D5A27] dark:caret-[#4ADE80]";
+
 export function AuthScreen({
   onSignIn,
   onSignUp,
@@ -66,8 +69,7 @@ export function AuthScreen({
               Username
             </p>
             <input
-              className="w-full rounded-xl px-4 py-3 dark:text-[#F0F4F2] text-[#1C2421] text-sm outline-none border border-[#D1D8D5] bg-white backdrop-blur-md transition-all duration-200 focus:border-[#2D5A27] focus:bg-white dark:bg-[#121A17] dark:border-[rgba(74,222,128,0.2)] dark:focus:border-[#4ADE80]"
-              style={{ backgroundColor: "#FFFFFF", caretColor: "#2D5A27" }}
+              className={authInputCls}
               autoComplete="username"
               placeholder="e.g. foster"
               value={username}
@@ -81,8 +83,7 @@ export function AuthScreen({
             </p>
             <input
               type="password"
-              className="w-full rounded-xl px-4 py-3 dark:text-[#F0F4F2] text-[#1C2421] text-sm outline-none border border-[#D1D8D5] bg-white backdrop-blur-md transition-all duration-200 focus:border-[#2D5A27] focus:bg-white dark:bg-[#121A17] dark:border-[rgba(74,222,128,0.2)] dark:focus:border-[#4ADE80]"
-              style={{ backgroundColor: "#FFFFFF", caretColor: "#2D5A27" }}
+              className={authInputCls}
               autoComplete={mode === "signup" ? "new-password" : "current-password"}
               placeholder="••••••••"
               value={password}
@@ -97,8 +98,7 @@ export function AuthScreen({
               </p>
               <input
                 type="password"
-                className="w-full rounded-xl px-4 py-3 dark:text-[#F0F4F2] text-[#1C2421] text-sm outline-none border border-[#D1D8D5] bg-white backdrop-blur-md transition-all duration-200 focus:border-[#2D5A27] focus:bg-white dark:bg-[#121A17] dark:border-[rgba(74,222,128,0.2)] dark:focus:border-[#4ADE80]"
-                style={{ backgroundColor: "#FFFFFF", caretColor: "#2D5A27" }}
+                className={authInputCls}
                 autoComplete="new-password"
                 placeholder="••••••••"
                 value={confirm}

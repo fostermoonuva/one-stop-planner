@@ -447,6 +447,13 @@ export default function BudgetView({
     setCurrentMonth(prev => new Date(prev.getFullYear(), prev.getMonth() + 1, 1));
   };
 
+  const handleReturnToToday = () => {
+    const today = new Date();
+    setCurrentMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+  };
+
+  const isViewingCurrentMonth = getMonthKey(currentMonth) === getMonthKey(new Date());
+
   const handleAddCategory = () => {
     if (!newCategoryName.trim()) return;
     onAddCategory({
@@ -754,6 +761,20 @@ export default function BudgetView({
         <div className="flex items-center justify-between mt-1">
           <h1 className="text-slate-900 dark:text-slate-50 font-bold" style={{ fontSize: 22 }}>Budget</h1>
             <div className="flex items-center gap-2">
+            {!isViewingCurrentMonth && (
+              <button
+                onClick={handleReturnToToday}
+                className="px-3 py-1.5 rounded-full font-bold border transition-colors"
+                style={{
+                  fontSize: 10,
+                  color: "var(--text-primary)",
+                  backgroundColor: "var(--card-bg)",
+                  borderColor: "var(--card-border)",
+                }}
+              >
+                Today
+              </button>
+            )}
             {lastUpdatedFormatted && (
               <div className="flex items-center gap-1 px-2 py-1 rounded-full" style={{ backgroundColor: "rgba(99,102,241,.1)" }}>
                 <Clock size={10} style={{ color: "#6366F1" }} />
@@ -783,10 +804,11 @@ export default function BudgetView({
       </div>
 
       {/* Scrollable Content Area */}
-      <div className="flex-1 overflow-y-auto px-4 pb-28 space-y-3" style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
+      <div className="flex-1 overflow-y-auto px-4 pb-4 md:pb-6" style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4 items-start">
         
         {/* ─── FINANCIAL MATRIX: INCOME VS SPENDING ──────────────────────────── */}
-        <div className="rounded-2xl p-4 bg-white/70 dark:bg-stone-900/60 border border-stone-200 dark:border-stone-800 text-slate-900 dark:text-slate-50" style={{ backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)" }}>
+        <div className="lg:col-span-7 rounded-2xl p-4 glass-card text-slate-900 dark:text-slate-50" style={{ backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)" }}>
           <div className="flex items-center justify-between mb-3">
             <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700, color: "#475569", letterSpacing: "0.08em", textTransform: "uppercase" }}>Financial Matrix</p>
             <div className="flex items-center gap-1.5">
@@ -875,7 +897,7 @@ export default function BudgetView({
         </div>
 
         {/* Daily Rate Indicator */}
-        <div className="rounded-2xl p-4 bg-white/70 dark:bg-stone-900/60 border border-stone-200 dark:border-stone-800" style={{ backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)" }}>
+        <div className="lg:col-span-7 rounded-2xl p-4 glass-card" style={{ backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)" }}>
           <div className="flex justify-between items-center">
             <span className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10 }}>Daily Spending Rate</span>
             <span className="font-bold" style={{ fontSize: 12, color: "#6366F1" }}>${spendingAnalytics.current.toFixed(2)}/day</span>
@@ -890,7 +912,7 @@ export default function BudgetView({
 
         {/* Credit Card Utilization Alerts */}
         {creditCardAlerts.filter(alert => alert.isOverThreshold).length > 0 && (
-          <div className="rounded-2xl p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
+          <div className="lg:col-span-7 rounded-2xl p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
             <div className="flex items-center gap-2 mb-2">
               <CreditCard size={14} style={{ color: "#EAB308" }} />
               <p className="font-bold" style={{ fontSize: 12, color: "#EAB308" }}>Credit Utilization Alert</p>
@@ -908,7 +930,7 @@ export default function BudgetView({
 
         {/* Negative Balance Alerts */}
         {negativeBalanceAlerts.length > 0 && (
-          <div className="rounded-2xl p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
+          <div className="lg:col-span-7 rounded-2xl p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
             <div className="flex items-center gap-2 mb-2">
               <AlertTriangle size={14} style={{ color: "#EF4444" }} />
               <p className="font-bold" style={{ fontSize: 12, color: "#EF4444" }}>Negative Balance Alert</p>
@@ -925,14 +947,14 @@ export default function BudgetView({
         )}
 
         {/* Accounts Summary */}
-        <div className="rounded-2xl p-4 bg-white/70 dark:bg-stone-900/60 border border-stone-200 dark:border-stone-800" style={{ backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)" }}>
+        <div className="lg:col-span-5 rounded-2xl p-4 glass-card" style={{ backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)" }}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <Wallet size={14} style={{ color: "#2563EB" }} />
+              <Wallet size={14} style={{ color: "#059669" }} />
               <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>Accounts</p>
             </div>
-            <button onClick={() => setShowAccounts(true)} className="w-6 h-6 rounded-full flex items-center justify-center" style={{ backgroundColor: "rgba(37,99,235,.15)" }}>
-              <Plus size={12} style={{ color: "#2563EB" }} />
+            <button onClick={() => setShowAccounts(true)} className="w-6 h-6 rounded-full flex items-center justify-center" style={{ backgroundColor: "rgba(5,150,105,.15)" }}>
+              <Plus size={12} style={{ color: "#059669" }} />
             </button>
           </div>
           
@@ -996,7 +1018,7 @@ export default function BudgetView({
 
         {/* Over-Spending Alerts */}
         {overspentCategories.length > 0 && (
-          <div className="rounded-2xl p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
+          <div className="lg:col-span-7 rounded-2xl p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
             <div className="flex items-center gap-2 mb-2">
               <AlertTriangle size={14} style={{ color: "#EF4444" }} />
               <p className="font-bold" style={{ fontSize: 12, color: "#EF4444" }}>Over Budget</p>
@@ -1011,18 +1033,18 @@ export default function BudgetView({
         )}
 
         {/* Category Budgets */}
-        <div className="rounded-2xl p-4 bg-white/70 dark:bg-stone-900/60 border border-stone-200 dark:border-stone-800 text-slate-900 dark:text-slate-50" style={{ backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)" }}>
+        <div className="lg:col-span-5 rounded-2xl p-4 glass-card text-slate-900 dark:text-slate-50" style={{ backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)" }}>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <Target size={14} style={{ color: "#2563EB" }} />
+              <Target size={14} style={{ color: "#059669" }} />
               <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>Categories</p>
             </div>
             <div className="flex items-center gap-1.5">
               <button onClick={() => setShowCategorySets(true)} className="w-6 h-6 rounded-full flex items-center justify-center" style={{ backgroundColor: "rgba(99,102,241,.15)" }}>
-                <Wallet size={12} style={{ color: "#6366F1" }} />
+                <Wallet size={12} style={{ color: "#059669" }} />
               </button>
               <button onClick={() => setShowManageCategories(true)} className="w-6 h-6 rounded-full flex items-center justify-center" style={{ backgroundColor: "rgba(37,99,235,.15)" }}>
-                <Settings size={12} style={{ color: "#2563EB" }} />
+                <Settings size={12} style={{ color: "#059669" }} />
               </button>
             </div>
           </div>
@@ -1064,11 +1086,11 @@ export default function BudgetView({
         </div>
 
       {/* Transactions */}
-      <div className="mt-3">
+      <div className="mt-3 lg:col-span-12">
         <div className="flex items-center justify-between mb-3">
           <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Transactions</p>
-          <button onClick={() => setShowAddTransaction(true)} className="flex items-center gap-1 px-3 py-1.5 rounded-full" style={{ backgroundColor: "rgba(37,99,235,.15)" }}>
-            <Plus size={12} style={{ color: "#2563EB" }} />
+          <button onClick={() => setShowAddTransaction(true)} className="flex items-center gap-1 px-3 py-1.5 rounded-full" style={{ backgroundColor: "rgba(5,150,105,.15)" }}>
+            <Plus size={12} style={{ color: "#059669" }} />
             <span className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700 }}>Add</span>
           </button>
         </div>
@@ -1094,7 +1116,7 @@ export default function BudgetView({
                 <div 
                   key={t.id} 
                   onClick={() => setShowTransactionDetail(t)}
-                  className="rounded-2xl p-3.5 flex items-center justify-between bg-white/70 dark:bg-stone-900/60 border border-stone-200 dark:border-stone-800 text-slate-900 dark:text-slate-50 cursor-pointer" 
+                  className="rounded-2xl p-3.5 flex items-center justify-between glass-card-interactive cursor-pointer"
                   style={{ backdropFilter: "blur(16px)", WebkitBackdropFilter: "blur(16px)" }}
                 >
                   <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -1123,7 +1145,7 @@ export default function BudgetView({
                               </div>
                             )}
                             <span className="px-1.5 py-0.5 rounded-full" style={{ backgroundColor: "rgba(20,184,166,.15)", color: "#14B8A6", fontSize: 8, fontWeight: 700 }}>
-                              Transfer
+                              Transfer / Invest
                             </span>
                           </>
                         ) : (
@@ -1172,14 +1194,15 @@ export default function BudgetView({
           </div>
         )}
       </div>
+        </div>
       </div>
 
       {/* ─── MODALS ─────────────────────────────────────────────────────────── */}
       
       {/* Add Category Modal */}
       {showAddCategory && (
-        <div className="absolute inset-0 z-50 flex items-end" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setShowAddCategory(false)}>
-          <div className="w-full rounded-t-3xl p-5 space-y-4 glass-modal" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setShowAddCategory(false)}>
+          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-5 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center pt-2">
               <div className="w-10 h-1 rounded-full" style={{ backgroundColor: "rgba(255,255,255,.2)" }} />
             </div>
@@ -1193,15 +1216,15 @@ export default function BudgetView({
                 ))}
               </div>
             </div>
-            <button onClick={handleAddCategory} className="w-full py-4 rounded-2xl text-white font-bold text-sm" style={{ backgroundColor: "#6366F1" }}>Add Category</button>
+            <button onClick={handleAddCategory} className="w-full py-4 rounded-2xl text-white font-bold text-sm transition-all duration-200 active:scale-[0.98]" style={{ backgroundColor: "#2D5A27" }}>Add Category</button>
           </div>
         </div>
       )}
 
       {/* Add Transaction Modal */}
       {showAddTransaction && (
-        <div className="absolute inset-0 z-50 flex items-end sm:items-center justify-center" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => { setShowAddTransaction(false); setNewTransactionStep(1); }}>
-          <div className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl overflow-y-auto max-h-[85vh] sm:max-h-[90vh] p-5 space-y-4 glass-modal" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => { setShowAddTransaction(false); setNewTransactionStep(1); }}>
+          <div className="w-full max-w-lg rounded-t-3xl md:rounded-2xl overflow-y-auto max-h-[85vh] md:max-h-[90vh] p-5 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center pt-2">
               <div className="w-10 h-1 rounded-full" style={{ backgroundColor: "rgba(255,255,255,.2)" }} />
             </div>
@@ -1236,7 +1259,7 @@ export default function BudgetView({
                     style={{ backgroundColor: "rgba(20,184,166,.15)" }}
                   >
                     <ArrowRight size={24} style={{ color: "#14B8A6", marginBottom: 8 }} />
-                    <p className="text-white font-bold text-sm">Transfer</p>
+                    <p className="text-white font-bold text-sm">Transfer / Invest</p>
                     <p className="text-stone-400" style={{ fontSize: 10 }}>Between accounts</p>
                   </button>
                   <button 
@@ -1267,7 +1290,7 @@ export default function BudgetView({
                   <p className="text-stone-400" style={{ fontSize: 11, fontWeight: 600 }}>
                     {newTransactionType === "expense" && "Expense Details"}
                     {newTransactionType === "income" && "Income Details"}
-                    {newTransactionType === "transfer" && "Transfer Details"}
+                    {newTransactionType === "transfer" && "Transfer / Invest Details"}
                     {newTransactionType === "credit_payment" && "Credit Payment Details"}
                   </p>
                 </div>
@@ -1292,7 +1315,7 @@ export default function BudgetView({
                 {newTransactionType === "income" && (
                   <>
                     <div>
-                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Destination Account</p>
+                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase" }}>Destination Account</p>
                       <div className="grid grid-cols-2 gap-2">
                         {accounts
                           .filter(acc => ["checking", "savings", "hysa", "cash"].includes(acc.type))
@@ -1313,7 +1336,7 @@ export default function BudgetView({
                     </div>
 
                     <div>
-                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Category</p>
+                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase" }}>Category</p>
                       <div className="grid grid-cols-2 gap-2">
                         {currentMonthCategories.filter(cat => cat.type === "income").map(cat => (
                           <button 
@@ -1337,7 +1360,7 @@ export default function BudgetView({
                 {newTransactionType === "expense" && (
                   <>
                     <div>
-                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Account</p>
+                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase" }}>Account</p>
                       <div className="grid grid-cols-2 gap-2">
                         {accounts.map(acc => (
                           <button 
@@ -1356,7 +1379,7 @@ export default function BudgetView({
                     </div>
 
                     <div>
-                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Category</p>
+                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase" }}>Category</p>
                       <div className="grid grid-cols-2 gap-2">
                         {currentMonthCategories.filter(cat => cat.type === "expense").map(cat => (
                           <button 
@@ -1380,7 +1403,7 @@ export default function BudgetView({
                 {newTransactionType === "transfer" && (
                   <>
                     <div>
-                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Transfer From (Source)</p>
+                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase" }}>Transfer From (Source)</p>
                       <div className="grid grid-cols-2 gap-2">
                         {accounts
                           .filter(acc => acc.type !== "credit")
@@ -1402,7 +1425,7 @@ export default function BudgetView({
                     </div>
 
                     <div>
-                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Transfer To (Destination)</p>
+                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase" }}>Transfer To (Destination)</p>
                       <div className="grid grid-cols-2 gap-2">
                         {accounts
                           .filter(acc => acc.type !== "credit")
@@ -1427,7 +1450,7 @@ export default function BudgetView({
                     </div>
 
                     <div>
-                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Tag (optional)</p>
+                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase" }}>Tag (optional)</p>
                       <div className="grid grid-cols-2 gap-2">
                         {currentMonthCategories.map(cat => (
                           <button 
@@ -1451,7 +1474,7 @@ export default function BudgetView({
                 {newTransactionType === "credit_payment" && (
                   <>
                     <div>
-                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Pay From (Liquid Account)</p>
+                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase" }}>Pay From (Liquid Account)</p>
                       <div className="grid grid-cols-2 gap-2">
                         {accounts.filter(acc => acc.type !== "credit").map(acc => (
                           <button 
@@ -1470,7 +1493,7 @@ export default function BudgetView({
                     </div>
 
                     <div>
-                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>Pay To (Credit Account)</p>
+                      <p className="text-stone-500 dark:text-stone-400 mb-2" style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase" }}>Pay To (Credit Account)</p>
                       <div className="grid grid-cols-2 gap-2">
                         {accounts.filter(acc => acc.type === "credit").map(acc => (
                           <button 
@@ -1499,8 +1522,8 @@ export default function BudgetView({
                 />
                 <button 
                   onClick={handleAddTransaction} 
-                  className="w-full py-4 rounded-2xl text-white font-bold text-sm" 
-                  style={{ backgroundColor: "#6366F1" }}
+                  className="w-full py-4 rounded-2xl text-white font-bold text-sm transition-all duration-200 active:scale-[0.98]"
+                  style={{ backgroundColor: "#2D5A27" }}
                 >
                   Add Transaction
                 </button>
@@ -1512,8 +1535,8 @@ export default function BudgetView({
 
       {/* Transaction Detail Modal */}
       {showTransactionDetail && (
-        <div className="absolute inset-0 z-50 flex items-end" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setShowTransactionDetail(null)}>
-          <div className="w-full rounded-t-3xl p-5 space-y-4 glass-modal" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setShowTransactionDetail(null)}>
+          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-5 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center pt-2">
               <div className="w-10 h-1 rounded-full" style={{ backgroundColor: "rgba(255,255,255,.2)" }} />
             </div>
@@ -1540,7 +1563,7 @@ export default function BudgetView({
                   {showTransactionDetail.date}
                   {showTransactionDetail.type === "transfer" && (
                     <span className="ml-2 px-1.5 py-0.5 rounded-full" style={{ backgroundColor: "rgba(20,184,166,.15)", color: "#14B8A6", fontSize: 8, fontWeight: 700 }}>
-                      Transfer
+                      Transfer / Invest
                     </span>
                   )}
                 </p>
@@ -1557,8 +1580,8 @@ export default function BudgetView({
                   setShowTransactionDetail(null);
                   setEditingTransaction(showTransactionDetail);
                 }}
-                className="flex-1 py-3.5 rounded-2xl font-bold text-sm text-white"
-                style={{ backgroundColor: "#6366F1" }}
+                className="flex-1 py-3.5 rounded-2xl font-bold text-sm text-white transition-all duration-200 active:scale-[0.98]"
+                style={{ backgroundColor: "#2D5A27" }}
               >
                 Edit Transaction
               </button>
@@ -1580,8 +1603,8 @@ export default function BudgetView({
 
       {/* Manage Categories Modal */}
       {showManageCategories && (
-        <div className="absolute inset-0 z-50 flex items-end" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setShowManageCategories(false)}>
-          <div className="w-full rounded-t-3xl p-5 space-y-4 glass-modal" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setShowManageCategories(false)}>
+          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-5 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center pt-2">
               <div className="w-10 h-1 rounded-full" style={{ backgroundColor: "rgba(255,255,255,.2)" }} />
             </div>
@@ -1623,7 +1646,7 @@ export default function BudgetView({
                       <button 
                         onClick={() => handleAddCategoryToMonth(cat.id, 0)}
                         className="px-3 py-1.5 rounded-xl text-xs font-bold"
-                        style={{ backgroundColor: "rgba(37,99,235,.2)", color: "#2563EB" }}
+                        style={{ backgroundColor: "rgba(5,150,105,.2)", color: "#059669" }}
                       >
                         Add
                       </button>
@@ -1675,8 +1698,8 @@ export default function BudgetView({
 
       {/* Category Group Sets Modal */}
       {showCategoryGroupSets && (
-        <div className="absolute inset-0 z-50 flex items-end" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setShowCategorySets(false)}>
-          <div className="w-full rounded-t-3xl p-5 space-y-4 glass-modal" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setShowCategorySets(false)}>
+          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-5 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center pt-2">
               <div className="w-10 h-1 rounded-full" style={{ backgroundColor: "rgba(255,255,255,.2)" }} />
             </div>
@@ -1726,8 +1749,8 @@ export default function BudgetView({
 
       {/* Accounts Modal */}
       {showAccounts && (
-        <div className="absolute inset-0 z-50 flex items-end" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setShowAccounts(false)}>
-          <div className="w-full rounded-t-3xl p-5 space-y-4 glass-modal" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setShowAccounts(false)}>
+          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-5 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center pt-2">
               <div className="w-10 h-1 rounded-full" style={{ backgroundColor: "rgba(255,255,255,.2)" }} />
             </div>
@@ -1771,7 +1794,7 @@ export default function BudgetView({
               {newAccountType === "credit" && (
                 <input type="number" className="w-full rounded-xl px-4 py-3 text-stone-900 text-sm outline-none border border-stone-200 bg-white/80 mb-3" placeholder="Credit limit ($)" value={newAccountCreditLimit} onChange={e => setNewAccountCreditLimit(e.target.value)} />
               )}
-              <button onClick={handleAddAccount} className="w-full py-4 rounded-2xl text-white font-bold text-sm" style={{ backgroundColor: "#6366F1" }}>Add Account</button>
+              <button onClick={handleAddAccount} className="w-full py-4 rounded-2xl text-white font-bold text-sm transition-all duration-200 active:scale-[0.98]" style={{ backgroundColor: "#2D5A27" }}>Add Account</button>
             </div>
           </div>
         </div>
@@ -1779,8 +1802,8 @@ export default function BudgetView({
 
       {/* Account Detail Modal */}
       {selectedAccount && (
-        <div className="absolute inset-0 z-50 flex items-end" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setSelectedAccount(null)}>
-          <div className="w-full rounded-t-3xl p-5 space-y-4 glass-modal" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setSelectedAccount(null)}>
+          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-5 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center pt-2">
               <div className="w-10 h-1 rounded-full" style={{ backgroundColor: "rgba(255,255,255,.2)" }} />
             </div>
@@ -1861,7 +1884,7 @@ export default function BudgetView({
                   onUpdateAccount({ ...selectedAccount, name: newName.trim() });
                 }
               }}
-              className="w-full py-3.5 rounded-2xl font-bold text-sm"
+              className="w-full py-3.5 rounded-2xl font-bold text-sm text-white"
               style={{ backgroundColor: "rgba(99,102,241,.12)", color: "#818CF8", outline: "1px solid rgba(99,102,241,.25)" }}
             >
               Edit Account
@@ -1872,8 +1895,8 @@ export default function BudgetView({
 
       {/* Transaction Edit/Delete Modal */}
       {editingTransaction && (
-        <div className="absolute inset-0 z-50 flex items-end" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setEditingTransaction(null)}>
-          <div className="w-full rounded-t-3xl p-5 space-y-4 glass-modal" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center" style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }} onClick={() => setEditingTransaction(null)}>
+          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-5 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center pt-2">
               <div className="w-10 h-1 rounded-full" style={{ backgroundColor: "rgba(255,255,255,.2)" }} />
             </div>
@@ -1920,8 +1943,8 @@ export default function BudgetView({
                 onClick={() => {
                   handleUpdateTransaction(editingTransaction);
                 }}
-                className="flex-1 py-3.5 rounded-2xl font-bold text-sm text-white"
-                style={{ backgroundColor: "#6366F1" }}
+                className="flex-1 py-3.5 rounded-2xl font-bold text-sm text-white transition-all duration-200 active:scale-[0.98]"
+                style={{ backgroundColor: "#2D5A27" }}
               >
                 Save Changes
               </button>

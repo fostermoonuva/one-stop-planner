@@ -2,10 +2,11 @@ import {
   Dumbbell, Wallet,
   Check, Calendar, Target, Play,
   ChevronLeft, ChevronRight,
+  Flame, Plus, ArrowRight,
 } from "lucide-react";
 import type {
   CalEvent, CalTask, CalMeal, CalWorkout, CalGoal, GoalLog,
-  Group, ActiveWO, Subtask, DetailKind,
+  Group, ActiveWO, Subtask, DetailKind, ModalKind, Screen,
 } from "../app/App";
 import type { BudgetCategory, BudgetTransaction } from "./BudgetView";
 import {
@@ -31,6 +32,8 @@ export interface ExecutiveCommandCenterProps {
   goalLogs: GoalLog[];
   toggleGoalLog: (goalId: string, date: Date) => void;
   onDetail: (kind: DetailKind, id: string) => void;
+  onModal?: (m: ModalKind) => void;
+  onNavigate?: (s: Screen) => void;
   username: string;
   budgetCategories: BudgetCategory[];
   budgetTransactions: BudgetTransaction[];
@@ -38,12 +41,16 @@ export interface ExecutiveCommandCenterProps {
 
 // ─── Progress Ring ─────────────────────────────────────────────────────────────
 
-function ProgressRing({ pct, color, label, subtitle }: {
-  pct: number; color: string; label: string; subtitle: string;
+function ProgressRing({ pct, color, label, subtitle, onClick }: {
+  pct: number; color: string; label: string; subtitle: string; onClick?: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center" style={{ width: 88 }}>
-      <svg viewBox="0 0 36 36" style={{ width: 56, height: 56 }}>
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex flex-col items-center rounded-2xl p-3 glass-card-interactive cursor-pointer hover:border-black/15 dark:hover:border-white/15 active:scale-[0.98] transition-all duration-200"
+    >
+      <svg viewBox="0 0 36 36" style={{ width: 52, height: 52 }}>
         <path
           d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
           fill="none" stroke="rgba(28,36,33,.08)" strokeWidth="3.5"
@@ -55,11 +62,11 @@ function ProgressRing({ pct, color, label, subtitle }: {
           strokeDasharray={`${pct},100`} strokeLinecap="round"
         />
         <text x="18" y="20.5" fontSize="7" textAnchor="middle"
-          className="dark:fill-[#F0F4F2]" fill="#1C2421" fontWeight={700}>{pct}%</text>
+          className="fill-[#141715] dark:fill-[#F4F6F5] tabular-nums" fontWeight={700}>{pct}%</text>
       </svg>
-      <p className="dark:text-[#6E8C7D]" style={{ fontSize: 11, color: "#52605B", marginTop: 6, fontWeight: 700 }}>{label}</p>
-      <p className="dark:text-[#6E8C7D]" style={{ fontSize: 11, color: "#52605B", marginTop: 2 }}>{subtitle}</p>
-    </div>
+      <p className="text-[#141715] dark:text-[#F4F6F5] font-bold text-[11px] mt-1.5">{label}</p>
+      <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums text-[11px] mt-0.5">{subtitle}</p>
+    </button>
   );
 }
 
@@ -91,13 +98,13 @@ function MacroBar({ label, value, target, color }: {
 }) {
   const pct = target > 0 ? Math.min(100, Math.round((value / target) * 100)) : 0;
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between">
-        <span className="dark:text-slate-400" style={{ fontSize: 10, color: "#475569", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em" }}>{label}</span>
-        <span className="dark:text-slate-300" style={{ fontSize: 11, color: "#475569", fontWeight: 700 }}>{value}{target > 0 ? ` / ${target}` : ""}</span>
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2 whitespace-nowrap">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A] truncate">{label}</span>
+        <span className="text-xs font-bold tabular-nums text-[#141715] dark:text-[#F4F6F5] flex-shrink-0">{value}{target > 0 ? ` / ${target}` : ""}</span>
       </div>
-      <div className="h-2 rounded-full dark:bg-white/10" style={{ backgroundColor: "rgba(28,36,33,.06)" }}>
-        <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color, minWidth: 2 }} />
+      <div className="h-2 rounded-full bg-[#F3F1EC] dark:bg-[#1E2723]">
+        <div className="h-full rounded-full transition-all duration-300" style={{ width: `${pct}%`, backgroundColor: color, minWidth: 2 }} />
       </div>
     </div>
   );
@@ -105,14 +112,14 @@ function MacroBar({ label, value, target, color }: {
 
 // ─── Subtask badge (inline, self-contained) ────────────────────────────────────
 
-function SubtaskBadge({ subtasks, accentColor = "#6366F1" }: {
+function SubtaskBadge({ subtasks, accentColor = "#0D9488" }: {
   subtasks: Subtask[] | undefined; accentColor?: string;
 }) {
   const stats = subtaskStats(subtasks);
   if (!stats) return null;
   return (
-    <span className="text-[9px] font-bold px-2 py-0.5 rounded-full flex-shrink-0"
-      style={{ backgroundColor: `${accentColor}20`, color: accentColor }}>
+    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 tabular-nums"
+      style={{ backgroundColor: `${accentColor}1F`, color: accentColor }}>
       {stats.done}/{stats.total}
     </span>
   );
@@ -126,7 +133,7 @@ export default function ExecutiveCommandCenter({
   groups, activeWorkout,
   setCalTasks,
   goalLogs, toggleGoalLog,
-  onDetail, username,
+  onDetail, onModal, onNavigate, username,
   budgetCategories, budgetTransactions,
 }: ExecutiveCommandCenterProps) {
   const now = new Date();
@@ -171,7 +178,7 @@ export default function ExecutiveCommandCenter({
     ...workoutsOnDay.map(w => ({
       id: w.id, title: w.name,
       startMin: t2m(w.startTime), endMin: t2m(w.endTime) || t2m(w.startTime) + 60,
-      type: "workout" as const, color: "#F97316", done: false,
+      type: "workout" as const, color: "#EA580C", done: false,
     })),
     ...timedTasks.filter(t => !t.done).map(t => ({
       id: t.id, title: t.title,
@@ -229,6 +236,8 @@ export default function ExecutiveCommandCenter({
     goal: g,
     streak: calculateStreak(g, goalLogs, selectedDate),
   }));
+  const dailyScore = Math.round((tasksPct + goalsPct + eventsPct) / 3);
+  const activeStreak = Math.max(0, ...calGoals.map(g => calculateStreak(g, goalLogs, selectedDate)));
 
   // ── Toggle task ──────────────────────────────────────────────────────────────
   const toggleTask = (id: string) =>
@@ -245,29 +254,26 @@ export default function ExecutiveCommandCenter({
       <div className="px-5 pt-10 pb-2 flex-shrink-0 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <button onClick={() => setSelectedDate(addDays(selectedDate, -1))}
-            className="w-8 h-8 rounded-full flex items-center justify-center dark:bg-white/10 bg-black/5"
-            style={{ backgroundColor: "rgba(28,36,33,.06)" }}>
-            <ChevronLeft size={15} className="dark:text-[#6E8C7D]" style={{ color: "#52605B" }} />
+            className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F3F1EC] dark:bg-[#1E2723] active:scale-[0.98] transition-transform">
+            <ChevronLeft size={15} className="text-[#5C6460] dark:text-[#94A09A]" />
           </button>
           <div>
-            <p className="dark:text-[#6E8C7D]" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "#52605B" }}>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">
               {DF[selectedDate.getDay()]}
             </p>
-            <h1 className="text-[#1C2421] dark:text-[#F0F4F2] font-bold leading-none" style={{ fontSize: 20 }}>
+            <h1 className="text-[#141715] dark:text-[#F4F6F5] font-bold leading-none tracking-tight" style={{ fontSize: 20 }}>
               {MF[selectedDate.getMonth()]} {selectedDate.getDate()}
             </h1>
           </div>
           <button onClick={() => setSelectedDate(addDays(selectedDate, 1))}
-            className="w-8 h-8 rounded-full flex items-center justify-center dark:bg-white/10 bg-black/5"
-            style={{ backgroundColor: "rgba(28,36,33,.06)" }}>
-            <ChevronRight size={15} className="dark:text-[#6E8C7D]" style={{ color: "#52605B" }} />
+            className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F3F1EC] dark:bg-[#1E2723] active:scale-[0.98] transition-transform">
+            <ChevronRight size={15} className="text-[#5C6460] dark:text-[#94A09A]" />
           </button>
         </div>
         <div className="flex items-center gap-2">
           {!isToday(selectedDate) && (
             <button onClick={() => setSelectedDate(todayDate())}
-              className="px-3 py-1.5 rounded-full text-xs font-bold dark:bg-[#2D5A27]/20"
-              style={{ backgroundColor: "rgba(45,90,39,.15)", color: "#2D5A27" }}>
+              className="px-3 py-1.5 rounded-full text-xs font-bold bg-[#2D5A27]/12 dark:bg-[#4ADE80]/15 text-[#2D5A27] dark:text-[#4ADE80] active:scale-[0.98] transition-transform">
               Today
             </button>
           )}
@@ -275,37 +281,66 @@ export default function ExecutiveCommandCenter({
       </div>
 
       {/* Greeting */}
-      <div className="px-5 pb-1 flex-shrink-0">
-        <p className="text-[#1C2421] dark:text-[#F0F4F2] font-bold" style={{ fontSize: 18 }}>
-          {greeting}, {username}
+      <div className="px-5 pb-2 flex-shrink-0">
+        <p className="text-[#141715] dark:text-[#F4F6F5] font-bold tracking-tight" style={{ fontSize: 18 }}>
+          {greeting}, <span className="capitalize">{username}</span>
         </p>
       </div>
 
+      {/* ── Daily Momentum Strip ── */}
+      <div className="px-5 pb-3 flex-shrink-0 flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#2D5A27]/10 dark:bg-[#4ADE80]/15 text-[#2D5A27] dark:text-[#4ADE80] text-xs font-semibold tabular-nums">
+          Daily Score: {dailyScore}%
+        </span>
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EA580C]/10 text-[#EA580C] dark:text-[#FB923C] text-xs font-semibold tabular-nums">
+          <Flame size={13} />
+          {activeStreak}d streak
+        </span>
+      </div>
+
       {/* ── Metric Rings ── */}
-      <div className="px-4 pb-2 flex-shrink-0">
-        <div className="flex items-center gap-4 px-1">
-          <ProgressRing pct={tasksPct} color="#78716C" label="Tasks" subtitle={`${completedTasks}/${totalTasks}`} />
-          <ProgressRing pct={goalsPct} color="#78716C" label="Goals" subtitle={`${completedGoals}/${activeGoals}`} />
-          <ProgressRing pct={eventsPct} color="#2D5A27" label="Events" subtitle={`${passedEvents}/${eventCount}`} />
+      <div className="px-4 pb-3 flex-shrink-0">
+        <div className="grid grid-cols-3 gap-3 max-w-sm">
+          <ProgressRing
+            pct={tasksPct}
+            color="var(--color-task)"
+            label="Tasks"
+            subtitle={`${completedTasks}/${totalTasks}`}
+            onClick={() => totalTasks === 0 ? onModal?.("task") : onNavigate?.("calendar")}
+          />
+          <ProgressRing
+            pct={goalsPct}
+            color="var(--color-goal)"
+            label="Goals"
+            subtitle={`${completedGoals}/${activeGoals}`}
+            onClick={() => activeGoals === 0 ? onModal?.("goal") : onNavigate?.("goals")}
+          />
+          <ProgressRing
+            pct={eventsPct}
+            color="var(--color-event)"
+            label="Events"
+            subtitle={`${passedEvents}/${eventCount}`}
+            onClick={() => eventCount === 0 ? onModal?.("event") : onNavigate?.("calendar")}
+          />
         </div>
       </div>
 
-      {/* ── Two-Column Dashboard ── */}
-      <div className="flex-1 overflow-y-auto px-4 pb-24 space-y-4" style={{ scrollbarWidth: "none" }}>
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+      {/* ── Responsive Bento Grid Dashboard ── */}
+      <div className="flex-1 overflow-y-auto px-4 pb-4 md:pb-6 space-y-4" style={{ scrollbarWidth: "none" }}>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5 items-start">
 
           {/* ── Left Column (Main Focus) ── */}
-          <div className="lg:col-span-3 space-y-4">
+          <div className="md:col-span-1 lg:col-span-7 space-y-5">
 
             {/* Up Next Card */}
             <div className="rounded-2xl p-4 glass-card-interactive">
-              <p className="dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "#475569" }}>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">
                 Up Next
               </p>
               {nextItem ? (
                 <div className="mt-2 flex items-center gap-3">
                   <div className="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center"
-                    style={{ backgroundColor: `${nextItem.color}20` }}>
+                    style={{ backgroundColor: `${nextItem.color}1F` }}>
                     {nextItem.type === "event" ? (
                       <Calendar size={15} style={{ color: nextItem.color }} />
                     ) : nextItem.type === "workout" ? (
@@ -315,35 +350,44 @@ export default function ExecutiveCommandCenter({
                     )}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-900 dark:text-slate-50">{nextItem.title}</p>
-                    <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 11, marginTop: 2 }}>
+                    <p className="text-sm font-medium text-[#141715] dark:text-[#F4F6F5]">{nextItem.title}</p>
+                    <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 11, marginTop: 2 }}>
                       {m2d(nextItem.startMin)} – {m2d(nextItem.endMin)} · {nextItem.type}
                     </p>
                   </div>
                   <button
                     onClick={() => onDetail(nextItem.type === "event" ? "event" : nextItem.type === "workout" ? "workout" : "task", nextItem.id)}
-                    className="px-2.5 py-1.5 rounded-xl text-xs font-bold"
-                    style={{ backgroundColor: `${nextItem.color}20`, color: nextItem.color }}>
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold active:scale-[0.98] transition-transform"
+                    style={{ backgroundColor: `${nextItem.color}1F`, color: nextItem.color }}>
                     Open
                   </button>
                 </div>
               ) : (
-                <div className="mt-3 flex flex-col items-center justify-center h-24 gap-2">
-                  <Calendar size={24} className="text-slate-500 dark:text-slate-400" style={{ color: "#475569" }} />
-                  <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 12 }}>Nothing coming up next</p>
+                <div className="mt-3 flex flex-col items-center justify-center py-4 gap-2.5 text-center">
+                  <div className="w-9 h-9 rounded-full flex items-center justify-center bg-[#2563EB]/10">
+                    <Calendar size={18} className="text-[#2563EB] dark:text-[#60A5FA]" />
+                  </div>
+                  <p className="text-[#5C6460] dark:text-[#94A09A] text-xs">Nothing coming up next</p>
+                  <button
+                    type="button"
+                    onClick={() => onModal?.("event")}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] active:scale-[0.98] transition-all duration-200"
+                  >
+                    <Plus size={13} /> Schedule Event
+                  </button>
                 </div>
               )}
             </div>
 
             {/* Today's Highlights */}
             <div className="rounded-2xl p-4 glass-card">
-              <p className="dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "#475569" }}>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">
                 Today's Highlights
               </p>
               {(remainingTasks.length === 0 && remainingEvents.length === 0 && remainingWorkouts.length === 0 && remainingGoals.length === 0) ? (
                 <div className="mt-3 flex flex-col items-center justify-center h-20 gap-2">
-                  <Check size={20} style={{ color: "#10B981" }} />
-                  <p style={{ fontSize: 12, color: "#10B981", fontWeight: 600 }}>All caught up!</p>
+                  <Check size={20} className="text-[#059669] dark:text-[#34D399]" />
+                  <p className="text-xs font-semibold text-[#059669] dark:text-[#34D399]">All caught up!</p>
                 </div>
               ) : (
                 <div className="mt-2 space-y-2">
@@ -354,7 +398,7 @@ export default function ExecutiveCommandCenter({
                       style={{ cursor: "pointer" }}>
                       <button
                         onClick={e => { e.stopPropagation(); toggleTask(t.id); }}
-                        className="w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0"
+                        className="w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 active:scale-[0.98] transition-transform"
                         style={{
                           borderColor: gColor(groups, t.groupId),
                           backgroundColor: t.done ? gColor(groups, t.groupId) : "transparent",
@@ -362,13 +406,13 @@ export default function ExecutiveCommandCenter({
                         {t.done && <Check size={10} className="text-white" />}
                       </button>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-900 dark:text-slate-50"
+                        <p className="text-sm font-medium text-[#141715] dark:text-[#F4F6F5]"
                           style={{ textDecoration: t.done ? "line-through" : "none" }}>{t.title}</p>
                       </div>
                       <SubtaskBadge subtasks={t.subtasks} accentColor={gColor(groups, t.groupId)} />
                       {t.groupId && (
-                        <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
-                          style={{ backgroundColor: `${gColor(groups, t.groupId)}20`, color: gColor(groups, t.groupId) }}>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
+                          style={{ backgroundColor: `${gColor(groups, t.groupId)}1F`, color: gColor(groups, t.groupId) }}>
                           {gName(groups, t.groupId)}
                         </span>
                       )}
@@ -383,14 +427,14 @@ export default function ExecutiveCommandCenter({
                       <div className="w-4 h-4 rounded-full flex-shrink-0"
                         style={{ backgroundColor: gColor(groups, e.groupId) }} />
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-900 dark:text-slate-50">{e.title}</p>
-                        <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, marginTop: 1 }}>
+                        <p className="text-sm font-medium text-[#141715] dark:text-[#F4F6F5]">{e.title}</p>
+                        <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10, marginTop: 1 }}>
                           {m2d(t2m(e.startTime))} – {m2d(t2m(e.endTime))}
                         </p>
                       </div>
                       {e.groupId && (
-                        <span className="text-[9px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
-                          style={{ backgroundColor: `${gColor(groups, e.groupId)}20`, color: gColor(groups, e.groupId) }}>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
+                          style={{ backgroundColor: `${gColor(groups, e.groupId)}1F`, color: gColor(groups, e.groupId) }}>
                           {gName(groups, e.groupId)}
                         </span>
                       )}
@@ -402,10 +446,10 @@ export default function ExecutiveCommandCenter({
                     <div key={w.id} onClick={() => onDetail("workout", w.id)}
                       className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left glass-card-interactive"
                       style={{ cursor: "pointer" }}>
-                      <div className="w-4 h-4 rounded-full flex-shrink-0" style={{ backgroundColor: "#F97316" }} />
+                      <div className="w-4 h-4 rounded-full flex-shrink-0 bg-[#EA580C] dark:bg-[#FB923C]" />
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-900 dark:text-slate-50">{w.name}</p>
-                        <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, marginTop: 1 }}>
+                        <p className="text-sm font-medium text-[#141715] dark:text-[#F4F6F5]">{w.name}</p>
+                        <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10, marginTop: 1 }}>
                           {m2d(t2m(w.startTime))} – {m2d(t2m(w.endTime))}
                         </p>
                       </div>
@@ -419,14 +463,14 @@ export default function ExecutiveCommandCenter({
                       style={{ cursor: "pointer" }}>
                       <Target size={14} style={{ color: gColor(groups, g.groupId) }} />
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-900 dark:text-slate-50">{g.title}</p>
-                        <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, marginTop: 1 }}>
+                        <p className="text-sm font-medium text-[#141715] dark:text-[#F4F6F5]">{g.title}</p>
+                        <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10, marginTop: 1 }}>
                           {g.amount} {g.unit} · {g.days.map(d => DS[d]).join(", ")}
                         </p>
                       </div>
                       <button
                         onClick={e => { e.stopPropagation(); toggleGoalLog(g.id, selectedDate); }}
-                        className="w-6 h-6 rounded-full border-2 flex items-center justify-center"
+                        className="w-6 h-6 rounded-full border-2 flex items-center justify-center transition-transform duration-200 active:scale-[0.98]"
                         style={{ borderColor: gColor(groups, g.groupId) }}>
                         <Check size={10} className="text-white" style={{ display: "none" }} />
                       </button>
@@ -435,108 +479,41 @@ export default function ExecutiveCommandCenter({
                 </div>
               )}
             </div>
-
-            {/* Budget Highlights */}
-            <div className="rounded-2xl p-4 glass-card">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Wallet size={14} style={{ color: "#2563EB" }} />
-                  <p className="dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "#475569" }}>
-                    Budget This Month
-                  </p>
-                </div>
-              </div>
-
-              {/* Summary */}
-              <div className="grid grid-cols-3 gap-2 mb-3">
-                <div className="rounded-xl p-2.5" style={{ backgroundColor: "rgba(15,23,42,.03)" }}>
-                  <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 9, marginBottom: 2 }}>Budget</p>
-                  <p className="font-bold" style={{ color: "#2563EB", fontSize: 14 }}>${totalBudget.toFixed(0)}</p>
-                </div>
-                <div className="rounded-xl p-2.5" style={{ backgroundColor: "rgba(15,23,42,.03)" }}>
-                  <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 9, marginBottom: 2 }}>Spent</p>
-                  <p className="font-bold" style={{ color: "#E11D48", fontSize: 14 }}>${totalSpent.toFixed(0)}</p>
-                </div>
-                <div className="rounded-xl p-2.5" style={{ backgroundColor: "rgba(15,23,42,.03)" }}>
-                  <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 9, marginBottom: 2 }}>Left</p>
-                  <p className="font-bold" style={{ color: totalRemaining >= 0 ? "#059669" : "#EF4444", fontSize: 14 }}>${totalRemaining.toFixed(0)}</p>
-                </div>
-              </div>
-
-              {/* Category Breakdown */}
-              {budgetCategories.length === 0 ? (
-                <div className="text-center py-4">
-                  <Wallet size={24} style={{ color: "#475569", marginBottom: 6 }} />
-                  <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 11 }}>No budget categories yet</p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {categorySpending.map(cat => (
-                    <div key={cat.id} className="rounded-xl p-2.5" style={{ backgroundColor: "rgba(15,23,42,.03)" }}>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <div className="flex items-center gap-2">
-                          <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: cat.color }} />
-                          <span className="text-slate-900 dark:text-slate-50 text-xs font-semibold">{cat.name}</span>
-                        </div>
-                        <span className="text-slate-500 dark:text-slate-400 text-xs font-bold">
-                          ${cat.spent.toFixed(0)} / ${cat.monthlyCap.toFixed(0)}
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 rounded-full" style={{ backgroundColor: "rgba(15,23,42,.06)" }}>
-                        <div
-                          className="h-1.5 rounded-full transition-all"
-                          style={{
-                            width: `${cat.percent}%`,
-                            backgroundColor: cat.spent > cat.monthlyCap ? "#EF4444" : cat.color
-                          }}
-                        />
-                      </div>
-                      <p className="text-right mt-1 text-slate-500 dark:text-slate-400" style={{ fontSize: 9 }}>
-                        {cat.remaining >= 0 ? `${cat.remaining.toFixed(0)} left` : `${Math.abs(cat.remaining).toFixed(0)} over`}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
           </div>
 
           {/* ── Right Column (Life Snapshot) ── */}
-          <div className="lg:col-span-2 space-y-4">
+          <div className="md:col-span-1 lg:col-span-5 space-y-5">
 
             {/* Fitness & Nutrition */}
             <div className="rounded-2xl p-4 glass-card">
-              <p className="dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "#475569" }}>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">
                 Fitness & Nutrition
               </p>
 
               {/* Workout */}
               <div className="mt-3">
                 {activeWorkout ? (
-                  <div className="rounded-xl p-3 flex items-center gap-3"
-                    style={{ backgroundColor: "rgba(249,115,22,.1)", outline: "1px solid rgba(249,115,22,.25)" }}>
-                    <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"
-                      style={{ backgroundColor: "rgba(249,115,22,.2)" }}>
-                      <Dumbbell size={14} style={{ color: "#F97316" }} />
+                  <div className="rounded-xl p-3 flex items-center gap-3 bg-[#EA580C]/10 border border-[#EA580C]/25">
+                    <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 bg-[#EA580C]/15">
+                      <Dumbbell size={14} className="text-[#EA580C] dark:text-[#FB923C]" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-slate-900 dark:text-slate-50 font-semibold text-sm truncate">{activeWorkout.name}</p>
-                      <p style={{ fontSize: 10, color: "#E11D48" }}>In progress · {activeWorkout.exercises.length} exercises</p>
+                      <p className="text-[#141715] dark:text-[#F4F6F5] font-semibold text-sm truncate">{activeWorkout.name}</p>
+                      <p className="text-[10px] font-medium text-[#EA580C] dark:text-[#FB923C] tabular-nums">In progress · {activeWorkout.exercises.length} exercises</p>
                     </div>
-                    <Play size={12} style={{ color: "#F97316" }} />
+                    <Play size={12} className="text-[#EA580C] dark:text-[#FB923C]" />
                   </div>
                 ) : todaysWorkout && !activeWorkout && (
-                  <div className="rounded-xl p-3 flex items-center gap-3" style={{ backgroundColor: "rgba(249,115,22,.08)" }}>
-                    <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"
-                      style={{ backgroundColor: "rgba(249,115,22,.15)" }}>
-                      <Dumbbell size={14} style={{ color: "#F97316" }} />
+                  <div className="rounded-xl p-3 flex items-center gap-3 bg-[#EA580C]/10">
+                    <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 bg-[#EA580C]/15">
+                      <Dumbbell size={14} className="text-[#EA580C] dark:text-[#FB923C]" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-slate-900 dark:text-slate-50 font-semibold text-sm truncate">
+                      <p className="text-[#141715] dark:text-[#F4F6F5] font-semibold text-sm truncate">
                         {workoutsOnDay.length > 0 ? workoutsOnDay[0].name : "No workout today"}
                       </p>
                       {workoutsOnDay.length > 0 && (
-                        <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10 }}>
+                        <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10 }}>
                           {m2d(t2m(workoutsOnDay[0].startTime))} – {m2d(t2m(workoutsOnDay[0].endTime))}
                         </p>
                       )}
@@ -544,31 +521,52 @@ export default function ExecutiveCommandCenter({
                   </div>
                 )}
                 {!activeWorkout && workoutsOnDay.length === 0 && (
-                  <div className="rounded-xl p-3 flex items-center gap-3" style={{ backgroundColor: "rgba(225,29,72,.05)" }}>
-                    <Dumbbell size={14} style={{ color: "#E11D48" }} />
-                    <span className="text-slate-500 dark:text-slate-400" style={{ fontSize: 12 }}>No workout logged for today</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onModal?.("meal")}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold bg-[#F3F1EC] dark:bg-[#1E2723] text-[#141715] dark:text-[#F4F6F5] border border-black/[0.06] dark:border-white/[0.08] hover:border-black/15 dark:hover:border-white/15 active:scale-[0.98] transition-all duration-200"
+                    >
+                      <Plus size={13} className="text-[#EA580C] dark:text-[#FB923C]" /> Log Meal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onModal?.("startWorkout")}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] active:scale-[0.98] transition-all duration-200"
+                    >
+                      <Play size={12} fill="currentColor" /> Start Workout
+                    </button>
                   </div>
                 )}
               </div>
 
               {/* Nutrition bars */}
               <div className="mt-4 space-y-3">
-                <MacroBar label="Calories" value={totCal} target={CAL_TARGET} color="#D97706" />
-                <MacroBar label="Protein"  value={totPro}  target={PRO_TARGET}  color="#0284C7" />
-                <MacroBar label="Carbs"    value={totCarb} target={CARB_TARGET} color="#2563EB" />
-                <MacroBar label="Fat"      value={totFat}  target={FAT_TARGET}  color="#E11D48" />
+                <MacroBar label="Calories" value={totCal} target={CAL_TARGET} color="var(--color-meal)" />
+                <MacroBar label="Protein"  value={totPro}  target={PRO_TARGET}  color="var(--color-task)" />
+                <MacroBar label="Carbs"    value={totCarb} target={CARB_TARGET} color="var(--color-event)" />
+                <MacroBar label="Fat"      value={totFat}  target={FAT_TARGET}  color="var(--color-goal)" />
               </div>
             </div>
 
             {/* Habit Streaks */}
             <div className="rounded-2xl p-4 glass-card">
-              <p className="dark:text-slate-400" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "#475569" }}>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">
                 Habit Streaks
               </p>
               {todayGoalsWithStreak.length === 0 ? (
-                <div className="mt-3 flex flex-col items-center justify-center h-20 gap-2">
-                  <Target size={20} className="text-slate-500 dark:text-slate-400" style={{ color: "#475569" }} />
-                  <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 12 }}>No daily goals for today</p>
+                <div className="mt-3 flex flex-col items-center justify-center py-4 gap-2.5 text-center">
+                  <div className="w-9 h-9 rounded-full flex items-center justify-center bg-[#7C3AED]/10">
+                    <Target size={18} className="text-[#7C3AED] dark:text-[#A78BFA]" />
+                  </div>
+                  <p className="text-[#5C6460] dark:text-[#94A09A] text-xs">No daily goals for today</p>
+                  <button
+                    type="button"
+                    onClick={() => onModal?.("goal")}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] active:scale-[0.98] transition-all duration-200"
+                  >
+                    <Plus size={13} /> Add Daily Goal
+                  </button>
                 </div>
               ) : (
                 <div className="mt-2 space-y-2">
@@ -580,26 +578,28 @@ export default function ExecutiveCommandCenter({
                          className="flex items-center justify-between rounded-xl px-3 py-2.5 glass-card-interactive"
                          style={{ cursor: "pointer", opacity: logged ? 0.7 : 1 }}>
                          <div className="flex items-center gap-2.5 min-w-0">
-                           <div className="w-6 h-6 rounded-full flex-shrink-0" style={{ backgroundColor: `${c}25` }} />
+                           <div className="w-6 h-6 rounded-full flex-shrink-0" style={{ backgroundColor: `${c}20` }} />
                            <div className="flex-1 min-w-0">
-                             <p className="text-slate-900 dark:text-slate-50 font-semibold text-sm truncate"
+                             <p className="text-[#141715] dark:text-[#F4F6F5] font-semibold text-sm truncate"
                                style={{ textDecoration: logged ? "line-through" : "none" }}>{goal.title}</p>
-                             <p className="text-slate-500 dark:text-slate-400" style={{ fontSize: 10, marginTop: 1 }}>
+                             <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10, marginTop: 1 }}>
                                {goal.amount} {goal.unit}
                              </p>
                            </div>
                          </div>
                          <div className="flex items-center gap-2 flex-shrink-0">
                            {streak > 0 && (
-                             <span className="text-xs font-bold" style={{ color: "#F59E0B" }}>
-                               🔥 {streak} Day{streak !== 1 ? "s" : ""}
+                             <span className="inline-flex items-center gap-1 text-xs font-bold tabular-nums px-2 py-0.5 rounded-full bg-[#EA580C]/10 text-[#EA580C] dark:text-[#FB923C]">
+                               <Flame size={11} /> {streak}d
                              </span>
                            )}
                            <button
+                             type="button"
+                             aria-label={logged ? `Uncheck ${goal.title}` : `Complete ${goal.title}`}
                              onClick={e => { e.stopPropagation(); toggleGoalLog(goal.id, selectedDate); }}
-                             className="w-6 h-6 rounded-full border-2 flex items-center justify-center"
+                             className="w-7 h-7 rounded-full border-2 flex items-center justify-center transition-transform duration-200 active:scale-[0.98]"
                              style={{ borderColor: c, backgroundColor: logged ? c : "transparent" }}>
-                             {logged && <Check size={10} className="text-white" />}
+                             {logged ? <Check size={12} className="text-white" /> : <span className="w-2 h-2 rounded-full" style={{ backgroundColor: `${c}45` }} />}
                            </button>
                          </div>
                        </div>
@@ -609,6 +609,80 @@ export default function ExecutiveCommandCenter({
               )}
             </div>
 
+            {/* Budget Highlights */}
+            <div className="rounded-2xl p-4 glass-card">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-full flex items-center justify-center bg-[#059669]/12">
+                    <Wallet size={13} className="text-[#059669] dark:text-[#34D399]" />
+                  </div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">
+                    Budget This Month
+                  </p>
+                </div>
+              </div>
+
+              {/* Summary */}
+              <div className="grid grid-cols-3 gap-2 mb-3">
+                <div className="rounded-xl p-2.5 bg-[#F3F1EC] dark:bg-[#1E2723]">
+                  <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 10, marginBottom: 2 }}>Budget</p>
+                  <p className="font-bold tabular-nums text-[#059669] dark:text-[#34D399]" style={{ fontSize: 14 }}>${totalBudget.toFixed(0)}</p>
+                </div>
+                <div className="rounded-xl p-2.5 bg-[#F3F1EC] dark:bg-[#1E2723]">
+                  <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 10, marginBottom: 2 }}>Spent</p>
+                  <p className="font-bold tabular-nums text-[#DC2626] dark:text-[#F87171]" style={{ fontSize: 14 }}>${totalSpent.toFixed(0)}</p>
+                </div>
+                <div className="rounded-xl p-2.5 bg-[#F3F1EC] dark:bg-[#1E2723]">
+                  <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 10, marginBottom: 2 }}>Left</p>
+                  <p className={`font-bold tabular-nums ${totalRemaining >= 0 ? "text-[#059669] dark:text-[#34D399]" : "text-[#DC2626] dark:text-[#F87171]"}`} style={{ fontSize: 14 }}>${totalRemaining.toFixed(0)}</p>
+                </div>
+              </div>
+
+              {/* Category Breakdown */}
+              {budgetCategories.length === 0 || totalBudget === 0 ? (
+                <div className="text-center py-4 flex flex-col items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-full flex items-center justify-center bg-[#059669]/10">
+                    <Wallet size={18} className="text-[#059669] dark:text-[#34D399]" />
+                  </div>
+                  <p className="text-[#5C6460] dark:text-[#94A09A] text-xs">No budget categories yet</p>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate?.("budget")}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] active:scale-[0.98] transition-all duration-200"
+                  >
+                    Set Up Budget <ArrowRight size={13} />
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {categorySpending.map(cat => (
+                    <div key={cat.id} className="rounded-xl p-2.5 bg-[#F3F1EC] dark:bg-[#1E2723]">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <div className="flex items-center gap-2">
+                          <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: cat.color }} />
+                          <span className="text-[#141715] dark:text-[#F4F6F5] text-xs font-semibold">{cat.name}</span>
+                        </div>
+                        <span className="text-[#5C6460] dark:text-[#94A09A] text-xs font-bold tabular-nums">
+                          ${cat.spent.toFixed(0)} / ${cat.monthlyCap.toFixed(0)}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-black/[0.06] dark:bg-white/10">
+                        <div
+                          className="h-1.5 rounded-full transition-all"
+                          style={{
+                            width: `${cat.percent}%`,
+                            backgroundColor: cat.spent > cat.monthlyCap ? "#DC2626" : cat.color
+                          }}
+                        />
+                      </div>
+                      <p className="text-right mt-1 text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10 }}>
+                        {cat.remaining >= 0 ? `$${cat.remaining.toFixed(0)} left` : `$${Math.abs(cat.remaining).toFixed(0)} over`}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
