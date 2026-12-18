@@ -1,14 +1,30 @@
+import { useState, useEffect, useRef } from "react";
 import {
   Dumbbell, Wallet,
   Check, Calendar, Target, Play,
   ChevronLeft, ChevronRight,
   Flame, Plus, ArrowRight,
+  Sparkles, Sun, Moon, Clock, X,
 } from "lucide-react";
 import type {
   CalEvent, CalTask, CalMeal, CalWorkout, CalGoal, GoalLog,
   Group, ActiveWO, Subtask, DetailKind, ModalKind, Screen,
 } from "../app/App";
-import type { BudgetCategory, BudgetTransaction } from "./BudgetView";
+import type {
+  BudgetCategory,
+  BudgetTransaction,
+  MonthlyBudgetCategory,
+  Category,
+  Account,
+} from "./BudgetView";
+import {
+  getDailyBrief,
+  detectCrossDomainTrends,
+  getActiveDismissedIds,
+  dismissInsight,
+  type InsightsDataset,
+  type LoadRating,
+} from "../lib/insightsEngine";
 import {
   dKey, isToday, t2m, m2d, addDays, todayDate,
   eventApplies, taskApplies, goalApplies,
@@ -37,35 +53,51 @@ export interface ExecutiveCommandCenterProps {
   username: string;
   budgetCategories: BudgetCategory[];
   budgetTransactions: BudgetTransaction[];
+  monthlyBudgetCategories?: MonthlyBudgetCategory[];
+  categories?: Category[];
+  accounts?: Account[];
+  dismissedInsightIds?: string[];
+  onDismissInsight?: (id: string) => void;
+  onOpenInsights?: () => void;
+  onRolloverTasksToTomorrow?: (taskIds: string[]) => void;
+  introComplete?: boolean;
 }
 
 // ─── Progress Ring ─────────────────────────────────────────────────────────────
 
-function ProgressRing({ pct, color, label, subtitle, onClick }: {
-  pct: number; color: string; label: string; subtitle: string; onClick?: () => void;
+function ProgressRing({ pct, color, label, subtitle, icon: Icon, onClick, animateReady = true }: {
+  pct: number; color: string; label: string; subtitle: string; icon: React.ElementType; onClick?: () => void; animateReady?: boolean;
 }) {
+  const clampedPct = Math.max(0, Math.min(100, pct));
+  const dashOffset = animateReady ? 100 - clampedPct : 100;
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex flex-col items-center rounded-2xl p-3 glass-card-interactive cursor-pointer hover:border-black/15 dark:hover:border-white/15 active:scale-[0.98] transition-all duration-200"
+      className="group flex flex-col items-center py-2 px-2 rounded-2xl cursor-pointer hover:bg-[#F7F3EC]/70 dark:hover:bg-[#26303D]/60 active:scale-[0.97] transition-all duration-150"
     >
-      <svg viewBox="0 0 36 36" style={{ width: 52, height: 52 }}>
-        <path
-          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-          fill="none" stroke="rgba(28,36,33,.08)" strokeWidth="3.5"
-          className="dark:stroke-white/10"
-        />
-        <path
-          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-          fill="none" stroke={color} strokeWidth="3.5"
-          strokeDasharray={`${pct},100`} strokeLinecap="round"
-        />
-        <text x="18" y="20.5" fontSize="7" textAnchor="middle"
-          className="fill-[#141715] dark:fill-[#F4F6F5] tabular-nums" fontWeight={700}>{pct}%</text>
-      </svg>
-      <p className="text-[#141715] dark:text-[#F4F6F5] font-bold text-[11px] mt-1.5">{label}</p>
-      <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums text-[11px] mt-0.5">{subtitle}</p>
+      <div className="relative flex items-center justify-center" style={{ width: 64, height: 64 }}>
+        <svg viewBox="0 0 36 36" className="w-full h-full -rotate-90">
+          <path
+            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+            fill="none" stroke="var(--divider)" strokeWidth="3"
+          />
+          <path
+            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+            fill="none" stroke={color} strokeWidth="3"
+            strokeDasharray="100"
+            strokeDashoffset={dashOffset}
+            strokeOpacity={clampedPct > 0 ? 1 : 0}
+            strokeLinecap="round"
+            style={{ transition: "stroke-dashoffset 850ms cubic-bezier(0.22, 1, 0.36, 1)" }}
+          />
+        </svg>
+        <div className="absolute inset-0 flex items-center justify-center">
+          <Icon size={16} style={{ color }} />
+        </div>
+      </div>
+      <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold text-xs mt-2">{label}</p>
+      <p className="text-[#5B6570] dark:text-[#9AA5B1] tabular-nums text-[11px] mt-0.5">{subtitle}</p>
     </button>
   );
 }
@@ -93,18 +125,29 @@ function calculateStreak(goal: CalGoal, goalLogs: GoalLog[], today: Date): numbe
 
 // ─── Macro Target Bar ──────────────────────────────────────────────────────────
 
-function MacroBar({ label, value, target, color }: {
-  label: string; value: number; target: number; color: string;
+function MacroBar({ label, value, target, color, animateReady = true }: {
+  label: string; value: number; target: number; color: string; animateReady?: boolean;
 }) {
   const pct = target > 0 ? Math.min(100, Math.round((value / target) * 100)) : 0;
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2 whitespace-nowrap">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A] truncate">{label}</span>
-        <span className="text-xs font-bold tabular-nums text-[#141715] dark:text-[#F4F6F5] flex-shrink-0">{value}{target > 0 ? ` / ${target}` : ""}</span>
+        <span className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] truncate">{label}</span>
+        <div className="flex items-center gap-2 flex-shrink-0 tabular-nums">
+          <span className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">{value}{target > 0 ? ` / ${target}` : ""}</span>
+          <span className="text-xs font-bold text-[#303841] dark:text-[#EFE8DD] w-9 text-right">{pct}%</span>
+        </div>
       </div>
-      <div className="h-2 rounded-full bg-[#F3F1EC] dark:bg-[#1E2723]">
-        <div className="h-full rounded-full transition-all duration-300" style={{ width: `${pct}%`, backgroundColor: color, minWidth: 2 }} />
+      <div className="h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden">
+        <div
+          className="h-full rounded-full"
+          style={{
+            width: animateReady ? `${pct}%` : "0%",
+            backgroundColor: color,
+            minWidth: animateReady && pct > 0 ? 4 : 0,
+            transition: "width 750ms cubic-bezier(0.22, 1, 0.36, 1)",
+          }}
+        />
       </div>
     </div>
   );
@@ -112,13 +155,13 @@ function MacroBar({ label, value, target, color }: {
 
 // ─── Subtask badge (inline, self-contained) ────────────────────────────────────
 
-function SubtaskBadge({ subtasks, accentColor = "#0D9488" }: {
+function SubtaskBadge({ subtasks, accentColor = "#76ABAE" }: {
   subtasks: Subtask[] | undefined; accentColor?: string;
 }) {
   const stats = subtaskStats(subtasks);
   if (!stats) return null;
   return (
-    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 tabular-nums"
+    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0 tabular-nums"
       style={{ backgroundColor: `${accentColor}1F`, color: accentColor }}>
       {stats.done}/{stats.total}
     </span>
@@ -135,6 +178,14 @@ export default function ExecutiveCommandCenter({
   goalLogs, toggleGoalLog,
   onDetail, onModal, onNavigate, username,
   budgetCategories, budgetTransactions,
+  monthlyBudgetCategories = [],
+  categories = [],
+  accounts = [],
+  dismissedInsightIds: externalDismissedIds,
+  onDismissInsight,
+  onOpenInsights,
+  onRolloverTasksToTomorrow,
+  introComplete = true,
 }: ExecutiveCommandCenterProps) {
   const now = new Date();
   const NowMin = now.getHours() * 60 + now.getMinutes();
@@ -178,7 +229,7 @@ export default function ExecutiveCommandCenter({
     ...workoutsOnDay.map(w => ({
       id: w.id, title: w.name,
       startMin: t2m(w.startTime), endMin: t2m(w.endTime) || t2m(w.startTime) + 60,
-      type: "workout" as const, color: "#EA580C", done: false,
+      type: "workout" as const, color: "#FF5722", done: false,
     })),
     ...timedTasks.filter(t => !t.done).map(t => ({
       id: t.id, title: t.title,
@@ -239,177 +290,517 @@ export default function ExecutiveCommandCenter({
   const dailyScore = Math.round((tasksPct + goalsPct + eventsPct) / 3);
   const activeStreak = Math.max(0, ...calGoals.map(g => calculateStreak(g, goalLogs, selectedDate)));
 
-  // ── Toggle task ──────────────────────────────────────────────────────────────
-  const toggleTask = (id: string) =>
-    setCalTasks(prev => prev.map(t => t.id === id ? { ...t, done: !t.done } : t));
+  // ── Deterministic Insights & Daily Brief ─────────────────────────────────────
+  const [localDismissedIds, setLocalDismissedIds] = useState<string[]>(() => getActiveDismissedIds());
+  const dismissedIds = externalDismissedIds ?? localDismissedIds;
 
-  // ── Greeting ─────────────────────────────────────────────────────────────────
+  const insightsDataset: InsightsDataset = {
+    calEvents,
+    calTasks,
+    calGoals,
+    goalLogs,
+    calWorkouts,
+    calMeals,
+    budgetTransactions,
+    monthlyBudgetCategories,
+    categories,
+    budgetCategories,
+    accounts,
+  };
+  const dailyBrief = getDailyBrief(insightsDataset, { now, dismissedIds });
+  const activeTrends = detectCrossDomainTrends(insightsDataset, now).filter(
+    t => !dismissedIds.includes(t.id)
+  );
+
+  const handleDismissTrend = (id: string) => {
+    if (onDismissInsight) {
+      onDismissInsight(id);
+    } else {
+      dismissInsight(id);
+      setLocalDismissedIds(getActiveDismissedIds());
+    }
+  };
+
+  const loadBadgeColors: Record<LoadRating, { text: string; bg: string }> = {
+    Light:    { text: "#76ABAE", bg: "rgba(118, 171, 174, 0.16)" },
+    Moderate: { text: "#D99B43", bg: "rgba(217, 155, 67, 0.16)" },
+    Busy:     { text: "#FF5722", bg: "rgba(255, 87, 34, 0.15)" },
+  };
+
+  // ── Toggle task & check pop animation ────────────────────────────────────────
+  const [poppingId, setPoppingId] = useState<string | null>(null);
+  const triggerPop = (id: string) => {
+    setPoppingId(id);
+    window.setTimeout(() => setPoppingId(prev => (prev === id ? null : prev)), 320);
+  };
+  const toggleTask = (id: string) => {
+    triggerPop(`task-${id}`);
+    setCalTasks(prev => prev.map(t => t.id === id ? { ...t, done: !t.done } : t));
+  };
+
+  // ── Greeting & Entrance Choreography ─────────────────────────────────────────
   const hour = now.getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const displayName = username ? username.charAt(0).toUpperCase() + username.slice(1) : "";
+  const fullGreeting = displayName ? `${greeting}, ${displayName}` : greeting;
+
+  const [typedCount, setTypedCount] = useState(0);
+  const [showCursor, setShowCursor] = useState(true);
+  const [animateReady, setAnimateReady] = useState(false);
+  const hasFinishedTypingRef = useRef(false);
+
+  useEffect(() => {
+    if (!introComplete) return;
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (prefersReducedMotion || hasFinishedTypingRef.current) {
+      setTypedCount(fullGreeting.length);
+      setShowCursor(false);
+      setAnimateReady(true);
+      return;
+    }
+
+    const readyTimer = window.setTimeout(() => setAnimateReady(true), 80);
+    let idx = 0;
+    let typeTimer: number | undefined;
+    let cursorTimer: number | undefined;
+
+    const typeNext = () => {
+      idx += 1;
+      setTypedCount(idx);
+      if (idx < fullGreeting.length) {
+        typeTimer = window.setTimeout(typeNext, 35);
+      } else {
+        hasFinishedTypingRef.current = true;
+        cursorTimer = window.setTimeout(() => setShowCursor(false), 500);
+      }
+    };
+
+    typeTimer = window.setTimeout(typeNext, 40);
+
+    return () => {
+      window.clearTimeout(readyTimer);
+      if (typeTimer) window.clearTimeout(typeTimer);
+      if (cursorTimer) window.clearTimeout(cursorTimer);
+    };
+  }, [introComplete, fullGreeting]);
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
 
-      {/* ── Header ── */}
-      <div className="px-5 pt-10 pb-2 flex-shrink-0 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <button onClick={() => setSelectedDate(addDays(selectedDate, -1))}
-            className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F3F1EC] dark:bg-[#1E2723] active:scale-[0.98] transition-transform">
-            <ChevronLeft size={15} className="text-[#5C6460] dark:text-[#94A09A]" />
-          </button>
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">
-              {DF[selectedDate.getDay()]}
-            </p>
-            <h1 className="text-[#141715] dark:text-[#F4F6F5] font-bold leading-none tracking-tight" style={{ fontSize: 20 }}>
-              {MF[selectedDate.getMonth()]} {selectedDate.getDate()}
-            </h1>
+      {/* ── Editorial Header ── */}
+      <div
+        className={`px-4 md:px-2 pt-6 md:pt-2 pb-5 flex-shrink-0 border-b border-[var(--divider)] ${introComplete ? "animate-cascade" : "opacity-0"}`}
+        style={{ animationDelay: "0ms" }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setSelectedDate(addDays(selectedDate, -1))}
+                className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] active:scale-[0.97] transition-all duration-150"
+                aria-label="Previous day"
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(addDays(selectedDate, 1))}
+                className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] active:scale-[0.97] transition-all duration-150"
+                aria-label="Next day"
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  {DF[selectedDate.getDay()]} · {MF[selectedDate.getMonth()]} {selectedDate.getDate()}
+                </p>
+                {!isToday(selectedDate) && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(todayDate())}
+                    className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#76ABAE]/18 text-[#76ABAE] active:scale-[0.97] transition-all duration-150"
+                  >
+                    Today
+                  </button>
+                )}
+              </div>
+              <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#303841] dark:text-[#EFE8DD] mt-0.5 min-h-[1.2em]">
+                <span>{fullGreeting.slice(0, typedCount)}</span>
+                {showCursor && introComplete && (
+                  <span
+                    aria-hidden="true"
+                    className="inline-block w-[2.5px] h-[0.9em] ml-1 align-middle rounded-full bg-[#76ABAE] animate-blink-cursor"
+                  />
+                )}
+              </h1>
+            </div>
           </div>
-          <button onClick={() => setSelectedDate(addDays(selectedDate, 1))}
-            className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F3F1EC] dark:bg-[#1E2723] active:scale-[0.98] transition-transform">
-            <ChevronRight size={15} className="text-[#5C6460] dark:text-[#94A09A]" />
-          </button>
-        </div>
-        <div className="flex items-center gap-2">
-          {!isToday(selectedDate) && (
-            <button onClick={() => setSelectedDate(todayDate())}
-              className="px-3 py-1.5 rounded-full text-xs font-bold bg-[#2D5A27]/12 dark:bg-[#4ADE80]/15 text-[#2D5A27] dark:text-[#4ADE80] active:scale-[0.98] transition-transform">
-              Today
-            </button>
-          )}
-        </div>
-      </div>
 
-      {/* Greeting */}
-      <div className="px-5 pb-2 flex-shrink-0">
-        <p className="text-[#141715] dark:text-[#F4F6F5] font-bold tracking-tight" style={{ fontSize: 18 }}>
-          {greeting}, <span className="capitalize">{username}</span>
-        </p>
-      </div>
-
-      {/* ── Daily Momentum Strip ── */}
-      <div className="px-5 pb-3 flex-shrink-0 flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#2D5A27]/10 dark:bg-[#4ADE80]/15 text-[#2D5A27] dark:text-[#4ADE80] text-xs font-semibold tabular-nums">
-          Daily Score: {dailyScore}%
-        </span>
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EA580C]/10 text-[#EA580C] dark:text-[#FB923C] text-xs font-semibold tabular-nums">
-          <Flame size={13} />
-          {activeStreak}d streak
-        </span>
-      </div>
-
-      {/* ── Metric Rings ── */}
-      <div className="px-4 pb-3 flex-shrink-0">
-        <div className="grid grid-cols-3 gap-3 max-w-sm">
-          <ProgressRing
-            pct={tasksPct}
-            color="var(--color-task)"
-            label="Tasks"
-            subtitle={`${completedTasks}/${totalTasks}`}
-            onClick={() => totalTasks === 0 ? onModal?.("task") : onNavigate?.("calendar")}
-          />
-          <ProgressRing
-            pct={goalsPct}
-            color="var(--color-goal)"
-            label="Goals"
-            subtitle={`${completedGoals}/${activeGoals}`}
-            onClick={() => activeGoals === 0 ? onModal?.("goal") : onNavigate?.("goals")}
-          />
-          <ProgressRing
-            pct={eventsPct}
-            color="var(--color-event)"
-            label="Events"
-            subtitle={`${passedEvents}/${eventCount}`}
-            onClick={() => eventCount === 0 ? onModal?.("event") : onNavigate?.("calendar")}
-          />
+          {/* Unified Daily Score & Streak Pill */}
+          <div className="inline-flex items-center rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] divide-x divide-[var(--divider)] overflow-hidden">
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums">
+              <span className="w-2 h-2 rounded-full bg-[#76ABAE]" />
+              Daily Score {dailyScore}%
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[#FF5722] tabular-nums">
+              <Flame size={13} />
+              {activeStreak}d streak
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* ── Responsive Bento Grid Dashboard ── */}
-      <div className="flex-1 overflow-y-auto px-4 pb-4 md:pb-6 space-y-4" style={{ scrollbarWidth: "none" }}>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5 items-start">
+      {/* ── Scrollable Dashboard Body ── */}
+      <div className="flex-1 overflow-y-auto px-4 md:px-2 pb-4 md:pb-6" style={{ scrollbarWidth: "none" }}>
 
-          {/* ── Left Column (Main Focus) ── */}
-          <div className="md:col-span-1 lg:col-span-7 space-y-5">
+        {/* ── Dedicated Daily Brief + Live Insights Row ── */}
+        <div
+          className={`grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--divider)] border-b border-[var(--divider)] ${introComplete ? "animate-cascade" : "opacity-0"}`}
+          style={{ animationDelay: "40ms" }}
+        >
+          {/* A. Daily Brief Section */}
+          <div className="lg:col-span-8 py-5 lg:pr-7 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {dailyBrief.mode === "morning" ? (
+                  <Sun size={15} className="text-[#D99B43]" />
+                ) : dailyBrief.mode === "midday" ? (
+                  <Clock size={15} className="text-[#76ABAE]" />
+                ) : (
+                  <Moon size={15} className="text-[#7B6D8D]" />
+                )}
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  {dailyBrief.mode === "morning"
+                    ? "Morning Brief"
+                    : dailyBrief.mode === "midday"
+                    ? "Midday Check-In"
+                    : "Night Brief"}
+                </p>
+              </div>
 
-            {/* Up Next Card */}
-            <div className="rounded-2xl p-4 glass-card-interactive">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">
-                Up Next
-              </p>
-              {nextItem ? (
-                <div className="mt-2 flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full flex-shrink-0 flex items-center justify-center"
-                    style={{ backgroundColor: `${nextItem.color}1F` }}>
-                    {nextItem.type === "event" ? (
-                      <Calendar size={15} style={{ color: nextItem.color }} />
-                    ) : nextItem.type === "workout" ? (
-                      <Dumbbell size={15} style={{ color: nextItem.color }} />
-                    ) : (
-                      <Check size={15} style={{ color: nextItem.color }} />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-[#141715] dark:text-[#F4F6F5]">{nextItem.title}</p>
-                    <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 11, marginTop: 2 }}>
-                      {m2d(nextItem.startMin)} – {m2d(nextItem.endMin)} · {nextItem.type}
+              <div className="flex items-center gap-2">
+                {dailyBrief.mode !== "night" ? (
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: loadBadgeColors[dailyBrief.loadRating].bg,
+                      color: loadBadgeColors[dailyBrief.loadRating].text,
+                    }}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: loadBadgeColors[dailyBrief.loadRating].text }}
+                    />
+                    {dailyBrief.loadRating} Load
+                  </span>
+                ) : (
+                  dailyBrief.unfinishedTasks.length > 0 &&
+                  onRolloverTasksToTomorrow && (
+                    <button
+                      type="button"
+                      onClick={() => onRolloverTasksToTomorrow(dailyBrief.unfinishedTasks.map(t => t.id))}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.97] transition-all duration-150"
+                    >
+                      Move {dailyBrief.unfinishedTasks.length} task{dailyBrief.unfinishedTasks.length === 1 ? "" : "s"} to tomorrow
+                      <ArrowRight size={11} className="text-[#76ABAE]" />
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            {dailyBrief.mode === "morning" && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                <div>
+                  <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Workout Window</p>
+                  <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums mt-0.5">
+                    {dailyBrief.workoutWindow ? dailyBrief.workoutWindow.label : "Schedule full"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Lunch Window</p>
+                  <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums mt-0.5">
+                    {dailyBrief.lunchWindow ? dailyBrief.lunchWindow.label : "Tight midday"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Fitness Cadence</p>
+                  <p className="text-xs font-semibold text-[#76ABAE] tabular-nums mt-0.5">
+                    {dailyBrief.workoutStreakDays > 0
+                      ? `${dailyBrief.workoutStreakDays}d streak`
+                      : dailyBrief.daysSinceLastWorkout !== null
+                      ? `${dailyBrief.daysSinceLastWorkout}d since workout`
+                      : "Fresh start"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Budget Guardrail</p>
+                  <p className="text-xs font-semibold text-[#FF5722] tabular-nums mt-0.5 truncate">
+                    {dailyBrief.budgetAlertText ?? "On budget"}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {dailyBrief.mode === "midday" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                {/* Accomplished */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#76ABAE]">
+                    Accomplished
+                  </p>
+                  <div className="space-y-1 text-xs text-[#303841] dark:text-[#EFE8DD] tabular-nums">
+                    <p className="flex items-center gap-1.5">
+                      <Check size={12} className="text-[#76ABAE] flex-shrink-0" />
+                      <span>
+                        {dailyBrief.middaySummary.accomplished.tasksDone} task{dailyBrief.middaySummary.accomplished.tasksDone === 1 ? "" : "s"} · {dailyBrief.middaySummary.accomplished.habitsDone} habit{dailyBrief.middaySummary.accomplished.habitsDone === 1 ? "" : "s"}
+                      </span>
+                    </p>
+                    <p className="flex items-center gap-1.5">
+                      <Check size={12} className="text-[#76ABAE] flex-shrink-0" />
+                      <span>
+                        {dailyBrief.middaySummary.accomplished.workoutsLogged} workout{dailyBrief.middaySummary.accomplished.workoutsLogged === 1 ? "" : "s"} · {dailyBrief.middaySummary.accomplished.proteinLogged}g protein · {dailyBrief.middaySummary.accomplished.caloriesLogged} cal
+                      </span>
                     </p>
                   </div>
-                  <button
-                    onClick={() => onDetail(nextItem.type === "event" ? "event" : nextItem.type === "workout" ? "workout" : "task", nextItem.id)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold active:scale-[0.98] transition-transform"
-                    style={{ backgroundColor: `${nextItem.color}1F`, color: nextItem.color }}>
-                    Open
-                  </button>
                 </div>
-              ) : (
-                <div className="mt-3 flex flex-col items-center justify-center py-4 gap-2.5 text-center">
-                  <div className="w-9 h-9 rounded-full flex items-center justify-center bg-[#2563EB]/10">
-                    <Calendar size={18} className="text-[#2563EB] dark:text-[#60A5FA]" />
+
+                {/* Still Left Today */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                    Still Left Today
+                  </p>
+                  <div className="space-y-1 text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                    <p className="truncate">
+                      {dailyBrief.middaySummary.remaining.tasksOpen} open task{dailyBrief.middaySummary.remaining.tasksOpen === 1 ? "" : "s"} · {dailyBrief.middaySummary.remaining.habitsLeft} habit{dailyBrief.middaySummary.remaining.habitsLeft === 1 ? "" : "s"} · {dailyBrief.middaySummary.remaining.proteinLeft}g protein / {dailyBrief.middaySummary.remaining.caloriesLeft} cal left
+                    </p>
+                    <p className="truncate text-[#303841] dark:text-[#EFE8DD] font-medium">
+                      {dailyBrief.middaySummary.remaining.openWorkoutWindow
+                        ? `Open workout slot: ${dailyBrief.middaySummary.remaining.openWorkoutWindow.label}`
+                        : dailyBrief.middaySummary.remaining.nextEventLabel
+                        ? `Next: ${dailyBrief.middaySummary.remaining.nextEventLabel}`
+                        : "Clear schedule ahead"}
+                    </p>
                   </div>
-                  <p className="text-[#5C6460] dark:text-[#94A09A] text-xs">Nothing coming up next</p>
+                </div>
+              </div>
+            )}
+
+            {dailyBrief.mode === "night" && (
+              <div className="space-y-2.5 pt-1">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div>
+                    <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Tasks</p>
+                    <p className="text-sm font-bold tabular-nums text-[#76ABAE]">
+                      {dailyBrief.scorecard.tasksDone}/{dailyBrief.scorecard.tasksTotal}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Habits</p>
+                    <p className="text-sm font-bold tabular-nums text-[#7B6D8D]">
+                      {dailyBrief.scorecard.habitsDone}/{dailyBrief.scorecard.habitsTotal}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Spent Today</p>
+                    <p className="text-sm font-bold tabular-nums text-[#FF5722]">
+                      ${dailyBrief.scorecard.spentToday.toFixed(0)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Nutrition</p>
+                    <p className="text-sm font-bold tabular-nums text-[#E67E5A]">
+                      {dailyBrief.scorecard.proteinToday}g / {dailyBrief.scorecard.caloriesToday} cal
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5B6570] dark:text-[#9AA5B1]">
+                  <span>
+                    Tomorrow:{" "}
+                    <strong className="font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                      {dailyBrief.tomorrowLoadRating}
+                    </strong>
+                    {dailyBrief.tomorrowFirstEventLabel
+                      ? ` · First event ${dailyBrief.tomorrowFirstEventLabel}`
+                      : " · Open morning"}
+                  </span>
+                  {dailyBrief.unfinishedTasks.length > 0 && (
+                    <span className="truncate max-w-full">
+                      Open: {dailyBrief.unfinishedTasks.slice(0, 2).map(t => t.title).join(", ")}
+                      {dailyBrief.unfinishedTasks.length > 2 ? ` +${dailyBrief.unfinishedTasks.length - 2}` : ""}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* B. Live Insights Section (Compact) */}
+          <div className="lg:col-span-4 py-5 lg:pl-7 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles size={15} className="text-[#76ABAE]" />
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Insights
+                </p>
+              </div>
+              {onOpenInsights && (
+                <button
+                  type="button"
+                  onClick={onOpenInsights}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#76ABAE] hover:underline active:scale-[0.97] transition-all"
+                >
+                  View all <ArrowRight size={12} />
+                </button>
+              )}
+            </div>
+
+            {activeTrends.length > 0 ? (
+              <div className="divide-y divide-[var(--divider)]">
+                {activeTrends.slice(0, 2).map(trend => (
+                  <div key={trend.id} className="py-2 first:pt-0 last:pb-0 flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] leading-snug">
+                        {trend.title}
+                      </p>
+                      <span className="inline-block text-[10px] font-semibold tabular-nums px-2 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]">
+                        {trend.metricBadge}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDismissTrend(trend.id)}
+                      title="Dismiss for 14 days"
+                      aria-label={`Dismiss ${trend.title}`}
+                      className="w-6 h-6 rounded-full flex items-center justify-center text-[#5B6570] dark:text-[#9AA5B1] hover:bg-[#F7F3EC] dark:hover:bg-[#26303D] hover:text-[#303841] dark:hover:text-[#EFE8DD] active:scale-[0.97] transition-all flex-shrink-0"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] leading-relaxed">
+                Tracking daily patterns—check Insights for weekly reviews
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* ── Seamless 3-Column Editorial Grid ── */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x divide-[var(--divider)]">
+
+          {/* ── Column 1: Up Next & Today's Highlights ── */}
+          <div
+            className={`py-6 lg:pr-7 space-y-7 ${introComplete ? "animate-cascade" : "opacity-0"}`}
+            style={{ animationDelay: "80ms" }}
+          >
+
+            {/* Up Next Timeline */}
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <Calendar size={16} className="text-[#76ABAE]" />
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                    Up Next
+                  </p>
+                </div>
+                {upcoming.length > 0 && (
                   <button
                     type="button"
                     onClick={() => onModal?.("event")}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] active:scale-[0.98] transition-all duration-200"
+                    className="text-xs font-semibold text-[#76ABAE] hover:underline"
                   >
-                    <Plus size={13} /> Schedule Event
+                    + Add
+                  </button>
+                )}
+              </div>
+
+              {upcoming.length > 0 ? (
+                <div className="relative pl-5 space-y-4">
+                  <div className="absolute left-[5px] top-2 bottom-2 w-px bg-[var(--divider)]" />
+                  {upcoming.slice(0, 4).map(item => (
+                    <div
+                      key={`${item.type}-${item.id}`}
+                      onClick={() => onDetail(item.type === "event" ? "event" : item.type === "workout" ? "workout" : "task", item.id)}
+                      className="relative group flex items-start justify-between gap-3 cursor-pointer"
+                    >
+                      <span
+                        className="absolute -left-5 top-1.5 w-2.5 h-2.5 rounded-full ring-4 ring-[#EFE8DD] dark:ring-[#1B222C]"
+                        style={{ backgroundColor: item.id === nextItem?.id ? "#76ABAE" : item.color }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] transition-colors truncate">
+                          {item.title}
+                        </p>
+                        <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-0.5">
+                          {m2d(item.startMin)} – {m2d(item.endMin)}
+                        </p>
+                      </div>
+                      <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] capitalize flex-shrink-0">
+                        {item.type}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-3 flex flex-col items-start gap-3">
+                  <p className="text-sm text-[#5B6570] dark:text-[#9AA5B1]">Nothing scheduled next on your timeline.</p>
+                  <button
+                    type="button"
+                    onClick={() => onModal?.("event")}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.97] transition-all duration-150"
+                  >
+                    <Plus size={13} className="text-[#76ABAE]" /> Schedule Event
                   </button>
                 </div>
               )}
             </div>
 
             {/* Today's Highlights */}
-            <div className="rounded-2xl p-4 glass-card">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">
-                Today's Highlights
-              </p>
+            <div className="pt-6 border-t border-[var(--divider)]">
+              <div className="flex items-center gap-2 mb-3">
+                <Check size={16} className="text-[#76ABAE]" />
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Today's Highlights
+                </p>
+              </div>
+
               {(remainingTasks.length === 0 && remainingEvents.length === 0 && remainingWorkouts.length === 0 && remainingGoals.length === 0) ? (
-                <div className="mt-3 flex flex-col items-center justify-center h-20 gap-2">
-                  <Check size={20} className="text-[#059669] dark:text-[#34D399]" />
-                  <p className="text-xs font-semibold text-[#059669] dark:text-[#34D399]">All caught up!</p>
+                <div className="py-4 flex items-center gap-2.5">
+                  <span className="w-6 h-6 rounded-full bg-[#76ABAE]/18 flex items-center justify-center">
+                    <Check size={13} className="text-[#76ABAE]" />
+                  </span>
+                  <p className="text-sm font-medium text-[#76ABAE]">All caught up for today</p>
                 </div>
               ) : (
-                <div className="mt-2 space-y-2">
+                <div className="divide-y divide-[var(--divider)]">
                   {/* Remaining tasks */}
                   {remainingTasks.map(t => (
                     <div key={t.id} onClick={() => onDetail("task", t.id)}
-                      className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left glass-card-interactive"
-                      style={{ cursor: "pointer" }}>
+                      className="w-full flex items-center gap-3 py-3 text-left cursor-pointer group">
                       <button
+                        type="button"
                         onClick={e => { e.stopPropagation(); toggleTask(t.id); }}
-                        className="w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 active:scale-[0.98] transition-transform"
-                        style={{
-                          borderColor: gColor(groups, t.groupId),
-                          backgroundColor: t.done ? gColor(groups, t.groupId) : "transparent",
-                        }}>
+                        className={`w-4 h-4 rounded-full border-2 border-[#76ABAE] flex items-center justify-center flex-shrink-0 active:scale-[0.97] transition-all duration-150 ${poppingId === `task-${t.id}` ? "animate-check-pop" : ""}`}
+                        style={{ backgroundColor: t.done ? "#76ABAE" : "transparent" }}>
                         {t.done && <Check size={10} className="text-white" />}
                       </button>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-[#141715] dark:text-[#F4F6F5]"
+                        <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] transition-colors truncate"
                           style={{ textDecoration: t.done ? "line-through" : "none" }}>{t.title}</p>
                       </div>
-                      <SubtaskBadge subtasks={t.subtasks} accentColor={gColor(groups, t.groupId)} />
+                      <SubtaskBadge subtasks={t.subtasks} accentColor="#76ABAE" />
                       {t.groupId && (
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
                           style={{ backgroundColor: `${gColor(groups, t.groupId)}1F`, color: gColor(groups, t.groupId) }}>
@@ -422,13 +813,13 @@ export default function ExecutiveCommandCenter({
                   {/* Remaining events */}
                   {remainingEvents.map(e => (
                     <div key={e.id} onClick={() => onDetail("event", e.id)}
-                      className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left glass-card-interactive"
-                      style={{ cursor: "pointer" }}>
-                      <div className="w-4 h-4 rounded-full flex-shrink-0"
-                        style={{ backgroundColor: gColor(groups, e.groupId) }} />
+                      className="w-full flex items-center gap-3 py-3 text-left cursor-pointer group">
+                      <span className="w-4 h-4 rounded-full bg-[#76ABAE]/18 flex items-center justify-center flex-shrink-0">
+                        <Check size={10} className="text-[#76ABAE]" />
+                      </span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-[#141715] dark:text-[#F4F6F5]">{e.title}</p>
-                        <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10, marginTop: 1 }}>
+                        <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] transition-colors truncate">{e.title}</p>
+                        <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
                           {m2d(t2m(e.startTime))} – {m2d(t2m(e.endTime))}
                         </p>
                       </div>
@@ -444,12 +835,13 @@ export default function ExecutiveCommandCenter({
                   {/* Remaining workouts */}
                   {remainingWorkouts.map(w => (
                     <div key={w.id} onClick={() => onDetail("workout", w.id)}
-                      className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left glass-card-interactive"
-                      style={{ cursor: "pointer" }}>
-                      <div className="w-4 h-4 rounded-full flex-shrink-0 bg-[#EA580C] dark:bg-[#FB923C]" />
+                      className="w-full flex items-center gap-3 py-3 text-left cursor-pointer group">
+                      <span className="w-4 h-4 rounded-full bg-[#FF5722]/18 flex items-center justify-center flex-shrink-0">
+                        <Dumbbell size={10} className="text-[#FF5722]" />
+                      </span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-[#141715] dark:text-[#F4F6F5]">{w.name}</p>
-                        <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10, marginTop: 1 }}>
+                        <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#FF5722] transition-colors truncate">{w.name}</p>
+                        <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
                           {m2d(t2m(w.startTime))} – {m2d(t2m(w.endTime))}
                         </p>
                       </div>
@@ -459,21 +851,21 @@ export default function ExecutiveCommandCenter({
                   {/* Remaining goals */}
                   {remainingGoals.map(g => (
                     <div key={g.id} onClick={() => onDetail("goal", g.id)}
-                      className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left glass-card-interactive"
-                      style={{ cursor: "pointer" }}>
-                      <Target size={14} style={{ color: gColor(groups, g.groupId) }} />
+                      className="w-full flex items-center gap-3 py-3 text-left cursor-pointer group">
+                      <button
+                        type="button"
+                        aria-label={`Complete ${g.title}`}
+                        onClick={e => { e.stopPropagation(); triggerPop(`hl-goal-${g.id}`); toggleGoalLog(g.id, selectedDate); }}
+                        className={`w-4 h-4 rounded-full border-2 border-[#76ABAE] flex items-center justify-center flex-shrink-0 active:scale-[0.97] transition-all duration-150 ${poppingId === `hl-goal-${g.id}` ? "animate-check-pop" : ""}`}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#76ABAE]/40" />
+                      </button>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-[#141715] dark:text-[#F4F6F5]">{g.title}</p>
-                        <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10, marginTop: 1 }}>
+                        <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] transition-colors truncate">{g.title}</p>
+                        <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
                           {g.amount} {g.unit} · {g.days.map(d => DS[d]).join(", ")}
                         </p>
                       </div>
-                      <button
-                        onClick={e => { e.stopPropagation(); toggleGoalLog(g.id, selectedDate); }}
-                        className="w-6 h-6 rounded-full border-2 flex items-center justify-center transition-transform duration-200 active:scale-[0.98]"
-                        style={{ borderColor: gColor(groups, g.groupId) }}>
-                        <Check size={10} className="text-white" style={{ display: "none" }} />
-                      </button>
                     </div>
                   ))}
                 </div>
@@ -481,208 +873,261 @@ export default function ExecutiveCommandCenter({
             </div>
           </div>
 
-          {/* ── Right Column (Life Snapshot) ── */}
-          <div className="md:col-span-1 lg:col-span-5 space-y-5">
+          {/* ── Column 2: Daily Momentum & Habit Streaks ── */}
+          <div
+            className={`py-6 lg:px-7 space-y-7 ${introComplete ? "animate-cascade" : "opacity-0"}`}
+            style={{ animationDelay: "160ms" }}
+          >
 
-            {/* Fitness & Nutrition */}
-            <div className="rounded-2xl p-4 glass-card">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">
-                Fitness & Nutrition
-              </p>
-
-              {/* Workout */}
-              <div className="mt-3">
-                {activeWorkout ? (
-                  <div className="rounded-xl p-3 flex items-center gap-3 bg-[#EA580C]/10 border border-[#EA580C]/25">
-                    <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 bg-[#EA580C]/15">
-                      <Dumbbell size={14} className="text-[#EA580C] dark:text-[#FB923C]" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[#141715] dark:text-[#F4F6F5] font-semibold text-sm truncate">{activeWorkout.name}</p>
-                      <p className="text-[10px] font-medium text-[#EA580C] dark:text-[#FB923C] tabular-nums">In progress · {activeWorkout.exercises.length} exercises</p>
-                    </div>
-                    <Play size={12} className="text-[#EA580C] dark:text-[#FB923C]" />
-                  </div>
-                ) : todaysWorkout && !activeWorkout && (
-                  <div className="rounded-xl p-3 flex items-center gap-3 bg-[#EA580C]/10">
-                    <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 bg-[#EA580C]/15">
-                      <Dumbbell size={14} className="text-[#EA580C] dark:text-[#FB923C]" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[#141715] dark:text-[#F4F6F5] font-semibold text-sm truncate">
-                        {workoutsOnDay.length > 0 ? workoutsOnDay[0].name : "No workout today"}
-                      </p>
-                      {workoutsOnDay.length > 0 && (
-                        <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10 }}>
-                          {m2d(t2m(workoutsOnDay[0].startTime))} – {m2d(t2m(workoutsOnDay[0].endTime))}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
-                {!activeWorkout && workoutsOnDay.length === 0 && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onModal?.("meal")}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold bg-[#F3F1EC] dark:bg-[#1E2723] text-[#141715] dark:text-[#F4F6F5] border border-black/[0.06] dark:border-white/[0.08] hover:border-black/15 dark:hover:border-white/15 active:scale-[0.98] transition-all duration-200"
-                    >
-                      <Plus size={13} className="text-[#EA580C] dark:text-[#FB923C]" /> Log Meal
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onModal?.("startWorkout")}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] active:scale-[0.98] transition-all duration-200"
-                    >
-                      <Play size={12} fill="currentColor" /> Start Workout
-                    </button>
-                  </div>
-                )}
+            {/* Metric Rings */}
+            <div>
+              <div className="flex items-center gap-2 mb-4">
+                <Target size={16} className="text-[#7B6D8D]" />
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Daily Momentum
+                </p>
               </div>
-
-              {/* Nutrition bars */}
-              <div className="mt-4 space-y-3">
-                <MacroBar label="Calories" value={totCal} target={CAL_TARGET} color="var(--color-meal)" />
-                <MacroBar label="Protein"  value={totPro}  target={PRO_TARGET}  color="var(--color-task)" />
-                <MacroBar label="Carbs"    value={totCarb} target={CARB_TARGET} color="var(--color-event)" />
-                <MacroBar label="Fat"      value={totFat}  target={FAT_TARGET}  color="var(--color-goal)" />
+              <div className="grid grid-cols-3 gap-2">
+                <ProgressRing
+                  pct={tasksPct}
+                  color="#76ABAE"
+                  label="Tasks"
+                  subtitle={`${completedTasks}/${totalTasks}`}
+                  icon={Check}
+                  animateReady={animateReady}
+                  onClick={() => totalTasks === 0 ? onModal?.("task") : onNavigate?.("calendar")}
+                />
+                <ProgressRing
+                  pct={goalsPct}
+                  color="#7B6D8D"
+                  label="Goals"
+                  subtitle={`${completedGoals}/${activeGoals}`}
+                  icon={Target}
+                  animateReady={animateReady}
+                  onClick={() => activeGoals === 0 ? onModal?.("goal") : onNavigate?.("goals")}
+                />
+                <ProgressRing
+                  pct={eventsPct}
+                  color="#4D6D82"
+                  label="Events"
+                  subtitle={`${passedEvents}/${eventCount}`}
+                  icon={Calendar}
+                  animateReady={animateReady}
+                  onClick={() => eventCount === 0 ? onModal?.("event") : onNavigate?.("calendar")}
+                />
               </div>
             </div>
 
             {/* Habit Streaks */}
-            <div className="rounded-2xl p-4 glass-card">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">
-                Habit Streaks
-              </p>
-              {todayGoalsWithStreak.length === 0 ? (
-                <div className="mt-3 flex flex-col items-center justify-center py-4 gap-2.5 text-center">
-                  <div className="w-9 h-9 rounded-full flex items-center justify-center bg-[#7C3AED]/10">
-                    <Target size={18} className="text-[#7C3AED] dark:text-[#A78BFA]" />
-                  </div>
-                  <p className="text-[#5C6460] dark:text-[#94A09A] text-xs">No daily goals for today</p>
+            <div className="pt-6 border-t border-[var(--divider)]">
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Flame size={16} className="text-[#E67E5A]" />
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                    Habit Streaks
+                  </p>
+                </div>
+                {todayGoalsWithStreak.length > 0 && (
                   <button
                     type="button"
                     onClick={() => onModal?.("goal")}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] active:scale-[0.98] transition-all duration-200"
+                    className="text-xs font-semibold text-[#76ABAE] hover:underline"
                   >
-                    <Plus size={13} /> Add Daily Goal
+                    + Add
+                  </button>
+                )}
+              </div>
+
+              {todayGoalsWithStreak.length === 0 ? (
+                <div className="py-3 flex flex-col items-start gap-3">
+                  <p className="text-sm text-[#5B6570] dark:text-[#9AA5B1]">No daily goals scheduled for today.</p>
+                  <button
+                    type="button"
+                    onClick={() => onModal?.("goal")}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.97] transition-all duration-150"
+                  >
+                    <Plus size={13} className="text-[#76ABAE]" /> Add Daily Goal
                   </button>
                 </div>
               ) : (
-                <div className="mt-2 space-y-2">
+                <div className="divide-y divide-[var(--divider)]">
                   {todayGoalsWithStreak.map(({ goal, streak }) => {
-                    const c = gColor(groups, goal.groupId);
                     const logged = goalLogs.some(l => l.goalId === goal.id && l.date === dKey(selectedDate));
                     return (
-                       <div key={goal.id} onClick={() => onDetail("goal", goal.id)}
-                         className="flex items-center justify-between rounded-xl px-3 py-2.5 glass-card-interactive"
-                         style={{ cursor: "pointer", opacity: logged ? 0.7 : 1 }}>
-                         <div className="flex items-center gap-2.5 min-w-0">
-                           <div className="w-6 h-6 rounded-full flex-shrink-0" style={{ backgroundColor: `${c}20` }} />
-                           <div className="flex-1 min-w-0">
-                             <p className="text-[#141715] dark:text-[#F4F6F5] font-semibold text-sm truncate"
-                               style={{ textDecoration: logged ? "line-through" : "none" }}>{goal.title}</p>
-                             <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10, marginTop: 1 }}>
-                               {goal.amount} {goal.unit}
-                             </p>
-                           </div>
-                         </div>
-                         <div className="flex items-center gap-2 flex-shrink-0">
-                           {streak > 0 && (
-                             <span className="inline-flex items-center gap-1 text-xs font-bold tabular-nums px-2 py-0.5 rounded-full bg-[#EA580C]/10 text-[#EA580C] dark:text-[#FB923C]">
-                               <Flame size={11} /> {streak}d
-                             </span>
-                           )}
-                           <button
-                             type="button"
-                             aria-label={logged ? `Uncheck ${goal.title}` : `Complete ${goal.title}`}
-                             onClick={e => { e.stopPropagation(); toggleGoalLog(goal.id, selectedDate); }}
-                             className="w-7 h-7 rounded-full border-2 flex items-center justify-center transition-transform duration-200 active:scale-[0.98]"
-                             style={{ borderColor: c, backgroundColor: logged ? c : "transparent" }}>
-                             {logged ? <Check size={12} className="text-white" /> : <span className="w-2 h-2 rounded-full" style={{ backgroundColor: `${c}45` }} />}
-                           </button>
-                         </div>
-                       </div>
-                     );
+                      <div key={goal.id} onClick={() => onDetail("goal", goal.id)}
+                        className="flex items-center justify-between gap-3 py-3 cursor-pointer group"
+                        style={{ opacity: logged ? 0.7 : 1 }}>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: logged ? "#76ABAE" : "#7B6D8D" }} />
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] truncate group-hover:text-[#76ABAE] transition-colors"
+                              style={{ textDecoration: logged ? "line-through" : "none" }}>{goal.title}</p>
+                            <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                              {goal.amount} {goal.unit}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2.5 flex-shrink-0">
+                          {streak > 0 && (
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold tabular-nums px-2.5 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#E67E5A]">
+                              <Flame size={11} /> {streak}d
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            aria-label={logged ? `Uncheck ${goal.title}` : `Complete ${goal.title}`}
+                            onClick={e => { e.stopPropagation(); triggerPop(`habit-${goal.id}`); toggleGoalLog(goal.id, selectedDate); }}
+                            className={`w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all duration-150 active:scale-[0.97] ${poppingId === `habit-${goal.id}` ? "animate-check-pop" : ""}`}
+                            style={{ borderColor: "#76ABAE", backgroundColor: logged ? "#76ABAE" : "transparent" }}>
+                            {logged ? <Check size={12} className="text-white" /> : <span className="w-2 h-2 rounded-full bg-[#76ABAE]/40" />}
+                          </button>
+                        </div>
+                      </div>
+                    );
                   })}
                 </div>
               )}
             </div>
+          </div>
 
-            {/* Budget Highlights */}
-            <div className="rounded-2xl p-4 glass-card">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <div className="w-6 h-6 rounded-full flex items-center justify-center bg-[#059669]/12">
-                    <Wallet size={13} className="text-[#059669] dark:text-[#34D399]" />
+          {/* ── Column 3: Fitness & Nutrition + Budget ── */}
+          <div
+            className={`py-6 lg:pl-7 space-y-7 ${introComplete ? "animate-cascade" : "opacity-0"}`}
+            style={{ animationDelay: "240ms" }}
+          >
+
+            {/* Fitness & Nutrition */}
+            <div>
+              <div className="flex items-center gap-2 mb-4">
+                <Dumbbell size={16} className="text-[#FF5722]" />
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Fitness & Nutrition
+                </p>
+              </div>
+
+              {/* Action Pills */}
+              <div className="flex flex-wrap items-center gap-2 mb-4">
+                <button
+                  type="button"
+                  onClick={() => onModal?.("meal")}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.97] transition-all duration-150"
+                >
+                  <Plus size={13} className="text-[#E67E5A]" /> Log Meal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => activeWorkout ? onNavigate?.("fitness") : onModal?.("startWorkout")}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white active:scale-[0.97] transition-all duration-150"
+                >
+                  <Play size={12} fill="currentColor" /> {activeWorkout ? "Resume Workout" : "Start Workout"}
+                </button>
+              </div>
+
+              {/* Active or logged workout status */}
+              {(activeWorkout || todaysWorkout) && (
+                <div className="mb-4 pb-3 border-b border-[var(--divider)] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] truncate">
+                      {activeWorkout ? activeWorkout.name : workoutsOnDay[0].name}
+                    </p>
+                    <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                      {activeWorkout
+                        ? `In progress · ${activeWorkout.exercises.length} exercises`
+                        : `${m2d(t2m(workoutsOnDay[0].startTime))} – ${m2d(t2m(workoutsOnDay[0].endTime))}`}
+                    </p>
                   </div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">
+                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FF5722]/15 text-[#FF5722] flex-shrink-0">
+                    {activeWorkout ? "Live" : "Done"}
+                  </span>
+                </div>
+              )}
+
+              {/* Nutrition bars */}
+              <div className="space-y-3.5">
+                <MacroBar label="Calories" value={totCal} target={CAL_TARGET} color="#FF5722" animateReady={animateReady} />
+                <MacroBar label="Protein"  value={totPro}  target={PRO_TARGET}  color="#E67E5A" animateReady={animateReady} />
+                <MacroBar label="Carbs"    value={totCarb} target={CARB_TARGET} color="#D99B43" animateReady={animateReady} />
+                <MacroBar label="Fat"      value={totFat}  target={FAT_TARGET}  color="#76ABAE" animateReady={animateReady} />
+              </div>
+            </div>
+
+            {/* Budget This Month */}
+            <div className="pt-6 border-t border-[var(--divider)]">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <Wallet size={16} className="text-[#76ABAE]" />
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                     Budget This Month
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate?.("budget")}
+                  className="text-xs font-semibold text-[#76ABAE] hover:underline"
+                >
+                  Open
+                </button>
               </div>
 
-              {/* Summary */}
-              <div className="grid grid-cols-3 gap-2 mb-3">
-                <div className="rounded-xl p-2.5 bg-[#F3F1EC] dark:bg-[#1E2723]">
-                  <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 10, marginBottom: 2 }}>Budget</p>
-                  <p className="font-bold tabular-nums text-[#059669] dark:text-[#34D399]" style={{ fontSize: 14 }}>${totalBudget.toFixed(0)}</p>
+              {/* Summary Strip */}
+              <div className="grid grid-cols-3 gap-3 pb-4 border-b border-[var(--divider)]">
+                <div>
+                  <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Budget</p>
+                  <p className="font-bold tabular-nums text-[#76ABAE] text-base mt-0.5">${totalBudget.toFixed(0)}</p>
                 </div>
-                <div className="rounded-xl p-2.5 bg-[#F3F1EC] dark:bg-[#1E2723]">
-                  <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 10, marginBottom: 2 }}>Spent</p>
-                  <p className="font-bold tabular-nums text-[#DC2626] dark:text-[#F87171]" style={{ fontSize: 14 }}>${totalSpent.toFixed(0)}</p>
+                <div>
+                  <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Spent</p>
+                  <p className="font-bold tabular-nums text-[#FF5722] text-base mt-0.5">${totalSpent.toFixed(0)}</p>
                 </div>
-                <div className="rounded-xl p-2.5 bg-[#F3F1EC] dark:bg-[#1E2723]">
-                  <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 10, marginBottom: 2 }}>Left</p>
-                  <p className={`font-bold tabular-nums ${totalRemaining >= 0 ? "text-[#059669] dark:text-[#34D399]" : "text-[#DC2626] dark:text-[#F87171]"}`} style={{ fontSize: 14 }}>${totalRemaining.toFixed(0)}</p>
+                <div>
+                  <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Left</p>
+                  <p className={`font-bold tabular-nums text-base mt-0.5 ${totalRemaining >= 0 ? "text-[#4D6D82] dark:text-[#76ABAE]" : "text-[#FF5722]"}`}>
+                    ${totalRemaining.toFixed(0)}
+                  </p>
                 </div>
               </div>
 
               {/* Category Breakdown */}
               {budgetCategories.length === 0 || totalBudget === 0 ? (
-                <div className="text-center py-4 flex flex-col items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-full flex items-center justify-center bg-[#059669]/10">
-                    <Wallet size={18} className="text-[#059669] dark:text-[#34D399]" />
-                  </div>
-                  <p className="text-[#5C6460] dark:text-[#94A09A] text-xs">No budget categories yet</p>
+                <div className="pt-4 flex flex-col items-start gap-3">
+                  <p className="text-sm text-[#5B6570] dark:text-[#9AA5B1]">No budget categories configured yet.</p>
                   <button
                     type="button"
                     onClick={() => onNavigate?.("budget")}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] active:scale-[0.98] transition-all duration-200"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.97] transition-all duration-150"
                   >
-                    Set Up Budget <ArrowRight size={13} />
+                    Set Up Budget <ArrowRight size={13} className="text-[#76ABAE]" />
                   </button>
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="divide-y divide-[var(--divider)]">
                   {categorySpending.map(cat => (
-                    <div key={cat.id} className="rounded-xl p-2.5 bg-[#F3F1EC] dark:bg-[#1E2723]">
+                    <div key={cat.id} className="py-3">
                       <div className="flex items-center justify-between mb-1.5">
-                        <div className="flex items-center gap-2">
-                          <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: cat.color }} />
-                          <span className="text-[#141715] dark:text-[#F4F6F5] text-xs font-semibold">{cat.name}</span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }} />
+                          <span className="text-[#303841] dark:text-[#EFE8DD] text-xs font-semibold truncate">{cat.name}</span>
                         </div>
-                        <span className="text-[#5C6460] dark:text-[#94A09A] text-xs font-bold tabular-nums">
+                        <span className="text-[#5B6570] dark:text-[#9AA5B1] text-xs font-semibold tabular-nums flex-shrink-0">
                           ${cat.spent.toFixed(0)} / ${cat.monthlyCap.toFixed(0)}
                         </span>
                       </div>
-                      <div className="w-full h-1.5 rounded-full bg-black/[0.06] dark:bg-white/10">
+                      <div className="w-full h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden">
                         <div
-                          className="h-1.5 rounded-full transition-all"
+                          className="h-1.5 rounded-full"
                           style={{
-                            width: `${cat.percent}%`,
-                            backgroundColor: cat.spent > cat.monthlyCap ? "#DC2626" : cat.color
+                            width: animateReady ? `${cat.percent}%` : "0%",
+                            backgroundColor: cat.spent > cat.monthlyCap ? "#FF5722" : cat.color,
+                            transition: "width 750ms cubic-bezier(0.22, 1, 0.36, 1)",
                           }}
                         />
                       </div>
-                      <p className="text-right mt-1 text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10 }}>
-                        {cat.remaining >= 0 ? `$${cat.remaining.toFixed(0)} left` : `$${Math.abs(cat.remaining).toFixed(0)} over`}
-                      </p>
                     </div>
                   ))}
                 </div>
               )}
             </div>
+
           </div>
         </div>
       </div>

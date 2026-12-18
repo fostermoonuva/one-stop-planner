@@ -233,47 +233,45 @@ export function AccountMenu({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center"
-      style={{ backgroundColor: "rgba(0,0,0,.5)", backdropFilter: "blur(10px)" }}
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="w-full md:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl md:rounded-2xl px-5 pb-8 pt-3 glass-modal md:mx-4"
+        className="w-full md:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl md:rounded-2xl px-6 pb-8 pt-4 glass-modal md:mx-4"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky header with close button */}
-        <div className="sticky top-0 z-10 pt-1 -mt-1 mb-5 pb-3 glass-modal" style={{ backgroundColor: "inherit" }}>
+        <div className="sticky top-0 z-10 pb-3 mb-4 border-b border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#222B36]">
           <div className="flex items-center justify-between">
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-full flex items-center justify-center dark:bg-white/10 bg-black/8 hover:scale-110 transition-transform"
+              className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] active:scale-[0.98] transition-all"
               aria-label="Back to app"
             >
-              <ChevronLeft size={20} className="dark:text-slate-400 text-slate-700" />
+              <ChevronLeft size={18} />
             </button>
-            <h2 className="dark:text-slate-50 text-slate-900 font-bold text-base">Account Settings</h2>
+            <h2 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-base tracking-tight">Account Settings</h2>
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-full flex items-center justify-center dark:bg-white/10 bg-black/8"
+              className="w-8 h-8 rounded-full flex items-center justify-center bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] active:scale-[0.98] transition-all"
               aria-label="Close"
             >
-              <X size={14} className="dark:text-slate-400 text-slate-700" />
+              <X size={14} />
             </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 rounded-2xl px-4 py-4 mb-4 glass-card">
+        <div className="flex items-center gap-3.5 pb-4 mb-4 border-b border-[var(--divider)]">
           <div
-            className="w-12 h-12 rounded-full flex items-center justify-center text-white font-bold"
-            style={{ background: "linear-gradient(135deg,#2D5A27,#4ADE80)" }}
+            className="w-12 h-12 rounded-full flex items-center justify-center font-bold bg-[#76ABAE]/20 text-[#76ABAE] border border-[#76ABAE]/30"
           >
             {initials}
           </div>
           <div>
-            <p className="dark:text-[#F0F4F2] text-[#1C2421] font-semibold">@{username}</p>
-            <p style={{ fontSize: 11, color: syncStatus === "error" ? "#EF4444" : darkMode ? "#6E8C7D" : "#52605B" }}>
+            <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold capitalize">@{username}</p>
+            <p className="text-xs mt-0.5" style={{ color: syncStatus === "error" ? "#FF5722" : "#76ABAE" }}>
               {syncStatus === "saving"
                 ? "Saving…"
                 : syncStatus === "error"
@@ -285,11 +283,11 @@ export function AccountMenu({
 
         {/* Push Notifications Section */}
         {isPushSupported() && (
-          <div className="rounded-2xl p-4 mb-3 dark:bg-white/5 bg-black/3">
+          <div className="pb-4 mb-4 border-b border-[var(--divider)]">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <Bell size={16} className="dark:text-[#4ADE80] text-[#2D5A27]" />
-                <span className="text-sm font-bold dark:text-slate-200 text-slate-800">
+                <Bell size={16} className="text-[#76ABAE]" />
+                <span className="text-sm font-semibold text-[#303841] dark:text-[#EFE8DD]">
                   Push Notifications
                 </span>
               </div>
@@ -299,10 +297,10 @@ export function AccountMenu({
                 disabled={pushLoading}
                 className={`relative w-12 h-7 rounded-full transition-colors ${
                   pushState.enabled
-                    ? "bg-[#2D5A27]"
+                    ? "bg-[#76ABAE]"
                     : pushState.permission === "denied"
-                    ? "bg-red-500/50"
-                    : "dark:bg-white/10 bg-black/10"
+                    ? "bg-[#FF5722]/50"
+                    : "bg-[#303841]/15 dark:bg-[#EFE8DD]/15"
                 }`}
               >
                 <div
@@ -316,8 +314,8 @@ export function AccountMenu({
 
             {/* iOS Permission Error Banner */}
             {pushError && (
-              <div className="rounded-xl p-3 mb-2 dark:bg-red-500/10 bg-red-500/10 border dark:border-red-500/30 border-red-500/30">
-                <p className="text-xs dark:text-red-400 text-red-700 leading-relaxed">
+              <div className="rounded-xl p-3 mb-2 bg-[#FF5722]/10 border border-[#FF5722]/30">
+                <p className="text-xs text-[#FF5722] leading-relaxed">
                   {pushError}
                 </p>
               </div>
@@ -325,8 +323,8 @@ export function AccountMenu({
 
             {/* Success Toast */}
             {pushToast && (
-              <div className="rounded-xl p-3 mb-2 dark:bg-emerald-500/10 bg-emerald-500/10 border dark:border-emerald-500/30 border-emerald-500/30">
-                <p className="text-xs dark:text-emerald-400 text-emerald-700 leading-relaxed">
+              <div className="rounded-xl p-3 mb-2 bg-[#76ABAE]/15 border border-[#76ABAE]/30">
+                <p className="text-xs text-[#76ABAE] leading-relaxed">
                   {pushToast}
                 </p>
               </div>
@@ -338,7 +336,7 @@ export function AccountMenu({
                 type="button"
                 onClick={handleTestNotification}
                 disabled={pushLoading}
-                className="w-full py-2.5 rounded-xl text-xs font-bold dark:bg-[#2D5A27]/20 bg-[#2D5A27]/15 dark:text-[#4ADE80] text-[#2D5A27] hover:dark:bg-[#2D5A27]/30 hover:bg-[#2D5A27]/25 transition-colors disabled:opacity-50"
+                className="w-full py-2.5 rounded-full text-xs font-semibold bg-[#76ABAE]/18 text-[#76ABAE] hover:bg-[#76ABAE]/25 transition-colors disabled:opacity-50"
               >
                 {testNotificationSent ? "✓ Test notification sent!" : pushLoading ? "Sending..." : "Send Test Notification"}
               </button>
@@ -346,7 +344,7 @@ export function AccountMenu({
 
             {/* Permission status hint */}
             {!pushState.enabled && pushState.permission !== "denied" && (
-              <p className="text-[10px] dark:text-slate-500 text-slate-500 mt-1.5">
+              <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] mt-1.5">
                 {pushState.permission === "granted"
                   ? "Permission granted but not subscribed"
                   : "Tap to enable push notifications"}
@@ -355,7 +353,7 @@ export function AccountMenu({
 
             {/* Graceful fallback for non-PWA contexts */}
             {!pushState.enabled && typeof window !== "undefined" && !("Notification" in window) && (
-              <p className="text-[10px] dark:text-amber-400 text-amber-700 mt-1.5 italic">
+              <p className="text-[11px] text-[#D99B43] mt-1.5 italic">
                 To enable notifications on iOS, please add this app to your Home Screen first.
               </p>
             )}
@@ -365,25 +363,25 @@ export function AccountMenu({
         <button
           type="button"
           onClick={() => setShowNotifications(!showNotifications)}
-          className="w-full flex items-center justify-between py-3.5 rounded-2xl font-bold text-sm mb-2 dark:bg-[#2D5A27]/20 bg-[#2D5A27]/15 dark:text-[#4ADE80] text-[#2D5A27]"
+          className="w-full flex items-center justify-between px-4 py-3 rounded-full font-semibold text-sm mb-3 bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.98] transition-all"
         >
           <span className="flex items-center gap-2">
-            <Bell size={16} />
+            <Bell size={15} className="text-[#76ABAE]" />
             Default Alert Rules
           </span>
-          <span style={{ fontSize: 10 }}>{showNotifications ? "▲" : "▼"}</span>
+          <span className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1]">{showNotifications ? "▲" : "▼"}</span>
         </button>
 
         {showNotifications && (
-          <div className="rounded-2xl p-4 mb-3 space-y-4 dark:bg-white/5 bg-black/3">
+          <div className="py-4 mb-4 space-y-4 border-y border-[var(--divider)]">
             <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-wider dark:text-slate-400 text-slate-600">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 Events Default
               </p>
               <select
                 value={localSettings.eventDefaultAlert}
                 onChange={(e) => setLocalSettings({ ...localSettings, eventDefaultAlert: e.target.value as EventAlertOption })}
-                className="w-full rounded-xl px-3 py-2.5 text-sm dark:bg-stone-900/60 bg-white/80 dark:text-slate-50 text-slate-900 border dark:border-stone-700 border-slate-200"
+                className="w-full rounded-xl px-3 py-2.5 text-sm bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] border border-[var(--divider)] outline-none focus:border-[#76ABAE]"
               >
                 {EVENT_ALERT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -394,13 +392,13 @@ export function AccountMenu({
             </div>
 
             <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-wider dark:text-slate-400 text-slate-600">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 Tasks Default
               </p>
               <select
                 value={localSettings.taskDefaultAlert}
                 onChange={(e) => setLocalSettings({ ...localSettings, taskDefaultAlert: e.target.value as TaskAlertOption })}
-                className="w-full rounded-xl px-3 py-2.5 text-sm dark:bg-stone-900/60 bg-white/80 dark:text-slate-50 text-slate-900 border dark:border-stone-700 border-slate-200"
+                className="w-full rounded-xl px-3 py-2.5 text-sm bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] border border-[var(--divider)] outline-none focus:border-[#76ABAE]"
               >
                 {TASK_ALERT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -411,28 +409,28 @@ export function AccountMenu({
             </div>
 
             <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-wider dark:text-slate-400 text-slate-600">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 Goals / Habits Daily Reminder
               </p>
               <input
                 type="time"
                 value={localSettings.goalDailyReminderTime || ""}
                 onChange={(e) => setLocalSettings({ ...localSettings, goalDailyReminderTime: e.target.value || null })}
-                className="w-full rounded-xl px-3 py-2.5 text-sm dark:bg-stone-900/60 bg-white/80 dark:text-slate-50 text-slate-900 border dark:border-stone-700 border-slate-200"
+                className="w-full rounded-xl px-3 py-2.5 text-sm bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] border border-[var(--divider)] outline-none focus:border-[#76ABAE]"
               />
               {localSettings.goalDailyReminderTime && (
-                <p className="mt-1 text-[10px] dark:text-slate-500 text-slate-500">
+                <p className="mt-1 text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
                   Remind me daily at {localSettings.goalDailyReminderTime}
                 </p>
               )}
             </div>
 
             <div className="space-y-2.5">
-              <p className="mb-2 text-xs font-bold uppercase tracking-wider dark:text-slate-400 text-slate-600">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 Budget Alerts
               </p>
               <label className="flex items-center justify-between cursor-pointer">
-                <span className="text-sm dark:text-slate-300 text-slate-700">
+                <span className="text-sm text-[#303841] dark:text-[#EFE8DD]">
                   Alert when approaching 80% of category limit
                 </span>
                 <div className="relative">
@@ -444,7 +442,7 @@ export function AccountMenu({
                   />
                   <div
                     className="w-10 h-6 rounded-full transition-colors"
-                    style={{ backgroundColor: localSettings.budgetAlert80Percent ? "#2D5A27" : "rgba(255,255,255,.2)" }}
+                    style={{ backgroundColor: localSettings.budgetAlert80Percent ? "#76ABAE" : "rgba(154,165,177,.3)" }}
                   >
                     <div
                       className="w-4 h-4 rounded-full bg-white shadow-sm transition-transform"
@@ -455,7 +453,7 @@ export function AccountMenu({
               </label>
 
               <label className="flex items-center justify-between cursor-pointer">
-                <span className="text-sm dark:text-slate-300 text-slate-700">
+                <span className="text-sm text-[#303841] dark:text-[#EFE8DD]">
                   Alert on upcoming recurring bills/subscriptions (1 day before)
                 </span>
                 <div className="relative">
@@ -467,7 +465,7 @@ export function AccountMenu({
                   />
                   <div
                     className="w-10 h-6 rounded-full transition-colors"
-                    style={{ backgroundColor: localSettings.budgetAlertUpcomingBills ? "#2D5A27" : "rgba(255,255,255,.2)" }}
+                    style={{ backgroundColor: localSettings.budgetAlertUpcomingBills ? "#76ABAE" : "rgba(154,165,177,.3)" }}
                   >
                     <div
                       className="w-4 h-4 rounded-full bg-white shadow-sm transition-transform"
@@ -483,8 +481,7 @@ export function AccountMenu({
                 type="button"
                 onClick={handleSave}
                 disabled={saving}
-                className="w-full py-3 rounded-2xl font-bold text-sm text-white disabled:opacity-50"
-                style={{ backgroundColor: "#2D5A27" }}
+                className="w-full py-3 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-50 active:scale-[0.98] transition-all"
               >
                 {saving ? "Saving…" : "Save Preferences"}
               </button>
@@ -495,15 +492,15 @@ export function AccountMenu({
         <button
           type="button"
           onClick={onToggleDarkMode}
-          className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl font-bold text-sm mb-2 dark:bg-[#2D5A27]/20 bg-[#2D5A27]/15 dark:text-[#4ADE80] text-[#2D5A27]"
+          className="w-full flex items-center justify-center gap-2 py-3 rounded-full font-semibold text-sm mb-3 bg-[#76ABAE]/18 text-[#76ABAE] active:scale-[0.98] transition-all"
         >
           <Moon size={16} />
           {darkMode ? "Light Mode" : "Dark Mode"}
         </button>
 
         {/* Bottom navigation hint for mobile */}
-        <div className="mt-4 pt-3 border-t dark:border-white/10 border-black/10">
-          <p className="text-[10px] text-center dark:text-slate-500 text-slate-500">
+        <div className="mt-2 pt-3 border-t border-[var(--divider)] mb-3">
+          <p className="text-[11px] text-center text-[#5B6570] dark:text-[#9AA5B1]">
             Tap outside or use the back button to return to the app
           </p>
         </div>
@@ -514,7 +511,7 @@ export function AccountMenu({
             onSignOut();
             onClose();
           }}
-          className="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl font-bold text-sm dark:bg-red-500/20 bg-red-500/15 dark:text-red-400 text-red-600"
+          className="w-full flex items-center justify-center gap-2 py-3 rounded-full font-semibold text-sm bg-[#FF5722]/12 text-[#FF5722] hover:bg-[#FF5722]/20 active:scale-[0.98] transition-all"
         >
           <LogOut size={16} />
           Sign out

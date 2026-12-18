@@ -53,66 +53,69 @@ function FitnessSummaryBanner({
   const FAT_TARGET = 65;
 
   return (
-    <div className="rounded-2xl p-4 space-y-3 glass-card text-[#141715] dark:text-[#F4F6F5]">
-      {/* Workout Section */}
-      <div className="flex items-start gap-3">
+    <div className="py-4 border-y border-[var(--divider)] flex flex-col md:flex-row md:items-center justify-between gap-5 text-[#303841] dark:text-[#EFE8DD]">
+      {/* Workout Status */}
+      <div className="flex items-center gap-3.5 min-w-0 md:flex-1">
         <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${
-          activeWorkout ? "bg-[#EA580C]/15" : latestWorkout ? "bg-[#EA580C]/10" : "bg-[#F3F1EC] dark:bg-[#1E2723]"
+          activeWorkout ? "bg-[#FF5722]/15" : latestWorkout ? "bg-[#76ABAE]/18" : "bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]"
         }`}>
-          <Dumbbell size={18} className="text-[#EA580C] dark:text-[#FB923C]" />
+          <Dumbbell size={17} className={activeWorkout ? "text-[#FF5722]" : latestWorkout ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"} />
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">Workout</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Workout</p>
           {activeWorkout ? (
             <button onClick={onResumeWorkout} className="w-full text-left active:scale-[0.98] transition-transform">
-              <p className="text-[#141715] dark:text-[#F4F6F5] font-bold text-sm truncate">{activeWorkout.name}</p>
-              <p className="text-[10px] font-semibold text-[#EA580C] dark:text-[#FB923C]">In Progress · tap to resume</p>
+              <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold text-sm truncate">{activeWorkout.name}</p>
+              <p className="text-xs font-semibold text-[#FF5722]">In Progress · tap to resume</p>
             </button>
           ) : latestWorkout ? (
             <div>
-              <p className="text-[#141715] dark:text-[#F4F6F5] font-bold text-sm truncate">{latestWorkout.name}</p>
-              <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10 }}>{isCurrentDay ? "Today" : `${MF[selectedDate.getMonth()].slice(0,3)} ${selectedDate.getDate()}`} · {workoutDuration}m</p>
+              <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold text-sm truncate">{latestWorkout.name}</p>
+              <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">{isCurrentDay ? "Today" : `${MF[selectedDate.getMonth()].slice(0,3)} ${selectedDate.getDate()}`} · {workoutDuration}m</p>
             </div>
           ) : (
-            <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 12 }}>No workout {isCurrentDay ? "yet" : "this day"}</p>
+            <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">No workout {isCurrentDay ? "yet" : "this day"}</p>
           )}
         </div>
       </div>
 
-      {/* Nutrition Section */}
-      <div>
-        <div className="flex items-center gap-2 mb-2">
-          <div className="w-6 h-6 rounded-full flex items-center justify-center bg-[#EA580C]/10">
-            <Utensils size={12} className="text-[#EA580C] dark:text-[#FB923C]" />
+      {/* Horizontal Hairline (mobile) / Vertical Hairline (desktop) */}
+      <div className="h-px w-full md:h-12 md:w-px bg-[var(--divider)] flex-shrink-0" />
+
+      {/* Nutrition Strip */}
+      <div className="flex items-center justify-between gap-4 md:flex-[1.3]">
+        <div className="hidden sm:block">
+          <div className="flex items-center gap-1.5">
+            <Utensils size={14} className="text-[#E67E5A]" />
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Nutrition</p>
           </div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">Nutrition</p>
-          {isCurrentDay && <span className="font-bold tabular-nums text-[#EA580C] dark:text-[#FB923C]" style={{ fontSize: 13 }}>{totalCal} kcal</span>}
+          <p className="text-sm font-bold tabular-nums text-[#303841] dark:text-[#EFE8DD] mt-0.5">{totalCal} kcal</p>
         </div>
-        
+
         {/* Macro Rings */}
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-4 gap-3 sm:gap-4 flex-1 sm:flex-initial">
           {[
-            { label: "Cal", current: totalCal, target: CAL_TARGET, unit: "", color: "var(--color-meal)" },
-            { label: "Protein", current: totalPro, target: PRO_TARGET, unit: "g", color: "var(--color-task)" },
-            { label: "Carbs", current: totalCarb, target: CARB_TARGET, unit: "g", color: "var(--color-event)" },
-            { label: "Fat", current: totalFat, target: FAT_TARGET, unit: "g", color: "var(--color-goal)" },
+            { label: "Cal", current: totalCal, target: CAL_TARGET, color: "#FF5722" },
+            { label: "Protein", current: totalPro, target: PRO_TARGET, color: "#E67E5A" },
+            { label: "Carbs", current: totalCarb, target: CARB_TARGET, color: "#D99B43" },
+            { label: "Fat", current: totalFat, target: FAT_TARGET, color: "#76ABAE" },
           ].map(macro => {
             const percent = Math.min((macro.current / macro.target) * 100, 100);
-            const circumference = 2 * Math.PI * 18;
+            const circumference = 2 * Math.PI * 17;
             const strokeDashoffset = circumference - (percent / 100) * circumference;
-            
+
             return (
               <div key={macro.label} className="flex flex-col items-center gap-1">
-                <div className="relative w-12 h-12">
-                  <svg className="w-12 h-12 -rotate-90">
+                <div className="relative w-11 h-11">
+                  <svg className="w-11 h-11 -rotate-90">
                     <circle
-                      cx="24" cy="24" r="18"
+                      cx="22" cy="22" r="17"
                       fill="none"
-                      className="stroke-black/[0.06] dark:stroke-white/10"
+                      stroke="var(--divider)"
                       strokeWidth="3"
                     />
                     <circle
-                      cx="24" cy="24" r="18"
+                      cx="22" cy="22" r="17"
                       fill="none"
                       stroke={macro.color}
                       strokeWidth="3"
@@ -123,10 +126,10 @@ function FitnessSummaryBanner({
                     />
                   </svg>
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="text-[#141715] dark:text-[#F4F6F5] tabular-nums" style={{ fontSize: 9, fontWeight: 700 }}>{Math.round(percent)}%</span>
+                    <span className="text-[#303841] dark:text-[#EFE8DD] tabular-nums text-[9px] font-bold">{Math.round(percent)}%</span>
                   </div>
                 </div>
-                <span className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 10, fontWeight: 600 }}>{macro.label}</span>
+                <span className="text-[#5B6570] dark:text-[#9AA5B1] text-[10px] font-semibold">{macro.label}</span>
               </div>
             );
           })}
@@ -157,35 +160,35 @@ function WorkoutsSubView({
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="px-5 pt-10 pb-4 flex-shrink-0 flex items-end justify-between">
+      <div className="px-4 md:px-2 pt-6 pb-4 flex-shrink-0 flex items-end justify-between">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">Training</p>
-          <h1 className="text-[#141715] dark:text-[#F4F6F5] font-bold tracking-tight" style={{ fontSize: 22 }}>Workouts</h1>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Training</p>
+          <h2 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-xl">Workouts</h2>
         </div>
         <div className="flex gap-2">
           <button onClick={() => onModal("startWorkout")}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] transition-all duration-200 active:scale-[0.98]">
+            className="flex items-center gap-2 px-4 py-2 rounded-full font-bold text-xs bg-[#FF5722] hover:bg-[#E64A19] text-white transition-all duration-200 active:scale-[0.98]">
             <Play size={12} fill="currentColor" /> Start
           </button>
-          <button onClick={() => onModal("startWorkout")} // In a real app, this might open a specialized "Past Workout" modal
-            className="flex items-center gap-2 px-3 py-2.5 rounded-xl font-bold text-xs bg-[#F3F1EC] dark:bg-[#1E2723] text-[#5C6460] dark:text-[#94A09A] active:scale-[0.98] transition-all duration-200">
+          <button onClick={() => onModal("startWorkout")}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-full font-semibold text-xs bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] active:scale-[0.98] transition-all duration-200">
             <Calendar size={12} /> + Past
           </button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 pb-4 md:pb-6 space-y-3" style={{ scrollbarWidth: "none" }}>
+      <div className="flex-1 overflow-y-auto px-4 md:px-2 pb-4 md:pb-6 space-y-4" style={{ scrollbarWidth: "none" }}>
         {/* Active workout banner */}
         {activeWorkout && (
-          <button onClick={onResumeWorkout} className="w-full rounded-2xl p-4 text-left transition-all duration-200 active:scale-[0.98] bg-[#EA580C]/10 border border-[#EA580C]/25">
+          <button onClick={onResumeWorkout} className="w-full py-3.5 border-y border-[#FF5722]/30 text-left transition-all duration-200 active:scale-[0.98]">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 bg-[#EA580C]/15">
-                <Dumbbell size={18} className="text-[#EA580C] dark:text-[#FB923C]" />
+              <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 bg-[#FF5722]/15">
+                <Dumbbell size={16} className="text-[#FF5722]" />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">In Progress</p>
-                <p className="text-[#141715] dark:text-[#F4F6F5] font-bold text-sm truncate">{activeWorkout.name}</p>
-                <p className="text-[10px] font-semibold text-[#EA580C] dark:text-[#FB923C] tabular-nums">{activeWorkout.exercises.length} exercises · tap to resume</p>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#FF5722]">In Progress</p>
+                <p className="text-[#303841] dark:text-[#EFE8DD] font-bold text-sm truncate">{activeWorkout.name}</p>
+                <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">{activeWorkout.exercises.length} exercises · tap to resume</p>
               </div>
               <WorkoutElapsed startedAt={activeWorkout.startedAt} />
             </div>
@@ -194,70 +197,62 @@ function WorkoutsSubView({
 
         {/* Empty state */}
         {sorted.length === 0 && !activeWorkout && (
-          <div className="flex flex-col items-center justify-center h-64 gap-4">
-            <div className="w-20 h-20 rounded-full flex items-center justify-center bg-[#EA580C]/10 border border-[#EA580C]/20">
-              <Dumbbell size={32} className="text-[#EA580C] dark:text-[#FB923C]" />
+          <div className="flex flex-col items-center justify-center py-12 gap-4 text-center">
+            <div className="w-16 h-16 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
+              <Dumbbell size={28} className="text-[#FF5722]" />
             </div>
-            <div className="text-center">
-              <p className="text-[#141715] dark:text-[#F4F6F5] font-semibold text-sm">No workouts yet</p>
-              <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 12, marginTop: 4 }}>Start your first session to track progress</p>
+            <div>
+              <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold text-sm">No workouts yet</p>
+              <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs mt-1">Start your first session to track progress</p>
             </div>
             <button onClick={() => onModal("startWorkout")}
-              className="px-6 py-3 rounded-xl font-bold text-sm bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] transition-all duration-200 active:scale-[0.98]">
+              className="px-6 py-2.5 rounded-full font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19] text-white transition-all duration-200 active:scale-[0.98]">
               Start First Workout
             </button>
           </div>
         )}
 
         {sorted.length > 0 && (
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">History</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">History</p>
         )}
-        {sorted.map(w => {
-          const totalSets = w.exercises.reduce((a, e) => a + e.sets.length, 0);
-          const doneSets  = w.exercises.reduce((a, e) => a + e.sets.filter(s => s.done).length, 0);
-          const volume    = w.exercises.reduce((a, e) => a + e.sets.filter(s=>s.done).reduce((b,s)=>b+s.wt*s.reps,0), 0);
-          const dur       = t2m(w.endTime) - t2m(w.startTime);
-          const dateObj   = new Date(w.date + "T00:00:00");
-          const label     = isToday(dateObj) ? "Today" : `${MF[dateObj.getMonth()].slice(0,3)} ${dateObj.getDate()}`;
-          return (
-            <div key={w.id} onClick={() => onDetail("workout", w.id)} className="rounded-2xl p-4 glass-card-interactive text-[#141715] dark:text-[#F4F6F5]" style={{ cursor: "pointer" }}>
-              <div className="flex items-start justify-between mb-3">
-              <div className="flex-1 min-w-0">
-                <p className="text-[#141715] dark:text-[#F4F6F5] font-bold text-sm truncate">{w.name}</p>
-                <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10, marginTop: 1 }}>{label} · {m2d(t2m(w.startTime))} – {m2d(t2m(w.endTime))}</p>
-              </div>
-                <div className="rounded-full px-2.5 py-1 ml-2 flex-shrink-0 bg-[#EA580C]/10">
-                  <p className="text-[10px] font-bold text-[#EA580C] dark:text-[#FB923C] tabular-nums">{dur}m</p>
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { l: "Exercises", v: w.exercises.length, c: "var(--color-goal)" },
-                  { l: "Sets Done",  v: `${doneSets}/${totalSets}`, c: "var(--color-task)" },
-                  { l: "Volume",     v: `${volume}lb`, c: "var(--color-workout)" },
-                ].map(s => (
-                  <div key={s.l} className="rounded-xl py-2 text-center bg-[#F3F1EC] dark:bg-[#1E2723]">
-                  <p className="tabular-nums" style={{ color: s.c, fontWeight: 700, fontSize: 12 }}>{s.v}</p>
-                  <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 10 }}>{s.l}</p>
+        <div className="divide-y divide-[var(--divider)]">
+          {sorted.map(w => {
+            const totalSets = w.exercises.reduce((a, e) => a + e.sets.length, 0);
+            const doneSets  = w.exercises.reduce((a, e) => a + e.sets.filter(s => s.done).length, 0);
+            const volume    = w.exercises.reduce((a, e) => a + e.sets.filter(s=>s.done).reduce((b,s)=>b+s.wt*s.reps,0), 0);
+            const dur       = t2m(w.endTime) - t2m(w.startTime);
+            const dateObj   = new Date(w.date + "T00:00:00");
+            const label     = isToday(dateObj) ? "Today" : `${MF[dateObj.getMonth()].slice(0,3)} ${dateObj.getDate()}`;
+            return (
+              <div key={w.id} onClick={() => onDetail("workout", w.id)} className="py-4 cursor-pointer group">
+                <div className="flex items-start justify-between mb-2">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold text-sm truncate group-hover:text-[#76ABAE] transition-colors">{w.name}</p>
+                    <p className="text-[#5B6570] dark:text-[#9AA5B1] tabular-nums text-xs mt-0.5">{label} · {m2d(t2m(w.startTime))} – {m2d(t2m(w.endTime))}</p>
                   </div>
-                ))}
-              </div>
-              {w.exercises.length > 0 && (
-                <div className="mt-3 space-y-1">
-                  {w.exercises.slice(0, 3).map(ex => (
-                    <div key={ex.id} className="flex items-center justify-between">
-                      <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 11 }}>{ex.name}</p>
-                      <p className="text-[#5C6460] dark:text-[#94A09A] tabular-nums" style={{ fontSize: 10 }}>{ex.sets.length} sets</p>
-                    </div>
-                  ))}
-                  {w.exercises.length > 3 && (
-                    <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 10 }}>+{w.exercises.length - 3} more</p>
-                  )}
+                  <div className="flex items-center gap-3 flex-shrink-0 ml-3 tabular-nums">
+                    <span className="text-xs text-[#7B6D8D] font-semibold">{w.exercises.length} ex</span>
+                    <span className="text-xs text-[#76ABAE] font-semibold">{doneSets}/{totalSets} sets</span>
+                    <span className="text-xs text-[#E67E5A] font-semibold">{volume} lb</span>
+                    <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#FF5722]">{dur}m</span>
+                  </div>
                 </div>
-              )}
-            </div>
-          );
-        })}
+                {w.exercises.length > 0 && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
+                    {w.exercises.slice(0, 3).map(ex => (
+                      <p key={ex.id} className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                        {ex.name} <span className="opacity-70">({ex.sets.length})</span>
+                      </p>
+                    ))}
+                    {w.exercises.length > 3 && (
+                      <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">+{w.exercises.length - 3} more</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -267,7 +262,7 @@ function WorkoutElapsed({ startedAt }: { startedAt: string }) {
   const [, tick] = useState(0);
   useEffect(() => { const id = setInterval(() => tick(t => t + 1), 1000); return () => clearInterval(id); }, []);
   const secs = Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000);
-  return <span className="text-sm font-mono font-bold tabular-nums text-[#EA580C] dark:text-[#FB923C]">{fmtT(Math.max(0, secs))}</span>;
+  return <span className="text-sm font-mono font-bold tabular-nums text-[#FF5722]">{fmtT(Math.max(0, secs))}</span>;
 }
 
 // ─── Nutrition Sub-View ───────────────────────────────────────────────────────
@@ -294,74 +289,82 @@ function NutritionSubView({
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="px-5 pt-10 pb-3 flex-shrink-0 flex items-center justify-between">
-        <div className="flex items-center gap-2">
+      <div className="px-4 md:px-2 pt-6 pb-4 flex-shrink-0 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
           <button onClick={() => setSelectedDate(addDays(selectedDate, -1))}
-            className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F3F1EC] dark:bg-[#1E2723] active:scale-[0.98] transition-transform">
-            <ChevronLeft size={14} className="text-[#5C6460] dark:text-[#94A09A]" />
+            className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] active:scale-[0.98] transition-transform">
+            <ChevronLeft size={14} className="text-[#5B6570] dark:text-[#9AA5B1]" />
           </button>
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">Nutrition</p>
-            <h1 className="text-[#141715] dark:text-[#F4F6F5] font-bold tracking-tight" style={{ fontSize: 18 }}>{MF[selectedDate.getMonth()].slice(0,3)} {selectedDate.getDate()}</h1>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Nutrition</p>
+            <h2 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-lg">{MF[selectedDate.getMonth()].slice(0,3)} {selectedDate.getDate()}</h2>
           </div>
           <button onClick={() => setSelectedDate(addDays(selectedDate, 1))}
-            className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F3F1EC] dark:bg-[#1E2723] active:scale-[0.98] transition-transform">
-            <ChevronRight size={14} className="text-[#5C6460] dark:text-[#94A09A]" />
+            className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] active:scale-[0.98] transition-transform">
+            <ChevronRight size={14} className="text-[#5B6570] dark:text-[#9AA5B1]" />
           </button>
         </div>
         <button onClick={() => onModal("meal")}
-          className="w-9 h-9 rounded-full flex items-center justify-center bg-[#2D5A27] hover:bg-[#23471E] dark:bg-[#4ADE80] dark:hover:bg-[#5EE996] text-white dark:text-[#0A140D] transition-all duration-200 active:scale-[0.98]">
-          <Plus size={18} />
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white text-xs font-bold transition-all duration-200 active:scale-[0.98]">
+          <Plus size={14} /> Log Meal
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto px-4 pb-4 md:pb-6 space-y-4" style={{ scrollbarWidth: "none" }}>
+      <div className="flex-1 overflow-y-auto px-4 md:px-2 pb-4 md:pb-6 space-y-6" style={{ scrollbarWidth: "none" }}>
         {todayMeals.length > 0 && (
-          <div className="rounded-2xl p-4 glass-card">
+          <div className="pb-4 border-b border-[var(--divider)]">
             <div className="flex items-center justify-between mb-3">
-              <p className="text-[#141715] dark:text-[#F4F6F5] font-bold text-sm tracking-tight">Today's Total</p>
-              <p className="font-bold tabular-nums text-[#EA580C] dark:text-[#FB923C]" style={{ fontSize: 15 }}>{totCal} kcal</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Today's Total</p>
+              <p className="font-bold tabular-nums text-[#FF5722] text-sm">{totCal} kcal</p>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              {[{ l:"Protein", v:totPro, c:"var(--color-task)" }, { l:"Carbs", v:totCarb, c:"var(--color-event)" }, { l:"Fat", v:totFat, c:"var(--color-goal)" }].map(n => (
-                <div key={n.l} className="rounded-xl py-2.5 text-center bg-[#F3F1EC] dark:bg-[#1E2723]">
-                  <p className="font-bold leading-none tabular-nums" style={{ color: n.c, fontSize: 16 }}>{n.v}g</p>
-                  <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 10, marginTop: 2 }}>{n.l}</p>
+            <div className="grid grid-cols-3 gap-4 tabular-nums">
+              {[{ l:"Protein", v:totPro, c:"#E67E5A" }, { l:"Carbs", v:totCarb, c:"#D99B43" }, { l:"Fat", v:totFat, c:"#76ABAE" }].map(n => (
+                <div key={n.l}>
+                  <p className="font-bold leading-none text-base" style={{ color: n.c }}>{n.v}g</p>
+                  <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs mt-1">{n.l}</p>
                 </div>
               ))}
             </div>
           </div>
         )}
-        {MEAL_TYPES.map(type => {
-          const meals = todayMeals.filter(m => m.mealType === type);
-          return (
-            <div key={type}>
-              <div className="flex items-center gap-2 mb-2">
-                <span>{MEAL_ICONS[type]}</span>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">{type}</p>
-                {meals.length > 0 && <span className="text-[10px] font-bold tabular-nums text-[#EA580C] dark:text-[#FB923C]">{meals.reduce((a,m)=>a+m.calories,0)} cal</span>}
-              </div>
-              {meals.length > 0 ? meals.map(m => (
-                <div key={m.id} onClick={() => onDetail("meal", m.id)} className="rounded-2xl p-3.5 mb-2 flex items-start justify-between glass-card-interactive" style={{ cursor: "pointer" }}>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[#141715] dark:text-[#F4F6F5] font-semibold text-sm">{m.name}</p>
-                    {m.description && <p className="text-[#5C6460] dark:text-[#94A09A]" style={{ fontSize: 11, marginTop: 2 }}>{m.description}</p>}
-                    <div className="flex gap-2 mt-1.5 tabular-nums">
-                      {[{l:"P",v:m.protein,c:"var(--color-task)"},{l:"C",v:m.carbs,c:"var(--color-event)"},{l:"F",v:m.fat,c:"var(--color-goal)"}].map(n=>(
-                        <span key={n.l} style={{ fontSize: 10, color: n.c, fontWeight: 700 }}>{n.l}: {n.v}g</span>
-                      ))}
-                    </div>
+        <div className="divide-y divide-[var(--divider)]">
+          {MEAL_TYPES.map(type => {
+            const meals = todayMeals.filter(m => m.mealType === type);
+            return (
+              <div key={type} className="py-4 first:pt-0">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-2">
+                    <span>{MEAL_ICONS[type]}</span>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">{type}</p>
                   </div>
-                  <span className="font-bold flex-shrink-0 tabular-nums text-[#EA580C] dark:text-[#FB923C]" style={{ fontSize: 14 }}>{m.calories}</span>
+                  {meals.length > 0 && <span className="text-xs font-semibold tabular-nums text-[#FF5722]">{meals.reduce((a,m)=>a+m.calories,0)} kcal</span>}
                 </div>
-              )) : (
-                <button onClick={() => onModal("meal")}
-                  className="w-full rounded-xl py-3 border border-dashed border-black/10 dark:border-white/15 text-[#5C6460] dark:text-[#94A09A] hover:border-[#2D5A27]/40 dark:hover:border-[#4ADE80]/40 text-xs font-semibold active:scale-[0.98] transition-all duration-200">
-                  + Log {type}
-                </button>
-              )}
-            </div>
-          );
-        })}
+                {meals.length > 0 ? (
+                  <div className="divide-y divide-[var(--divider)]">
+                    {meals.map(m => (
+                      <div key={m.id} onClick={() => onDetail("meal", m.id)} className="py-2.5 flex items-start justify-between cursor-pointer group">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[#303841] dark:text-[#EFE8DD] font-medium text-sm group-hover:text-[#76ABAE] transition-colors">{m.name}</p>
+                          {m.description && <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs mt-0.5">{m.description}</p>}
+                          <div className="flex gap-3 mt-1 tabular-nums">
+                            {[{l:"P",v:m.protein,c:"#E67E5A"},{l:"C",v:m.carbs,c:"#D99B43"},{l:"F",v:m.fat,c:"#76ABAE"}].map(n=>(
+                              <span key={n.l} className="text-[11px] font-semibold" style={{ color: n.c }}>{n.l}: {n.v}g</span>
+                            ))}
+                          </div>
+                        </div>
+                        <span className="font-bold flex-shrink-0 tabular-nums text-[#FF5722] text-sm">{m.calories}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <button onClick={() => onModal("meal")}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] hover:border-[#76ABAE] text-xs font-semibold active:scale-[0.97] transition-all duration-150">
+                    + Log {type}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -382,42 +385,40 @@ export default function FitnessView({
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      {/* Header with tab toggle */}
-      <div className="px-5 pt-10 pb-3 flex-shrink-0">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5C6460] dark:text-[#94A09A]">Fitness</p>
-            <h1 className="text-[#141715] dark:text-[#F4F6F5] font-bold tracking-tight" style={{ fontSize: 22 }}>Your Fitness</h1>
-          </div>
+      {/* Header with minimal segmented pill toggle */}
+      <div className="px-4 md:px-2 pt-6 md:pt-2 pb-4 flex-shrink-0 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Fitness</p>
+          <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-2xl md:text-3xl">Your Fitness</h1>
         </div>
         
-        {/* Tab Toggle */}
-        <div className="flex rounded-xl p-1 bg-[#F3F1EC] dark:bg-[#1E2723]">
+        {/* Segmented Pill Control */}
+        <div className="inline-flex rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
           <button
             onClick={() => setActiveTab("workouts")}
-            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg font-bold text-sm transition-all ${
+            className={`flex items-center gap-2 px-4 py-1.5 rounded-full font-semibold text-xs transition-all duration-150 active:scale-[0.97] ${
               activeTab === "workouts"
-                ? "bg-white dark:bg-[#161D1A] text-[#141715] dark:text-[#F4F6F5] shadow-sm"
-                : "text-[#5C6460] dark:text-[#94A09A]"
+                ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
             }`}>
-            <Dumbbell size={16} />
+            <Dumbbell size={14} className={activeTab === "workouts" ? "text-[#76ABAE]" : ""} />
             Workouts
           </button>
           <button
             onClick={() => setActiveTab("nutrition")}
-            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg font-bold text-sm transition-all ${
+            className={`flex items-center gap-2 px-4 py-1.5 rounded-full font-semibold text-xs transition-all duration-150 active:scale-[0.97] ${
               activeTab === "nutrition"
-                ? "bg-white dark:bg-[#161D1A] text-[#141715] dark:text-[#F4F6F5] shadow-sm"
-                : "text-[#5C6460] dark:text-[#94A09A]"
+                ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
             }`}>
-            <Utensils size={16} />
+            <Utensils size={14} className={activeTab === "nutrition" ? "text-[#76ABAE]" : ""} />
             Nutrition & Meals
           </button>
         </div>
       </div>
 
-      {/* Summary Banner */}
-      <div className="px-4 flex-shrink-0">
+      {/* Open Horizontal Metrics Strip */}
+      <div className="px-4 md:px-2 flex-shrink-0">
         <FitnessSummaryBanner 
           selectedDate={selectedDate}
           calMeals={calMeals}
@@ -428,7 +429,7 @@ export default function FitnessView({
       </div>
 
       {/* Tab Content */}
-      <div className="flex-1 overflow-hidden mt-3">
+      <div key={activeTab} className="flex-1 overflow-hidden mt-3 animate-view-fade">
         {activeTab === "workouts" ? (
           <WorkoutsSubView 
             calWorkouts={calWorkouts}

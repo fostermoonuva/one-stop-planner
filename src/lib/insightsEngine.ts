@@ -1,0 +1,1279 @@
+import type {
+  CalEvent,
+  CalTask,
+  CalGoal,
+  GoalLog,
+  CalWorkout,
+  CalMeal,
+} from "../app/App";
+import type {
+  BudgetTransaction,
+  MonthlyBudgetCategory,
+  Category,
+  BudgetCategory,
+  Account,
+} from "../components/BudgetView";
+
+// ─── Storage Constants ────────────────────────────────────────────────────────
+
+const DISMISSED_INSIGHTS_KEY = "osp_dismissed_insights";
+const WEEKLY_REVIEW_DAY_KEY = "osp_weekly_review_day";
+const COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+
+const DEFAULT_CAL_TARGET = 2000;
+const DEFAULT_PRO_TARGET = 150;
+
+const DAY_NAMES_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_NAMES_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const FOOD_KEYWORDS = [
+  "food", "dining", "restaurant", "eat", "takeout", "delivery",
+  "cafe", "coffee", "lunch", "dinner", "breakfast", "grocery", "groceries", "snack",
+];
+
+// ─── Public Types ─────────────────────────────────────────────────────────────
+
+export type LoadRating = "Light" | "Moderate" | "Busy";
+export type BriefMode = "morning" | "midday" | "night";
+export type TrendCategory = "fitness" | "budget" | "schedule" | "cross";
+
+export interface TimeWindow {
+  startMin: number;
+  endMin: number;
+  durationMin: number;
+  label: string;
+}
+
+export interface DailyWindowsResult {
+  dateStr: string;
+  eventCount: number;
+  loadRating: LoadRating;
+  openGaps: TimeWindow[];
+  bestWorkoutWindow: TimeWindow | null;
+  bestLunchWindow: TimeWindow | null;
+  firstEventStartMin: number | null;
+  firstEventTitle: string | null;
+}
+
+export interface CrossDomainTrend {
+  id: string;
+  category: TrendCategory;
+  title: string;
+  detail: string;
+  metricBadge: string;
+}
+
+export interface TrendReadiness {
+  trackedDays: number;
+  workoutDays: number;
+  restDays: number;
+  busyDays: number;
+  lightDays: number;
+  mealLoggedDays: number;
+  minBucketTarget: number;
+  daysNeededForBaseline: number;
+}
+
+export interface MiddayNudge {
+  id: string;
+  kind: "protein" | "workout" | "trend";
+  title: string;
+  detail: string;
+  metricBadge?: string;
+  dismissible: boolean;
+}
+
+export interface MiddaySummary {
+  accomplished: {
+    tasksDone: number;
+    habitsDone: number;
+    workoutsLogged: number;
+    caloriesLogged: number;
+    proteinLogged: number;
+  };
+  remaining: {
+    tasksOpen: number;
+    habitsLeft: number;
+    proteinLeft: number;
+    caloriesLeft: number;
+    upcomingEventsCount: number;
+    nextEventLabel: string | null;
+    openWorkoutWindow: TimeWindow | null;
+  };
+}
+
+export interface DailyBriefResult {
+  mode: BriefMode;
+  headline: string;
+  subline: string;
+  loadRating: LoadRating;
+  workoutWindow: TimeWindow | null;
+  lunchWindow: TimeWindow | null;
+  // Morning specific
+  workoutStreakDays: number;
+  daysSinceLastWorkout: number | null;
+  budgetAlertText: string | null;
+  dailySafeToSpend: number | null;
+  // Midday specific
+  middayItems: MiddayNudge[];
+  middaySummary: MiddaySummary;
+  // Night specific
+  scorecard: {
+    tasksDone: number;
+    tasksTotal: number;
+    habitsDone: number;
+    habitsTotal: number;
+    spentToday: number;
+    proteinToday: number;
+    proteinTarget: number;
+    caloriesToday: number;
+    caloriesTarget: number;
+  };
+  unfinishedTasks: { id: string; title: string }[];
+  tomorrowFirstEventLabel: string | null;
+  tomorrowLoadRating: LoadRating;
+}
+
+export interface DayLoadEntry {
+  dateStr: string;
+  dayName: string;
+  dateLabel: string;
+  eventCount: number;
+  loadRating: LoadRating;
+}
+
+export interface WeeklyOverviewResult {
+  startDateStr: string;
+  endDateStr: string;
+  totalWorkouts: number;
+  avgDailyProtein: number;
+  avgDailyCalories: number;
+  mealLoggedDays: number;
+  habitCompletionPct: number;
+  totalSpent: number;
+  highestScoringDay: {
+    dateStr: string;
+    label: string;
+    score: number;
+  } | null;
+  next7DaysLoad: DayLoadEntry[];
+}
+
+export interface MonthlyCategorySummary {
+  id: string;
+  name: string;
+  color: string;
+  spent: number;
+  allocated: number;
+  pct: number;
+}
+
+export interface MonthlyOverviewResult {
+  monthKey: string;
+  monthLabel: string;
+  pillars: {
+    income: number;
+    spending: number;
+    invest: number;
+    saving: number;
+  };
+  topCategories: MonthlyCategorySummary[];
+  totalWorkouts: number;
+  longestHabitStreak: number;
+  topTrend: CrossDomainTrend | null;
+}
+
+export interface InsightsDataset {
+  calEvents: CalEvent[];
+  calTasks: CalTask[];
+  calGoals: CalGoal[];
+  goalLogs: GoalLog[];
+  calWorkouts: CalWorkout[];
+  calMeals: CalMeal[];
+  budgetTransactions: BudgetTransaction[];
+  monthlyBudgetCategories: MonthlyBudgetCategory[];
+  categories?: Category[];
+  budgetCategories?: BudgetCategory[];
+  accounts?: Account[];
+}
+
+// ─── Internal Date & Format Helpers ───────────────────────────────────────────
+
+function toDateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function parseDateKey(dateStr: string): Date {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, 0, 0, 0, 0);
+}
+
+function shiftDate(d: Date, deltaDays: number): Date {
+  const next = new Date(d);
+  next.setDate(d.getDate() + deltaDays);
+  next.setHours(0, 0, 0, 0);
+  return next;
+}
+
+function timeToMinutes(t: string): number {
+  if (!t || !t.includes(":")) return 0;
+  const [h, m] = t.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+function formatMinutes(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  const suffix = h >= 12 ? "PM" : "AM";
+  const hr12 = h > 12 ? h - 12 : h === 0 ? 12 : h;
+  return `${hr12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${suffix}`;
+}
+
+function formatWindow(startMin: number, endMin: number): TimeWindow {
+  return {
+    startMin,
+    endMin,
+    durationMin: Math.max(0, endMin - startMin),
+    label: `${formatMinutes(startMin)} – ${formatMinutes(endMin)}`,
+  };
+}
+
+function eventAppliesOnDate(e: CalEvent, dateStr: string, dow: number): boolean {
+  if (e.repeatDays && e.repeatDays.length > 0) {
+    return dateStr >= e.startDate && (!e.endDate || dateStr <= e.endDate) && e.repeatDays.includes(dow);
+  }
+  return dateStr >= e.startDate && dateStr <= e.endDate;
+}
+
+function taskAppliesOnDate(t: CalTask, dateStr: string, dow: number): boolean {
+  if (t.repeatDays && t.repeatDays.length > 0) {
+    return dateStr >= t.dueDate && t.repeatDays.includes(dow);
+  }
+  return t.dueDate === dateStr;
+}
+
+function goalAppliesOnDate(g: CalGoal, dow: number): boolean {
+  return g.days.includes(dow);
+}
+
+function classifyLoad(eventCount: number): LoadRating {
+  if (eventCount <= 1) return "Light";
+  if (eventCount <= 3) return "Moderate";
+  return "Busy";
+}
+
+interface ResolvedCategory {
+  id: string;
+  name: string;
+  color: string;
+  allocatedAmount: number;
+}
+
+function resolveMonthCategories(
+  monthKey: string,
+  monthlyBudgetCategories: MonthlyBudgetCategory[],
+  categories: Category[] = [],
+  legacyBudgetCategories: BudgetCategory[] = []
+): ResolvedCategory[] {
+  const fromMonthly = monthlyBudgetCategories
+    .filter(mc => mc.monthKey === monthKey)
+    .map(mc => {
+      const cat = categories.find(c => c.id === mc.categoryId);
+      if (!cat) return null;
+      return {
+        id: cat.id,
+        name: cat.name,
+        color: cat.color,
+        allocatedAmount: mc.allocatedAmount,
+      };
+    })
+    .filter((x): x is ResolvedCategory => x !== null);
+
+  if (fromMonthly.length > 0) return fromMonthly;
+
+  return legacyBudgetCategories
+    .filter(c => c.type === "expense")
+    .map(c => ({
+      id: c.id,
+      name: c.name,
+      color: c.color,
+      allocatedAmount: c.monthlyCap,
+    }));
+}
+
+function isFoodTransaction(
+  tx: BudgetTransaction,
+  categories: Category[] = [],
+  legacyBudgetCategories: BudgetCategory[] = []
+): boolean {
+  if (tx.type !== "expense") return false;
+  const cat =
+    categories.find(c => c.id === tx.categoryId) ??
+    legacyBudgetCategories.find(c => c.id === tx.categoryId);
+  const catName = (cat?.name ?? "").toLowerCase();
+  const desc = (tx.description ?? "").toLowerCase();
+  return FOOD_KEYWORDS.some(kw => catName.includes(kw) || desc.includes(kw));
+}
+
+function getConsecutiveWorkoutStreak(calWorkouts: CalWorkout[], refDate: Date): {
+  streak: number;
+  daysSinceLast: number | null;
+} {
+  const workoutDates = new Set(calWorkouts.map(w => w.date));
+  const todayStr = toDateKey(refDate);
+  const yesterdayStr = toDateKey(shiftDate(refDate, -1));
+
+  let streak = 0;
+  let cursor = workoutDates.has(todayStr)
+    ? new Date(refDate)
+    : workoutDates.has(yesterdayStr)
+    ? shiftDate(refDate, -1)
+    : null;
+
+  if (cursor) {
+    for (let i = 0; i < 365; i++) {
+      if (workoutDates.has(toDateKey(cursor))) {
+        streak++;
+        cursor = shiftDate(cursor, -1);
+      } else {
+        break;
+      }
+    }
+  }
+
+  let daysSinceLast: number | null = null;
+  if (calWorkouts.length > 0) {
+    const sortedDates = [...workoutDates]
+      .filter(d => d <= todayStr)
+      .sort((a, b) => b.localeCompare(a));
+    if (sortedDates.length > 0) {
+      const lastDate = parseDateKey(sortedDates[0]);
+      daysSinceLast = Math.max(0, Math.round((refDate.getTime() - lastDate.getTime()) / 86400000));
+    }
+  }
+
+  return { streak, daysSinceLast };
+}
+
+function avg(nums: number[]): number {
+  if (nums.length === 0) return 0;
+  return nums.reduce((a, b) => a + b, 0) / nums.length;
+}
+
+// ─── A. Schedule Gap-Finder ───────────────────────────────────────────────────
+
+export function findDailyWindows(calEvents: CalEvent[], dateStr: string): DailyWindowsResult {
+  const DAY_START = 7 * 60;  // 07:00
+  const DAY_END = 20 * 60;   // 20:00
+  const LUNCH_START = 11 * 60 + 30; // 11:30
+  const LUNCH_END = 14 * 60;        // 14:00
+
+  const d = parseDateKey(dateStr);
+  const dow = d.getDay();
+  const eventsOnDay = calEvents.filter(e => eventAppliesOnDate(e, dateStr, dow));
+
+  const timedBlocks = eventsOnDay
+    .filter(e => Boolean(e.startTime))
+    .map(e => {
+      const start = timeToMinutes(e.startTime);
+      const rawEnd = e.endTime ? timeToMinutes(e.endTime) : start + 60;
+      const end = rawEnd > start ? rawEnd : start + 60;
+      return { title: e.title, start, end };
+    })
+    .sort((a, b) => a.start - b.start);
+
+  const firstTimed = timedBlocks[0] ?? null;
+
+  // Merge busy blocks within [07:00, 20:00]
+  const clamped = timedBlocks
+    .map(b => ({
+      start: Math.max(DAY_START, b.start),
+      end: Math.min(DAY_END, b.end),
+    }))
+    .filter(b => b.end > b.start);
+
+  const merged: { start: number; end: number }[] = [];
+  for (const block of clamped) {
+    const prev = merged[merged.length - 1];
+    if (prev && block.start <= prev.end) {
+      prev.end = Math.max(prev.end, block.end);
+    } else {
+      merged.push({ ...block });
+    }
+  }
+
+  const openGaps: TimeWindow[] = [];
+  let cursor = DAY_START;
+  for (const block of merged) {
+    if (block.start > cursor) {
+      openGaps.push(formatWindow(cursor, block.start));
+    }
+    cursor = Math.max(cursor, block.end);
+  }
+  if (cursor < DAY_END) {
+    openGaps.push(formatWindow(cursor, DAY_END));
+  }
+
+  // Best Workout Window: First open gap >= 60 minutes
+  const bestWorkoutWindow = openGaps.find(g => g.durationMin >= 60) ?? null;
+
+  // Best Lunch Window: >= 30m overlap with 11:30–14:00
+  let bestLunchWindow: TimeWindow | null = null;
+  for (const gap of openGaps) {
+    const overlapStart = Math.max(gap.startMin, LUNCH_START);
+    const overlapEnd = Math.min(gap.endMin, LUNCH_END);
+    if (overlapEnd - overlapStart >= 30) {
+      bestLunchWindow = formatWindow(overlapStart, overlapEnd);
+      break;
+    }
+  }
+
+  return {
+    dateStr,
+    eventCount: eventsOnDay.length,
+    loadRating: classifyLoad(eventsOnDay.length),
+    openGaps,
+    bestWorkoutWindow,
+    bestLunchWindow,
+    firstEventStartMin: firstTimed ? firstTimed.start : null,
+    firstEventTitle: firstTimed ? firstTimed.title : null,
+  };
+}
+
+// ─── C. Cross-Domain Trend Detector ───────────────────────────────────────────
+
+export function getTrendReadiness(dataset: InsightsDataset, referenceDate = new Date()): TrendReadiness {
+  const today = new Date(referenceDate);
+  today.setHours(0, 0, 0, 0);
+  const todayStr = toDateKey(today);
+  const lookbackStart = toDateKey(shiftDate(today, -59));
+
+  const allDates: string[] = [
+    ...dataset.calWorkouts.map(w => w.date),
+    ...dataset.calMeals.map(m => m.date),
+    ...dataset.budgetTransactions.map(t => t.date),
+    ...dataset.goalLogs.map(l => l.date),
+    ...dataset.calTasks.map(t => t.dueDate),
+  ].filter(d => d && d <= todayStr && d >= lookbackStart);
+
+  if (allDates.length === 0) {
+    return {
+      trackedDays: 0,
+      workoutDays: 0,
+      restDays: 0,
+      busyDays: 0,
+      lightDays: 0,
+      mealLoggedDays: 0,
+      minBucketTarget: 5,
+      daysNeededForBaseline: 5,
+    };
+  }
+
+  const earliest = allDates.sort()[0];
+  const workoutSet = new Set(dataset.calWorkouts.map(w => w.date));
+  const mealDaySet = new Set(dataset.calMeals.map(m => m.date));
+
+  let trackedDays = 0;
+  let workoutDays = 0;
+  let restDays = 0;
+  let busyDays = 0;
+  let lightDays = 0;
+  let mealLoggedDays = 0;
+
+  let cur = parseDateKey(earliest);
+  while (toDateKey(cur) <= todayStr) {
+    const k = toDateKey(cur);
+    trackedDays++;
+    if (workoutSet.has(k)) workoutDays++;
+    else restDays++;
+
+    if (mealDaySet.has(k)) mealLoggedDays++;
+
+    const windows = findDailyWindows(dataset.calEvents, k);
+    if (windows.loadRating === "Busy") busyDays++;
+    if (windows.loadRating === "Light") lightDays++;
+
+    cur = shiftDate(cur, 1);
+  }
+
+  const minPairProgress = Math.max(
+    Math.min(workoutDays, restDays),
+    Math.min(busyDays, lightDays)
+  );
+  const daysNeededForBaseline = Math.max(0, 5 - minPairProgress);
+
+  return {
+    trackedDays,
+    workoutDays,
+    restDays,
+    busyDays,
+    lightDays,
+    mealLoggedDays,
+    minBucketTarget: 5,
+    daysNeededForBaseline,
+  };
+}
+
+export function detectCrossDomainTrends(
+  dataset: InsightsDataset,
+  referenceDate = new Date()
+): CrossDomainTrend[] {
+  const trends: CrossDomainTrend[] = [];
+  const today = new Date(referenceDate);
+  today.setHours(0, 0, 0, 0);
+  const todayStr = toDateKey(today);
+  const lookbackStart = toDateKey(shiftDate(today, -59));
+
+  const categories = dataset.categories ?? [];
+  const legacyCats = dataset.budgetCategories ?? [];
+
+  // Identify active tracking window (last 60 days, starting from earliest logged datum)
+  const datedEntries = [
+    ...dataset.calWorkouts.map(w => w.date),
+    ...dataset.calMeals.map(m => m.date),
+    ...dataset.budgetTransactions.map(t => t.date),
+    ...dataset.goalLogs.map(l => l.date),
+    ...dataset.calTasks.map(t => t.dueDate),
+  ].filter(d => d && d >= lookbackStart && d <= todayStr);
+
+  if (datedEntries.length > 0) {
+    const earliest = datedEntries.sort()[0];
+    const dayKeys: string[] = [];
+    let cur = parseDateKey(earliest);
+    while (toDateKey(cur) <= todayStr) {
+      dayKeys.push(toDateKey(cur));
+      cur = shiftDate(cur, 1);
+    }
+
+    const workoutDates = new Set(dataset.calWorkouts.map(w => w.date));
+
+    // Precompute per-day food spend, protein, and productivity
+    const foodSpendByDay = new Map<string, number>();
+    for (const tx of dataset.budgetTransactions) {
+      if (tx.date >= earliest && tx.date <= todayStr && isFoodTransaction(tx, categories, legacyCats)) {
+        foodSpendByDay.set(tx.date, (foodSpendByDay.get(tx.date) ?? 0) + tx.amount);
+      }
+    }
+
+    const proteinByDay = new Map<string, number>();
+    const mealDays = new Set<string>();
+    for (const m of dataset.calMeals) {
+      if (m.date >= earliest && m.date <= todayStr) {
+        mealDays.add(m.date);
+        proteinByDay.set(m.date, (proteinByDay.get(m.date) ?? 0) + m.protein);
+      }
+    }
+
+    // 1. Busy Days vs. Dining/Food Spend
+    const busyFood: number[] = [];
+    const lightFood: number[] = [];
+    for (const k of dayKeys) {
+      const load = findDailyWindows(dataset.calEvents, k).loadRating;
+      const spend = foodSpendByDay.get(k) ?? 0;
+      if (load === "Busy") busyFood.push(spend);
+      else if (load === "Light") lightFood.push(spend);
+    }
+    if (busyFood.length >= 5 && lightFood.length >= 5) {
+      const avgBusy = avg(busyFood);
+      const avgLight = avg(lightFood);
+      const base = Math.max(avgBusy, avgLight);
+      const pctDiff = avgLight > 0
+        ? Math.round(((avgBusy - avgLight) / avgLight) * 100)
+        : avgBusy > 0 ? 100 : 0;
+      if (base > 0 && Math.abs(pctDiff) >= 15) {
+        const higher = pctDiff > 0;
+        trends.push({
+          id: "trend-busy-food-spend",
+          category: "cross",
+          title: higher
+            ? "Busy days drive higher food spending"
+            : "Light days see higher dining spend",
+          detail: `You average $${avgBusy.toFixed(0)}/day on food during Busy days (4+ events) vs. $${avgLight.toFixed(0)}/day on Light days.`,
+          metricBadge: `${pctDiff > 0 ? "+" : ""}${pctDiff}% food spend`,
+        });
+      }
+    }
+
+    // 2. Workout Days vs. Food Spend
+    const workoutFood: number[] = [];
+    const restFood: number[] = [];
+    for (const k of dayKeys) {
+      const spend = foodSpendByDay.get(k) ?? 0;
+      if (workoutDates.has(k)) workoutFood.push(spend);
+      else restFood.push(spend);
+    }
+    if (workoutFood.length >= 5 && restFood.length >= 5) {
+      const avgWo = avg(workoutFood);
+      const avgRest = avg(restFood);
+      const base = Math.max(avgWo, avgRest);
+      const pctDiff = avgRest > 0
+        ? Math.round(((avgWo - avgRest) / avgRest) * 100)
+        : avgWo > 0 ? 100 : 0;
+      if (base > 0 && Math.abs(pctDiff) >= 15) {
+        trends.push({
+          id: "trend-workout-food-spend",
+          category: "cross",
+          title: pctDiff > 0
+            ? "Workout days coincide with higher food spend"
+            : "You spend less on food on workout days",
+          detail: `Food spending averages $${avgWo.toFixed(0)}/day when you train vs. $${avgRest.toFixed(0)}/day on rest days.`,
+          metricBadge: `${pctDiff > 0 ? "+" : ""}${pctDiff}% vs rest`,
+        });
+      }
+    }
+
+    // 3. Workout Days vs. Protein Hit Rate (>= 90% of 150g = 135g)
+    const workoutProteinHits: number[] = [];
+    const restProteinHits: number[] = [];
+    const proteinFloor = DEFAULT_PRO_TARGET * 0.9;
+    for (const k of dayKeys) {
+      if (!mealDays.has(k)) continue;
+      const hit = (proteinByDay.get(k) ?? 0) >= proteinFloor ? 1 : 0;
+      if (workoutDates.has(k)) workoutProteinHits.push(hit);
+      else restProteinHits.push(hit);
+    }
+    if (workoutProteinHits.length >= 5 && restProteinHits.length >= 5) {
+      const rateWo = Math.round(avg(workoutProteinHits) * 100);
+      const rateRest = Math.round(avg(restProteinHits) * 100);
+      const diffPts = Math.abs(rateWo - rateRest);
+      const relDiff = rateRest > 0 ? diffPts / rateRest : (rateWo > 0 ? 1 : 0);
+      if (diffPts >= 15 || (relDiff >= 0.15 && Math.max(rateWo, rateRest) > 0)) {
+        trends.push({
+          id: "trend-workout-protein-hit",
+          category: "fitness",
+          title: rateWo >= rateRest
+            ? "Workouts boost your protein consistency"
+            : "Rest days lead to higher protein hit rate",
+          detail: `You hit >=90% protein (${Math.round(proteinFloor)}g) on ${rateWo}% of workout days vs. ${rateRest}% of rest days.`,
+          metricBadge: `${rateWo}% vs ${rateRest}%`,
+        });
+      }
+    }
+
+    // 4. Workout Days vs. Daily Productivity (avg task/goal completion %)
+    const workoutProd: number[] = [];
+    const restProd: number[] = [];
+    for (const k of dayKeys) {
+      const dObj = parseDateKey(k);
+      const dow = dObj.getDay();
+      const tasks = dataset.calTasks.filter(t => taskAppliesOnDate(t, k, dow));
+      const goals = dataset.calGoals.filter(g => goalAppliesOnDate(g, dow));
+      const totalItems = tasks.length + goals.length;
+      if (totalItems === 0) continue;
+
+      const doneTasks = tasks.filter(t => t.done).length;
+      const doneGoals = goals.filter(g =>
+        dataset.goalLogs.some(l => l.goalId === g.id && l.date === k)
+      ).length;
+      const completionPct = ((doneTasks + doneGoals) / totalItems) * 100;
+
+      if (workoutDates.has(k)) workoutProd.push(completionPct);
+      else restProd.push(completionPct);
+    }
+    if (workoutProd.length >= 5 && restProd.length >= 5) {
+      const avgWo = Math.round(avg(workoutProd));
+      const avgRest = Math.round(avg(restProd));
+      const relDiff = avgRest > 0
+        ? Math.round(((avgWo - avgRest) / avgRest) * 100)
+        : avgWo > 0 ? 100 : 0;
+      if (Math.abs(avgWo - avgRest) >= 15 || (Math.abs(relDiff) >= 15 && Math.max(avgWo, avgRest) > 0)) {
+        trends.push({
+          id: "trend-workout-productivity",
+          category: "cross",
+          title: avgWo >= avgRest
+            ? "Training correlates with stronger daily follow-through"
+            : "Rest days show higher task & habit completion",
+          detail: `Task & goal completion averages ${avgWo}% on workout days compared to ${avgRest}% on rest days.`,
+          metricBadge: `${avgWo}% vs ${avgRest}%`,
+        });
+      }
+    }
+  }
+
+  // 5. Budget Velocity vs. Month Progress (% spent exceeds % month elapsed by >= 20%)
+  const monthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+  const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+  const monthElapsedPct = Math.round((today.getDate() / daysInMonth) * 100);
+  const monthCats = resolveMonthCategories(
+    monthKey,
+    dataset.monthlyBudgetCategories,
+    categories,
+    legacyCats
+  );
+  const monthExpenses = dataset.budgetTransactions.filter(
+    t => t.date.startsWith(monthKey) && t.type === "expense"
+  );
+
+  let fastestPacingCat: { name: string; spentPct: number; gap: number; spent: number; cap: number } | null = null;
+  for (const cat of monthCats) {
+    if (cat.allocatedAmount <= 0) continue;
+    const spent = monthExpenses
+      .filter(t => t.categoryId === cat.id)
+      .reduce((s, t) => s + t.amount, 0);
+    const spentPct = Math.round((spent / cat.allocatedAmount) * 100);
+    const gap = spentPct - monthElapsedPct;
+    if (gap >= 20 && (!fastestPacingCat || gap > fastestPacingCat.gap)) {
+      fastestPacingCat = {
+        name: cat.name,
+        spentPct,
+        gap,
+        spent,
+        cap: cat.allocatedAmount,
+      };
+    }
+  }
+
+  if (fastestPacingCat) {
+    trends.push({
+      id: "trend-budget-velocity",
+      category: "budget",
+      title: `${fastestPacingCat.name} is pacing ${fastestPacingCat.gap}% ahead of month`,
+      detail: `${fastestPacingCat.spentPct}% spent ($${fastestPacingCat.spent.toFixed(0)} of $${fastestPacingCat.cap.toFixed(0)}) while the month is ${monthElapsedPct}% complete.`,
+      metricBadge: `${fastestPacingCat.spentPct}% vs ${monthElapsedPct}% mo`,
+    });
+  }
+
+  return trends;
+}
+
+// ─── B. Time-Aware Daily Brief ────────────────────────────────────────────────
+
+export function getDailyBrief(
+  dataset: InsightsDataset,
+  options: {
+    now?: Date;
+    dismissedIds?: string[];
+  } = {}
+): DailyBriefResult {
+  const now = options.now ?? new Date();
+  const hour = now.getHours();
+  const minute = now.getMinutes();
+  const totalMins = hour * 60 + minute;
+
+  const mode: BriefMode =
+    hour < 11 ? "morning" : totalMins < 19 * 60 + 30 ? "midday" : "night";
+
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const todayStr = toDateKey(today);
+  const todayDow = today.getDay();
+
+  const tomorrow = shiftDate(today, 1);
+  const tomorrowStr = toDateKey(tomorrow);
+
+  const todayWindows = findDailyWindows(dataset.calEvents, todayStr);
+  const tomorrowWindows = findDailyWindows(dataset.calEvents, tomorrowStr);
+
+  // Fitness cadence
+  const { streak: workoutStreakDays, daysSinceLast: daysSinceLastWorkout } =
+    getConsecutiveWorkoutStreak(dataset.calWorkouts, today);
+
+  // Budget guardrail
+  const monthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+  const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+  const daysLeftInMonth = Math.max(1, daysInMonth - today.getDate() + 1);
+  const monthCats = resolveMonthCategories(
+    monthKey,
+    dataset.monthlyBudgetCategories,
+    dataset.categories ?? [],
+    dataset.budgetCategories ?? []
+  );
+  const monthExpenses = dataset.budgetTransactions.filter(
+    t => t.date.startsWith(monthKey) && t.type === "expense"
+  );
+
+  let totalBudget = 0;
+  let totalSpent = 0;
+  let highestUtilCat: { name: string; pct: number } | null = null;
+  for (const cat of monthCats) {
+    totalBudget += cat.allocatedAmount;
+    const catSpent = monthExpenses
+      .filter(t => t.categoryId === cat.id)
+      .reduce((s, t) => s + t.amount, 0);
+    totalSpent += catSpent;
+    if (cat.allocatedAmount > 0) {
+      const pct = Math.round((catSpent / cat.allocatedAmount) * 100);
+      if (pct >= 80 && (!highestUtilCat || pct > highestUtilCat.pct)) {
+        highestUtilCat = { name: cat.name, pct };
+      }
+    }
+  }
+
+  const dailySafeToSpend = totalBudget > 0
+    ? Math.max(0, Math.round((totalBudget - totalSpent) / daysLeftInMonth))
+    : null;
+  const budgetAlertText = highestUtilCat
+    ? `${highestUtilCat.name} at ${highestUtilCat.pct}% of monthly cap`
+    : dailySafeToSpend !== null
+    ? `$${dailySafeToSpend}/day safe-to-spend`
+    : null;
+
+  // Nutrition & workout today
+  const todaysMeals = dataset.calMeals.filter(m => m.date === todayStr);
+  const proteinToday = todaysMeals.reduce((s, m) => s + m.protein, 0);
+  const caloriesToday = todaysMeals.reduce((s, m) => s + m.calories, 0);
+  const todaysWorkouts = dataset.calWorkouts.filter(w => w.date === todayStr);
+  const workoutToday = todaysWorkouts.length > 0;
+
+  // Upcoming events remaining today
+  const remainingEventsToday = dataset.calEvents
+    .filter(e => eventAppliesOnDate(e, todayStr, todayDow))
+    .filter(e => {
+      if (!e.startTime) return false;
+      const start = timeToMinutes(e.startTime);
+      const end = e.endTime ? timeToMinutes(e.endTime) : start + 60;
+      return end > totalMins;
+    })
+    .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+
+  const nextRemainingEvent = remainingEventsToday[0] ?? null;
+  const remainingOpenWorkoutWindow =
+    !workoutToday &&
+    todayWindows.bestWorkoutWindow &&
+    todayWindows.bestWorkoutWindow.endMin > totalMins + 30
+      ? todayWindows.bestWorkoutWindow
+      : null;
+
+  // Tasks, habits & spend today
+  const todaysTasks = dataset.calTasks.filter(t => taskAppliesOnDate(t, todayStr, todayDow));
+  const tasksDone = todaysTasks.filter(t => t.done).length;
+  const tasksTotal = todaysTasks.length;
+  const unfinishedTasks = todaysTasks
+    .filter(t => !t.done && (!t.repeatDays || t.repeatDays.length === 0))
+    .map(t => ({ id: t.id, title: t.title }));
+
+  const todaysGoals = dataset.calGoals.filter(g => goalAppliesOnDate(g, todayDow));
+  const habitsDone = todaysGoals.filter(g =>
+    dataset.goalLogs.some(l => l.goalId === g.id && l.date === todayStr)
+  ).length;
+  const habitsTotal = todaysGoals.length;
+
+  const spentToday = dataset.budgetTransactions
+    .filter(t => t.date === todayStr && t.type === "expense")
+    .reduce((s, t) => s + t.amount, 0);
+
+  // Cross-domain trends (excluding dismissed)
+  const dismissedSet = new Set(options.dismissedIds ?? []);
+  const activeTrends = detectCrossDomainTrends(dataset, now).filter(
+    t => !dismissedSet.has(t.id)
+  );
+
+  // Midday priority items (max 2)
+  const middayItems: MiddayNudge[] = [];
+  const proteinPct = Math.round((proteinToday / DEFAULT_PRO_TARGET) * 100);
+  if (hour >= 15 && proteinPct < 50) {
+    middayItems.push({
+      id: "midday-protein-pacing",
+      kind: "protein",
+      title: `Protein pacing: ${proteinToday}g / ${DEFAULT_PRO_TARGET}g (${proteinPct}%)`,
+      detail: `Log a high-protein meal or snack to close the ${DEFAULT_PRO_TARGET - proteinToday}g gap.`,
+      metricBadge: `${proteinPct}% protein`,
+      dismissible: false,
+    });
+  }
+  if (!workoutToday && todayWindows.bestWorkoutWindow && todayWindows.bestWorkoutWindow.endMin > totalMins + 45) {
+    middayItems.push({
+      id: "midday-workout-window",
+      kind: "workout",
+      title: `Open training slot: ${todayWindows.bestWorkoutWindow.label}`,
+      detail: `${todayWindows.bestWorkoutWindow.durationMin}m gap available on a ${todayWindows.loadRating.toLowerCase()} schedule.`,
+      metricBadge: `${todayWindows.bestWorkoutWindow.durationMin}m open`,
+      dismissible: false,
+    });
+  }
+  if (middayItems.length < 2 && activeTrends.length > 0) {
+    const topTrend = activeTrends[0];
+    middayItems.push({
+      id: topTrend.id,
+      kind: "trend",
+      title: topTrend.title,
+      detail: topTrend.detail,
+      metricBadge: topTrend.metricBadge,
+      dismissible: true,
+    });
+  }
+
+  // Headline + subline per mode
+  let headline = "";
+  let subline = "";
+
+  if (mode === "morning") {
+    const cadencePart = workoutStreakDays > 0
+      ? `${workoutStreakDays}d workout streak`
+      : daysSinceLastWorkout !== null
+      ? `${daysSinceLastWorkout}d since last workout`
+      : "Ready for a fresh workout block";
+    const windowPart = todayWindows.bestWorkoutWindow
+      ? `Workout window ${todayWindows.bestWorkoutWindow.label}`
+      : "Schedule packed";
+    headline = `Morning Brief · ${todayWindows.loadRating} Day (${todayWindows.eventCount} event${todayWindows.eventCount === 1 ? "" : "s"})`;
+    subline = [
+      windowPart,
+      todayWindows.bestLunchWindow ? `Lunch ${todayWindows.bestLunchWindow.label}` : null,
+      cadencePart,
+      budgetAlertText,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  } else if (mode === "midday") {
+    if (middayItems.length > 0) {
+      headline = middayItems[0].title;
+      subline = middayItems[1]
+        ? `Also: ${middayItems[1].title}`
+        : middayItems[0].detail;
+    } else {
+      headline = `Midday Pulse · ${todayWindows.loadRating} schedule`;
+      subline = `${tasksDone}/${tasksTotal} tasks done · ${proteinToday}/${DEFAULT_PRO_TARGET}g protein · ${habitsDone}/${habitsTotal} habits`;
+    }
+  } else {
+    const tomorrowFirst =
+      tomorrowWindows.firstEventStartMin !== null
+        ? `First event ${formatMinutes(tomorrowWindows.firstEventStartMin)}`
+        : "Open morning";
+    headline = `Night Brief · ${tasksDone}/${tasksTotal} tasks · ${habitsDone}/${habitsTotal} habits · $${spentToday.toFixed(0)} spent`;
+    subline = `Nutrition: ${proteinToday}/${DEFAULT_PRO_TARGET}g protein, ${caloriesToday}/${DEFAULT_CAL_TARGET} cal · Tomorrow: ${tomorrowWindows.loadRating} (${tomorrowFirst})`;
+  }
+
+  return {
+    mode,
+    headline,
+    subline,
+    loadRating: todayWindows.loadRating,
+    workoutWindow: todayWindows.bestWorkoutWindow,
+    lunchWindow: todayWindows.bestLunchWindow,
+    workoutStreakDays,
+    daysSinceLastWorkout,
+    budgetAlertText,
+    dailySafeToSpend,
+    middayItems: middayItems.slice(0, 2),
+    middaySummary: {
+      accomplished: {
+        tasksDone,
+        habitsDone,
+        workoutsLogged: todaysWorkouts.length,
+        caloriesLogged: caloriesToday,
+        proteinLogged: proteinToday,
+      },
+      remaining: {
+        tasksOpen: Math.max(0, tasksTotal - tasksDone),
+        habitsLeft: Math.max(0, habitsTotal - habitsDone),
+        proteinLeft: Math.max(0, DEFAULT_PRO_TARGET - proteinToday),
+        caloriesLeft: Math.max(0, DEFAULT_CAL_TARGET - caloriesToday),
+        upcomingEventsCount: remainingEventsToday.length,
+        nextEventLabel: nextRemainingEvent
+          ? `${formatMinutes(timeToMinutes(nextRemainingEvent.startTime))} · ${nextRemainingEvent.title}`
+          : null,
+        openWorkoutWindow: remainingOpenWorkoutWindow,
+      },
+    },
+    scorecard: {
+      tasksDone,
+      tasksTotal,
+      habitsDone,
+      habitsTotal,
+      spentToday,
+      proteinToday,
+      proteinTarget: DEFAULT_PRO_TARGET,
+      caloriesToday,
+      caloriesTarget: DEFAULT_CAL_TARGET,
+    },
+    unfinishedTasks,
+    tomorrowFirstEventLabel:
+      tomorrowWindows.firstEventStartMin !== null
+        ? `${formatMinutes(tomorrowWindows.firstEventStartMin)}${tomorrowWindows.firstEventTitle ? ` (${tomorrowWindows.firstEventTitle})` : ""}`
+        : null,
+    tomorrowLoadRating: tomorrowWindows.loadRating,
+  };
+}
+
+// ─── D. Weekly & Monthly Overviews ────────────────────────────────────────────
+
+export function getWeeklyOverview(
+  dataset: InsightsDataset,
+  referenceDate = new Date()
+): WeeklyOverviewResult {
+  const today = new Date(referenceDate);
+  today.setHours(0, 0, 0, 0);
+  const startDate = shiftDate(today, -6);
+  const startDateStr = toDateKey(startDate);
+  const endDateStr = toDateKey(today);
+
+  const totalWorkouts = dataset.calWorkouts.filter(
+    w => w.date >= startDateStr && w.date <= endDateStr
+  ).length;
+
+  let proteinSum = 0;
+  let calSum = 0;
+  const mealDaySet = new Set<string>();
+  for (const meal of dataset.calMeals) {
+    if (meal.date >= startDateStr && meal.date <= endDateStr) {
+      proteinSum += meal.protein;
+      calSum += meal.calories;
+      mealDaySet.add(meal.date);
+    }
+  }
+  const mealLoggedDays = mealDaySet.size;
+  const avgDailyProtein = mealLoggedDays > 0 ? Math.round(proteinSum / mealLoggedDays) : 0;
+  const avgDailyCalories = mealLoggedDays > 0 ? Math.round(calSum / mealLoggedDays) : 0;
+
+  const totalSpent = dataset.budgetTransactions
+    .filter(t => t.date >= startDateStr && t.date <= endDateStr && t.type === "expense")
+    .reduce((s, t) => s + t.amount, 0);
+
+  let habitScheduledSlots = 0;
+  let habitLoggedSlots = 0;
+  let highestScoringDay: WeeklyOverviewResult["highestScoringDay"] = null;
+
+  for (let i = 0; i < 7; i++) {
+    const d = shiftDate(startDate, i);
+    const k = toDateKey(d);
+    const dow = d.getDay();
+
+    const dayTasks = dataset.calTasks.filter(t => taskAppliesOnDate(t, k, dow));
+    const dayTasksDone = dayTasks.filter(t => t.done).length;
+
+    const dayGoals = dataset.calGoals.filter(g => goalAppliesOnDate(g, dow));
+    const dayGoalsDone = dayGoals.filter(g =>
+      dataset.goalLogs.some(l => l.goalId === g.id && l.date === k)
+    ).length;
+
+    habitScheduledSlots += dayGoals.length;
+    habitLoggedSlots += dayGoalsDone;
+
+    const dayEvents = dataset.calEvents.filter(e => eventAppliesOnDate(e, k, dow));
+    const dayWorkouts = dataset.calWorkouts.filter(w => w.date === k);
+
+    const taskScore = dayTasks.length > 0 ? (dayTasksDone / dayTasks.length) * 100 : 0;
+    const goalScore = dayGoals.length > 0 ? (dayGoalsDone / dayGoals.length) * 100 : 0;
+    const woBonus = dayWorkouts.length > 0 ? 100 : 0;
+    const components: number[] = [];
+    if (dayTasks.length > 0) components.push(taskScore);
+    if (dayGoals.length > 0) components.push(goalScore);
+    if (dayWorkouts.length > 0) components.push(woBonus);
+
+    const dayActivity = dayTasks.length + dayGoals.length + dayWorkouts.length + dayEvents.length;
+    if (dayActivity > 0 && components.length > 0) {
+      const score = Math.round(avg(components));
+      if (!highestScoringDay || score > highestScoringDay.score) {
+        highestScoringDay = {
+          dateStr: k,
+          label: `${DAY_NAMES_SHORT[dow]}, ${MONTH_NAMES_SHORT[d.getMonth()]} ${d.getDate()}`,
+          score,
+        };
+      }
+    }
+  }
+
+  const habitCompletionPct =
+    habitScheduledSlots > 0 ? Math.round((habitLoggedSlots / habitScheduledSlots) * 100) : 0;
+
+  // Next 7 Days Load Map (tomorrow through +7 days)
+  const next7DaysLoad: DayLoadEntry[] = [];
+  for (let i = 1; i <= 7; i++) {
+    const d = shiftDate(today, i);
+    const k = toDateKey(d);
+    const win = findDailyWindows(dataset.calEvents, k);
+    next7DaysLoad.push({
+      dateStr: k,
+      dayName: i === 1 ? "Tmrw" : DAY_NAMES_SHORT[d.getDay()],
+      dateLabel: `${MONTH_NAMES_SHORT[d.getMonth()]} ${d.getDate()}`,
+      eventCount: win.eventCount,
+      loadRating: win.loadRating,
+    });
+  }
+
+  return {
+    startDateStr,
+    endDateStr,
+    totalWorkouts,
+    avgDailyProtein,
+    avgDailyCalories,
+    mealLoggedDays,
+    habitCompletionPct,
+    totalSpent,
+    highestScoringDay,
+    next7DaysLoad,
+  };
+}
+
+export function getMonthlyOverview(
+  dataset: InsightsDataset,
+  options: { monthOffset?: 0 | -1; referenceDate?: Date } = {}
+): MonthlyOverviewResult {
+  const ref = options.referenceDate ?? new Date();
+  const offset = options.monthOffset ?? 0;
+  const targetDate = new Date(ref.getFullYear(), ref.getMonth() + offset, 1);
+  const monthKey = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, "0")}`;
+  const monthLabel = `${MONTH_NAMES_SHORT[targetDate.getMonth()]} ${targetDate.getFullYear()}`;
+
+  const monthTx = dataset.budgetTransactions.filter(t => t.date.startsWith(monthKey));
+  const accounts = dataset.accounts ?? [];
+
+  const income = monthTx
+    .filter(t => t.type === "income")
+    .reduce((s, t) => s + t.amount, 0);
+
+  const spending = monthTx
+    .filter(t => t.type === "expense")
+    .reduce((s, t) => s + t.amount, 0);
+
+  const invest = monthTx
+    .filter(t => t.type === "transfer" && t.toAccountId)
+    .filter(t => accounts.find(a => a.id === t.toAccountId)?.type === "investment")
+    .reduce((s, t) => s + t.amount, 0);
+
+  const savingsTransfers = monthTx
+    .filter(t => t.type === "transfer")
+    .reduce((sum, t) => {
+      const fromAcc = accounts.find(a => a.id === t.fromAccountId);
+      const toAcc = accounts.find(a => a.id === t.toAccountId);
+      const isFromSav = fromAcc?.type === "hysa" || fromAcc?.type === "savings";
+      const isToSav = toAcc?.type === "hysa" || toAcc?.type === "savings";
+      if (isToSav && !isFromSav) return sum + t.amount;
+      if (isFromSav && !isToSav) return sum - t.amount;
+      return sum;
+    }, 0);
+
+  const saving = income - spending - invest + savingsTransfers;
+
+  // Top 3 spending categories
+  const resolvedCats = resolveMonthCategories(
+    monthKey,
+    dataset.monthlyBudgetCategories,
+    dataset.categories ?? [],
+    dataset.budgetCategories ?? []
+  );
+
+  const categorySpendMap = new Map<string, number>();
+  for (const tx of monthTx) {
+    if (tx.type === "expense") {
+      const key = tx.categoryId || "__uncategorized__";
+      categorySpendMap.set(key, (categorySpendMap.get(key) ?? 0) + tx.amount);
+    }
+  }
+
+  const topCategories: MonthlyCategorySummary[] = Array.from(categorySpendMap.entries())
+    .map(([catId, spent]) => {
+      const cat =
+        resolvedCats.find(c => c.id === catId) ??
+        dataset.categories?.find(c => c.id === catId);
+      const allocated = resolvedCats.find(c => c.id === catId)?.allocatedAmount ?? 0;
+      const pct = allocated > 0 ? Math.round((spent / allocated) * 100) : 0;
+      return {
+        id: catId,
+        name: cat?.name ?? "Other",
+        color: cat?.color ?? "#5B6570",
+        spent,
+        allocated,
+        pct,
+      };
+    })
+    .sort((a, b) => b.spent - a.spent)
+    .slice(0, 3);
+
+  const totalWorkouts = dataset.calWorkouts.filter(w => w.date.startsWith(monthKey)).length;
+
+  // Longest habit streak across goals within or up to the target month
+  const daysInMonth = new Date(targetDate.getFullYear(), targetDate.getMonth() + 1, 0).getDate();
+  const today = new Date(ref);
+  today.setHours(0, 0, 0, 0);
+  const maxDay = offset === 0 ? Math.min(daysInMonth, today.getDate()) : daysInMonth;
+
+  let longestHabitStreak = 0;
+  for (const goal of dataset.calGoals) {
+    let run = 0;
+    for (let dayNum = 1; dayNum <= maxDay; dayNum++) {
+      const d = new Date(targetDate.getFullYear(), targetDate.getMonth(), dayNum);
+      if (!goalAppliesOnDate(goal, d.getDay())) continue;
+      const k = toDateKey(d);
+      const logged = dataset.goalLogs.some(l => l.goalId === goal.id && l.date === k);
+      if (logged) {
+        run++;
+        if (run > longestHabitStreak) longestHabitStreak = run;
+      } else {
+        run = 0;
+      }
+    }
+  }
+
+  const trends = detectCrossDomainTrends(dataset, ref);
+  const topTrend = trends[0] ?? null;
+
+  return {
+    monthKey,
+    monthLabel,
+    pillars: { income, spending, invest, saving },
+    topCategories,
+    totalWorkouts,
+    longestHabitStreak,
+    topTrend,
+  };
+}
+
+// ─── E. Dismissal & Cooldown Helpers (localStorage) ───────────────────────────
+
+export function getDismissedInsights(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(DISMISSED_INSIGHTS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getActiveDismissedIds(nowMs = Date.now()): string[] {
+  const map = getDismissedInsights();
+  return Object.entries(map)
+    .filter(([, ts]) => typeof ts === "number" && nowMs - ts < COOLDOWN_MS)
+    .map(([id]) => id);
+}
+
+export function isInsightDismissed(id: string, nowMs = Date.now()): boolean {
+  const map = getDismissedInsights();
+  const ts = map[id];
+  return typeof ts === "number" && nowMs - ts < COOLDOWN_MS;
+}
+
+export function dismissInsight(id: string, nowMs = Date.now()): Record<string, number> {
+  const map = getDismissedInsights();
+  // Prune expired cooldown entries while saving
+  const next: Record<string, number> = {};
+  for (const [key, ts] of Object.entries(map)) {
+    if (typeof ts === "number" && nowMs - ts < COOLDOWN_MS) {
+      next[key] = ts;
+    }
+  }
+  next[id] = nowMs;
+  try {
+    localStorage.setItem(DISMISSED_INSIGHTS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage write errors
+  }
+  return next;
+}
+
+export function getPreferredWeeklyReviewDay(): number {
+  try {
+    const raw = localStorage.getItem(WEEKLY_REVIEW_DAY_KEY);
+    if (raw === null) return 0; // Default: Sunday
+    const num = Number(raw);
+    return Number.isInteger(num) && num >= 0 && num <= 6 ? num : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setPreferredWeeklyReviewDay(day: number): void {
+  const clamped = Math.max(0, Math.min(6, Math.round(day)));
+  try {
+    localStorage.setItem(WEEKLY_REVIEW_DAY_KEY, String(clamped));
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+export function isWeeklyReviewDue(date = new Date()): boolean {
+  return date.getDay() === getPreferredWeeklyReviewDay();
+}

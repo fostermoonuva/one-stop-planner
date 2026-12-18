@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Target } from "lucide-react";
+import { CompassStarLogo } from "./CompassStarLogo";
 
 type Mode = "signin" | "signup";
 
 const authInputCls =
-  "w-full rounded-xl px-4 py-3 text-[#1C2421] dark:text-[#F0F4F2] placeholder:text-[#52605B]/60 dark:placeholder:text-[#6E8C7D]/70 text-sm outline-none border border-[#D1D8D5] dark:border-[rgba(74,222,128,0.2)] bg-white dark:bg-[#121A17] focus:bg-white dark:focus:bg-[#121A17] backdrop-blur-md transition-all duration-200 focus:border-[#2D5A27] dark:focus:border-[#4ADE80] caret-[#2D5A27] dark:caret-[#4ADE80]";
+  "w-full rounded-xl px-4 py-3 text-[#303841] dark:text-[#EFE8DD] placeholder:text-[#5B6570]/65 dark:placeholder:text-[#9AA5B1]/65 text-sm outline-none border border-[rgba(48,56,65,0.12)] dark:border-[rgba(239,232,221,0.10)] bg-[#EFE8DD]/70 dark:bg-[#1B222C] focus:bg-white dark:focus:bg-[#151B23] transition-all duration-200 focus:border-[#76ABAE] dark:focus:border-[#76ABAE] caret-[#FF5722]";
 
 export function AuthScreen({
   onSignIn,
@@ -44,28 +44,25 @@ export function AuthScreen({
 
   return (
     <div
-      className="min-h-screen flex items-center justify-center px-4 bg-[#FAF8F5] dark:bg-[#0E1412] text-[#1C2421] dark:text-[#F0F4F2]"
+      className="min-h-screen flex items-center justify-center px-4 bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]"
       style={{ fontFamily: "'Inter', sans-serif" }}
     >
       <div
-        className="w-full max-w-sm rounded-3xl p-6 space-y-5 bg-white/88 backdrop-blur-md border border-[rgba(28,36,33,0.08)] shadow-sm shadow-[#1C2421]/5 dark:bg-[#17211D]/75 dark:border-[rgba(74,222,128,0.15)] dark:shadow-black/20"
+        className="w-full max-w-sm rounded-2xl p-6 space-y-5 bg-[#F7F3EC] dark:bg-[#222B36] border border-[rgba(48,56,65,0.12)] dark:border-[rgba(239,232,221,0.10)]"
       >
         <div className="flex flex-col items-center gap-2 text-center">
-          <div
-            className="w-14 h-14 rounded-2xl flex items-center justify-center"
-            style={{ background: "linear-gradient(135deg,#2D5A27,#4ADE80)" }}
-          >
-            <Target size={28} className="text-white" />
+          <div className="mb-1 flex items-center justify-center">
+            <CompassStarLogo size={52} />
           </div>
-          <h1 className="dark:text-[#F0F4F2] text-[#1C2421] font-bold text-xl">One Stop Planner</h1>
-          <p className="dark:text-[#6E8C7D] text-[#52605B]" style={{ fontSize: 13 }}>
+          <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-xl tracking-tight">One Stop Planner</h1>
+          <p className="text-[#5B6570] dark:text-[#9AA5B1]" style={{ fontSize: 13 }}>
             {mode === "signin" ? "Sign in to load your planner" : "Create an account to save your data"}
           </p>
         </div>
 
         <div className="space-y-3">
           <div>
-            <p className="mb-1.5 dark:text-[#6E8C7D] text-[#52605B]" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>
+            <p className="mb-1.5 text-[#5B6570] dark:text-[#9AA5B1]" style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" }}>
               Username
             </p>
             <input
@@ -78,7 +75,7 @@ export function AuthScreen({
             />
           </div>
           <div>
-            <p className="mb-1.5 dark:text-[#6E8C7D] text-[#52605B]" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>
+            <p className="mb-1.5 text-[#5B6570] dark:text-[#9AA5B1]" style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" }}>
               Password
             </p>
             <input
@@ -93,7 +90,7 @@ export function AuthScreen({
           </div>
           {mode === "signup" && (
             <div>
-              <p className="mb-1.5 dark:text-[#6E8C7D] text-[#52605B]" style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase" }}>
+              <p className="mb-1.5 text-[#5B6570] dark:text-[#9AA5B1]" style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase" }}>
                 Confirm password
               </p>
               <input
@@ -110,7 +107,7 @@ export function AuthScreen({
         </div>
 
         {error && (
-          <p className="text-sm rounded-xl px-3 py-2 dark:bg-red-500/20 dark:text-red-400" style={{ backgroundColor: "rgba(239,68,68,.12)", color: "#EF4444" }}>
+          <p className="text-sm rounded-xl px-3 py-2 bg-[#FF5722]/12 text-[#FF5722]">
             {error}
           </p>
         )}
@@ -119,15 +116,14 @@ export function AuthScreen({
           type="button"
           disabled={busy}
           onClick={() => void submit()}
-          className="w-full py-3.5 rounded-2xl font-bold text-sm text-white disabled:opacity-60"
-          style={{ background: "linear-gradient(135deg,#2D5A27,#3A7033)" }}
+          className="w-full py-3.5 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-60 transition-all active:scale-[0.98]"
         >
           {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}
         </button>
 
         <button
           type="button"
-          className="w-full text-sm font-semibold dark:text-[#4ADE80] text-[#2D5A27]"
+          className="w-full text-sm font-semibold text-[#76ABAE] hover:underline"
           onClick={() => {
             setMode(mode === "signin" ? "signup" : "signin");
             setError(null);

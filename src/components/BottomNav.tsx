@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ElementType } from "react";
-import { BarChart3, ChevronDown, Dumbbell, Home, Plus, Target, Wallet } from "lucide-react";
+import { BarChart3, ChevronDown, Dumbbell, Home, Plus, Sparkles, Target, Wallet } from "lucide-react";
 
-export type BottomNavScreen = "home" | "fitness" | "calendar" | "goals" | "budget";
+export type BottomNavScreen = "home" | "fitness" | "calendar" | "goals" | "budget" | "insights";
 
 interface BottomNavProps {
   screen: BottomNavScreen;
@@ -9,9 +9,10 @@ interface BottomNavProps {
   onAccountClick: () => void;
   onAddClick: () => void;
   username: string;
+  hasInsightsDot?: boolean;
 }
 
-export function BottomNav({ screen, onChange, onAccountClick, onAddClick, username }: BottomNavProps) {
+export function BottomNav({ screen, onChange, onAccountClick, onAddClick, username, hasInsightsDot = false }: BottomNavProps) {
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const items: { id: BottomNavScreen; icon: ElementType; label: string }[] = [
@@ -20,6 +21,7 @@ export function BottomNav({ screen, onChange, onAccountClick, onAddClick, userna
     { id: "fitness", icon: Dumbbell, label: "Fitness" },
     { id: "goals", icon: Target, label: "Goals" },
     { id: "budget", icon: Wallet, label: "Budget" },
+    { id: "insights", icon: Sparkles, label: "Insights" },
   ];
   const current = items.find(item => item.id === screen) ?? items[0];
   const initials = username.slice(0, 2).toUpperCase();
@@ -34,29 +36,35 @@ export function BottomNav({ screen, onChange, onAccountClick, onAddClick, userna
 
   return (
     <div className="md:hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-30 w-auto max-w-md px-4">
-      <div className="relative flex items-center justify-between gap-4 px-4 py-2.5 rounded-full bg-white/95 dark:bg-[#17211D]/95 backdrop-blur-xl border border-slate-200 dark:border-[rgba(74,222,128,0.2)] shadow-2xl">
-        <button onClick={() => { setPageMenuOpen(false); onAccountClick(); }} className="w-10 h-10 rounded-full flex items-center justify-center bg-[#E4EAE6] dark:bg-[#2D5A27]/40 text-[#2D5A27] dark:text-[#4ADE80] border border-[#C8D2CE] dark:border-[#4ADE80]/40" style={{ fontSize: 11, fontWeight: 700 }}>{initials}</button>
+      <div className="relative flex items-center justify-between gap-4 px-4 py-2.5 rounded-full bg-[#F7F3EC]/85 dark:bg-[#222B36]/85 backdrop-blur-xl border border-[var(--divider)] shadow-xl">
+        <button onClick={() => { setPageMenuOpen(false); onAccountClick(); }} className="w-10 h-10 rounded-full flex items-center justify-center bg-[#E5DDD0] dark:bg-[#151B23] text-[#76ABAE] border border-[var(--divider)] transition-all duration-200 active:scale-[0.97]" style={{ fontSize: 11, fontWeight: 700 }}>{initials}</button>
         <div className="relative" ref={menuRef}>
-          <button onClick={() => setPageMenuOpen(!pageMenuOpen)} className="flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-slate-100 dark:bg-[#1E2A25]/80 text-slate-900 dark:text-[#F0F4F2]">
-            <current.icon size={16} className="text-[#2D5A27] dark:text-[#4ADE80]" />
+          <button onClick={() => setPageMenuOpen(!pageMenuOpen)} className="flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] border border-[var(--divider)] transition-all duration-200 active:scale-[0.97]">
+            <current.icon size={16} className="text-[#76ABAE]" />
             <span className="text-xs font-semibold">{current.label}</span>
-            <ChevronDown size={12} className="text-slate-500 dark:text-[#6E8C7D]" />
+            {hasInsightsDot && screen !== "insights" && (
+              <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" aria-hidden="true" />
+            )}
+            <ChevronDown size={12} className="text-[#5B6570] dark:text-[#9AA5B1]" />
           </button>
           {pageMenuOpen && (
-            <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-40 flex flex-col gap-1 p-2 rounded-2xl bg-white/95 dark:bg-[#17211D]/95 border border-slate-200 dark:border-[rgba(74,222,128,0.15)] shadow-lg">
+            <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-40 flex flex-col gap-1 p-2 rounded-2xl bg-[#F7F3EC]/95 dark:bg-[#222B36]/95 backdrop-blur-xl border border-[var(--divider)] shadow-xl animate-modal-pop">
               {items.map(item => {
                 const active = screen === item.id;
                 return (
-                  <button key={item.id} onClick={() => { onChange(item.id); setPageMenuOpen(false); }} className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-left" style={{ backgroundColor: active ? "rgba(45,90,39,.15)" : "transparent" }}>
-                    <item.icon size={16} className={active ? "text-[#2D5A27] dark:text-[#4ADE80]" : "text-slate-600 dark:text-slate-300"} />
-                    <span className={`text-xs font-semibold ${active ? "text-[#2D5A27] dark:text-[#4ADE80]" : "text-slate-700 dark:text-slate-200"}`}>{item.label}</span>
+                  <button key={item.id} onClick={() => { onChange(item.id); setPageMenuOpen(false); }} className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-left transition-all duration-150 active:scale-[0.97] ${active ? "bg-[#76ABAE]/18" : "hover:bg-black/5 dark:hover:bg-white/5"}`}>
+                    <item.icon size={16} className={active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"} />
+                    <span className={`flex-1 text-xs font-semibold ${active ? "text-[#76ABAE]" : "text-[#303841] dark:text-[#EFE8DD]"}`}>{item.label}</span>
+                    {item.id === "insights" && hasInsightsDot && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" />
+                    )}
                   </button>
                 );
               })}
             </div>
           )}
         </div>
-        <button onClick={() => { setPageMenuOpen(false); onAddClick(); }} className="w-10 h-10 rounded-full flex items-center justify-center bg-[#2D5A27] text-white shadow-lg">
+        <button onClick={() => { setPageMenuOpen(false); onAddClick(); }} className="w-10 h-10 rounded-full flex items-center justify-center bg-[#FF5722] hover:bg-[#E64A19] text-white transition-all duration-200 active:scale-[0.97]">
           <Plus size={18} />
         </button>
       </div>
