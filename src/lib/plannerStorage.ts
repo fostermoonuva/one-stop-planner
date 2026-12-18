@@ -11,6 +11,8 @@ export interface PlannerDataPayload {
   activeWorkout: unknown | null;
   customExercises?: unknown[];
   customStretches?: unknown[];
+  workoutTemplates?: unknown[];
+  bodyWeightLbs?: number | null;
   userFoods?: unknown[];
   savedMeals?: unknown[];
   nutritionGoals?: unknown | null;

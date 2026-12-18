@@ -1,11 +1,12 @@
 import { useState, useEffect } from "react";
-import { Dumbbell, Utensils, Play, Calendar } from "lucide-react";
+import { Dumbbell, Utensils, Play, Calendar, MoreHorizontal } from "lucide-react";
 import { CompassStarLogo } from "./CompassStarLogo";
 import type { CalMeal, CalWorkout, CalEvent, CalTask, ActiveWO } from "../app/App";
 import { dKey, isToday, t2m, m2d, fmtT, MF } from "../app/App";
 import { WorkoutInsightsView } from "./WorkoutInsightsView";
 import { WORKOUT_TYPE_META } from "./WorkoutTrackers";
 import { formatCardioMetrics, formatLateralityLabel } from "../lib/exerciseLibrary";
+import { resolveWorkoutCalories } from "../lib/calorieEstimator";
 import {
   DEFAULT_NUTRITION_GOALS,
   type NutritionGoals,
@@ -25,6 +26,8 @@ interface FitnessViewProps {
   onModal: (m: "meal" | "startWorkout" | "pastWorkout") => void;
   onResumeWorkout: () => void;
   onDetail: (kind: "meal" | "workout", id: string) => void;
+  onEditWorkout?: (workout: CalWorkout) => void;
+  bodyWeightLbs?: number;
   nutritionGoals?: NutritionGoals;
 }
 
@@ -157,13 +160,17 @@ function WorkoutsSubView({
   activeWorkout, 
   onModal, 
   onResumeWorkout, 
-  onDetail 
+  onDetail,
+  onEditWorkout,
+  bodyWeightLbs,
 }: {
   calWorkouts: CalWorkout[];
   activeWorkout: ActiveWO | null;
   onModal: (m: "startWorkout" | "pastWorkout") => void;
   onResumeWorkout: () => void;
   onDetail: (kind: "workout", id: string) => void;
+  onEditWorkout?: (workout: CalWorkout) => void;
+  bodyWeightLbs?: number;
 }) {
   const sorted = [...calWorkouts].sort((a, b) => {
     if (b.date !== a.date) return b.date.localeCompare(a.date);
@@ -276,6 +283,7 @@ function WorkoutsSubView({
             const avgFeel = stretchList.length > 0
               ? (stretchList.reduce((a, s) => a + s.feelScore, 0) / stretchList.length).toFixed(1)
               : null;
+            const calEst = resolveWorkoutCalories(w, bodyWeightLbs);
 
             return (
               <div key={w.id} onClick={() => onDetail("workout", w.id)} className="py-4 cursor-pointer group">
@@ -323,7 +331,23 @@ function WorkoutsSubView({
                         <span className="text-xs text-[#76ABAE] font-semibold">{w.sport.intensity}/10</span>
                       </>
                     )}
+                    <span className="text-xs font-semibold tabular-nums text-[#E67E5A]">
+                      {calEst.isManual ? `${calEst.calories} kcal` : `~${calEst.calories} kcal`}
+                    </span>
                     <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#FF5722]">{dur}m</span>
+                    {onEditWorkout && (
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          onEditWorkout(w);
+                        }}
+                        aria-label={`Edit ${w.name}`}
+                        className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#76ABAE] transition-colors"
+                      >
+                        <MoreHorizontal size={12} />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -392,6 +416,8 @@ export default function FitnessView({
   onModal, 
   onResumeWorkout, 
   onDetail,
+  onEditWorkout,
+  bodyWeightLbs,
   nutritionGoals = DEFAULT_NUTRITION_GOALS,
 }: FitnessViewProps) {
   const [workoutsTab, setWorkoutsTab] = useState<WorkoutsInternalTab>("sessions");
@@ -453,12 +479,15 @@ export default function FitnessView({
             onModal={onModal}
             onResumeWorkout={onResumeWorkout}
             onDetail={onDetail}
+            onEditWorkout={onEditWorkout}
+            bodyWeightLbs={bodyWeightLbs}
           />
         ) : (
           <WorkoutInsightsView
             calWorkouts={calWorkouts}
             calEvents={calEvents}
             calTasks={calTasks}
+            bodyWeightLbs={bodyWeightLbs}
           />
         )}
       </div>

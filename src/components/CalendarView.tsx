@@ -9,6 +9,7 @@ import {
   Clock,
   Dumbbell,
   Layers,
+  MapPin,
 } from "lucide-react";
 import type {
   CalEvent,
@@ -23,7 +24,6 @@ import {
   dKey,
   DF,
   DS,
-  eventApplies,
   gColor,
   gName,
   isToday,
@@ -36,6 +36,11 @@ import {
   todayDate,
   upcomingLabel,
 } from "../app/App";
+import {
+  expandEventsForRange,
+  getNextOccurrenceDateForEvent,
+  type ExpandedCalEvent,
+} from "../lib/recurrence";
 
 export type CalendarViewMode = "day" | "week" | "month";
 
@@ -71,6 +76,7 @@ interface TimelineEntry {
   color: string;
   done?: boolean;
   subtitle?: string;
+  location?: string;
 }
 
 interface LaidOutEntry extends TimelineEntry {
@@ -93,14 +99,22 @@ const TL_START = 0;
 const TL_END = 24 * 60;
 const TL_HEIGHT = TL_END - TL_START; // 1px per minute = 1440px
 
-function getDayWorkload(d: Date, calEvents: CalEvent[], calTasks: CalTask[]): DayWorkload {
-  const events = calEvents.filter(e => eventApplies(e, d));
+function getDayWorkload(
+  d: Date,
+  calEvents: CalEvent[],
+  calTasks: CalTask[],
+  preExpandedEvents?: ExpandedCalEvent[]
+): DayWorkload {
+  const dayStr = dKey(d);
+  const events = preExpandedEvents ?? expandEventsForRange(calEvents, dayStr, dayStr);
   const tasks = calTasks.filter(t => taskApplies(t, d));
 
   let totalMinutes = 0;
   events.forEach(e => {
+    if (e.allDay || !e.startTime) return;
     const startMin = t2m(e.startTime);
     const endMin = t2m(e.endTime);
+    if (!Number.isFinite(startMin) || !Number.isFinite(endMin)) return;
     if (endMin > startMin) totalMinutes += endMin - startMin;
     else if (endMin === startMin) totalMinutes += 60;
   });
@@ -313,10 +327,29 @@ export function CalendarView({
   ];
   while (monthCells.length % 7 !== 0) monthCells.push(null);
 
+  // ── Pre-expanded Month & Week Events ──
+  const monthStartStr = dKey(new Date(year, month, 1));
+  const monthEndStr = dKey(new Date(year, month, daysInMonth));
+  const monthEventsByDay = new Map<string, ExpandedCalEvent[]>();
+  expandEventsForRange(calEvents, monthStartStr, monthEndStr).forEach(ev => {
+    const list = monthEventsByDay.get(ev.occurrenceDate) ?? [];
+    list.push(ev);
+    monthEventsByDay.set(ev.occurrenceDate, list);
+  });
+
+  const weekStartStr = dKey(weekDays[0]);
+  const weekEndStr = dKey(weekDays[6]);
+  const weekEventsByDay = new Map<string, ExpandedCalEvent[]>();
+  expandEventsForRange(calEvents, weekStartStr, weekEndStr).forEach(ev => {
+    const list = weekEventsByDay.get(ev.occurrenceDate) ?? [];
+    list.push(ev);
+    weekEventsByDay.set(ev.occurrenceDate, list);
+  });
+
   // ── Upcoming Events & Tasks feed ──
   const upcoming: UpcomingRow[] = [];
   calEvents.forEach(e => {
-    const d = nextOccurrenceDate(e.startDate, e.endDate, e.repeatDays, today);
+    const d = getNextOccurrenceDateForEvent(e, today);
     if (!d) return;
     upcoming.push({
       key: `e-${e.id}`,
@@ -324,7 +357,7 @@ export function CalendarView({
       date: d,
       id: e.id,
       title: e.title,
-      timeLabel: e.startTime ? m2d(t2m(e.startTime)) : undefined,
+      timeLabel: e.allDay || !e.startTime ? "All day" : m2d(t2m(e.startTime)),
       color: gColor(groups, e.groupId),
     });
   });
@@ -347,26 +380,30 @@ export function CalendarView({
   const visibleUpcoming = upcoming.slice(0, 30);
 
   // ── Day View Data ──
-  const dayEvents = calEvents
-    .filter(e => eventApplies(e, selectedDate))
+  const selectedDateStr = dKey(selectedDate);
+  const dayEvents = expandEventsForRange(calEvents, selectedDateStr, selectedDateStr);
+  const allDayEvents = dayEvents.filter(e => e.allDay || !e.startTime);
+  const timedDayEvents = dayEvents
+    .filter(e => !e.allDay && Boolean(e.startTime))
     .sort((a, b) => t2m(a.startTime) - t2m(b.startTime));
   const dayTasks = calTasks.filter(t => taskApplies(t, selectedDate));
   const untimedDayTasks = dayTasks.filter(t => !t.dueTime);
   const timedDayTasks = dayTasks.filter(t => !!t.dueTime);
-  const dayWorkouts = showWorkouts ? calWorkouts.filter(w => w.date === dKey(selectedDate)) : [];
-  const dayWorkload = getDayWorkload(selectedDate, calEvents, calTasks);
+  const dayWorkouts = showWorkouts ? calWorkouts.filter(w => w.date === selectedDateStr) : [];
+  const dayWorkload = getDayWorkload(selectedDate, calEvents, calTasks, dayEvents);
 
   const timelineItems: TimelineEntry[] = [];
-  dayEvents.forEach(e => {
+  timedDayEvents.forEach(e => {
     const sM = t2m(e.startTime);
     const eM = t2m(e.endTime) || sM + 60;
     timelineItems.push({
-      id: e.id,
+      id: e.parentId,
       title: e.title,
       startMin: sM,
       endMin: Math.max(eM, sM + 30),
       type: "event",
       color: gColor(groups, e.groupId),
+      location: e.location,
       subtitle: e.notes ? e.notes.split("\n")[0] : gName(groups, e.groupId) !== "None" ? gName(groups, e.groupId) : undefined,
     });
   });
@@ -668,10 +705,14 @@ export function CalendarView({
                     );
                   }
                   const d = new Date(year, month, day);
-                  const isSel = dKey(d) === dKey(selectedDate);
+                  const dayKey = dKey(d);
+                  const dayEvList = monthEventsByDay.get(dayKey) ?? [];
+                  const dayAllDayEv = dayEvList.filter(ev => ev.allDay || !ev.startTime);
+                  const dayTimedCount = dayEvList.length - dayAllDayEv.length;
+                  const isSel = dayKey === dKey(selectedDate);
                   const isTod = isToday(d);
-                  const info = getDayWorkload(d, calEvents, calTasks);
-                  const isPast = dKey(d) < todayStr;
+                  const info = getDayWorkload(d, calEvents, calTasks, dayEvList);
+                  const isPast = dayKey < todayStr;
                   return (
                     <button
                       key={i}
@@ -699,10 +740,27 @@ export function CalendarView({
                         {day}
                       </span>
 
-                      <div className="flex flex-col items-center justify-center gap-1 mt-3 max-w-full">
-                        {info.totalEvents > 0 && (
+                      <div className="flex flex-col items-center justify-center gap-1 mt-4 w-full max-w-full overflow-hidden">
+                        {dayAllDayEv.slice(0, 2).map(ev => {
+                          const c = gColor(groups, ev.groupId);
+                          return (
+                            <span
+                              key={`ad-${ev.id}-${dayKey}`}
+                              className="w-full text-[9px] font-semibold px-1.5 py-0.5 rounded-full leading-tight truncate text-center"
+                              style={{ backgroundColor: `${c}22`, color: c }}
+                            >
+                              {ev.title}
+                            </span>
+                          );
+                        })}
+                        {dayAllDayEv.length > 2 && (
+                          <span className="text-[9px] font-semibold text-[#5B6570] dark:text-[#9AA5B1]">
+                            +{dayAllDayEv.length - 2} more
+                          </span>
+                        )}
+                        {dayTimedCount > 0 && (
                           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full leading-tight bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] tabular-nums truncate max-w-full">
-                            {info.totalEvents} Event{info.totalEvents !== 1 ? "s" : ""}
+                            {dayTimedCount} Event{dayTimedCount !== 1 ? "s" : ""}
                           </span>
                         )}
                         <div className="flex items-center gap-1">
@@ -782,15 +840,17 @@ export function CalendarView({
                 const key = dKey(day);
                 const isTod = key === todayStr;
                 const isSel = key === dKey(selectedDate);
-                const wl = getDayWorkload(day, calEvents, calTasks);
-                const events = calEvents
-                  .filter(e => eventApplies(e, day))
+                const dayEvList = weekEventsByDay.get(key) ?? [];
+                const wl = getDayWorkload(day, calEvents, calTasks, dayEvList);
+                const allDayEvs = dayEvList.filter(e => e.allDay || !e.startTime);
+                const timedEvs = dayEvList
+                  .filter(e => !e.allDay && Boolean(e.startTime))
                   .sort((a, b) => t2m(a.startTime) - t2m(b.startTime));
                 const tasks = calTasks
                   .filter(t => taskApplies(t, day))
                   .sort((a, b) => Number(a.done) - Number(b.done) || t2m(a.dueTime) - t2m(b.dueTime));
                 const workouts = showWorkouts ? calWorkouts.filter(w => w.date === key) : [];
-                const totalCount = events.length + tasks.length + workouts.length;
+                const totalCount = allDayEvs.length + timedEvs.length + tasks.length + workouts.length;
 
                 return (
                   <div
@@ -842,21 +902,47 @@ export function CalendarView({
                       </p>
                     ) : (
                       <div className="space-y-1.5 min-w-0">
-                        {events.map(ev => {
+                        {allDayEvs.map(ev => {
                           const c = gColor(groups, ev.groupId);
                           return (
                             <button
-                              key={`ev-${ev.id}`}
+                              key={`ad-${ev.id}-${key}`}
                               type="button"
                               onClick={e => {
                                 e.stopPropagation();
-                                onOpenDetail("event", ev.id);
+                                onOpenDetail("event", ev.parentId);
+                              }}
+                              className="w-full text-left px-2.5 py-1 rounded-full border transition-colors min-w-0 flex items-center gap-1.5"
+                              style={{
+                                backgroundColor: `${c}1E`,
+                                borderColor: `${c}45`,
+                                color: c,
+                              }}
+                            >
+                              <span
+                                className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                                style={{ backgroundColor: c }}
+                              />
+                              <span className="text-[11px] font-semibold truncate">{ev.title}</span>
+                            </button>
+                          );
+                        })}
+
+                        {timedEvs.map(ev => {
+                          const c = gColor(groups, ev.groupId);
+                          return (
+                            <button
+                              key={`ev-${ev.id}-${key}`}
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                onOpenDetail("event", ev.parentId);
                               }}
                               className="w-full text-left px-2.5 py-1.5 rounded-xl bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] hover:border-[#76ABAE] transition-colors min-w-0"
                               style={{ borderLeft: `3px solid ${c}` }}
                             >
                               <p className="text-[10px] font-semibold tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
-                                {ev.startTime ? m2d(t2m(ev.startTime)) : "All day"}
+                                {m2d(t2m(ev.startTime))}
                               </p>
                               <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] truncate">
                                 {ev.title}
@@ -941,6 +1027,53 @@ export function CalendarView({
         {/* ─── DAY VIEW ─── */}
         {viewMode === "day" && (
           <div className="py-5 space-y-6">
+            {/* All-Day Events Strip (never in 12 AM slot) */}
+            {allDayEvents.length > 0 && (
+              <section className="space-y-2.5 pb-4 border-b border-[var(--divider)]">
+                <div className="flex items-center gap-2">
+                  <CalendarIcon size={14} className="text-[#4D6D82]" />
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                    All Day
+                  </p>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#4D6D82] tabular-nums">
+                    {allDayEvents.length}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {allDayEvents.map(ev => {
+                    const c = gColor(groups, ev.groupId);
+                    return (
+                      <button
+                        key={`day-ad-${ev.id}`}
+                        type="button"
+                        onClick={() => onOpenDetail("event", ev.parentId)}
+                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border text-left transition-all hover:opacity-90 active:scale-[0.98]"
+                        style={{
+                          backgroundColor: `${c}1A`,
+                          borderColor: `${c}45`,
+                          color: c,
+                        }}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full flex-shrink-0"
+                          style={{ backgroundColor: c }}
+                        />
+                        <span className="text-xs font-bold text-[#303841] dark:text-[#EFE8DD]">
+                          {ev.title}
+                        </span>
+                        {ev.location && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5B6570] dark:text-[#9AA5B1]">
+                            <MapPin size={10} />
+                            {ev.location}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* Untimed / Due Today Tasks Section */}
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1161,10 +1294,18 @@ function DayTimeline({
                   {item.title}
                 </p>
                 {height >= 36 && (
-                  <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums truncate">
-                    {m2d(item.startMin)}
-                    {isEvent ? ` – ${m2d(item.endMin)}` : ""}
-                    {item.subtitle ? ` · ${item.subtitle}` : ""}
+                  <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums truncate flex items-center gap-1">
+                    <span>
+                      {m2d(item.startMin)}
+                      {isEvent ? ` – ${m2d(item.endMin)}` : ""}
+                    </span>
+                    {item.location ? (
+                      <span className="inline-flex items-center gap-0.5 truncate">
+                        · <MapPin size={9} className="inline flex-shrink-0" /> {item.location}
+                      </span>
+                    ) : item.subtitle ? (
+                      <span className="truncate">· {item.subtitle}</span>
+                    ) : null}
                   </p>
                 )}
               </div>

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Bell, LogOut, Moon, Sun, User, Sliders, Check } from "lucide-react";
+import { Bell, LogOut, Moon, Sun, User, Sliders, Check, Dumbbell } from "lucide-react";
 import {
   isPushSupported,
   getNotificationPermission,
@@ -13,6 +13,7 @@ import {
 } from "../lib/pushNotifications";
 import { supabase } from "../lib/supabase";
 import type { EventAlertOption, TaskAlertOption, NotificationSettings } from "./AccountMenu";
+import { CustomTimePicker } from "./ui/CustomTimePicker";
 
 export interface SettingsViewProps {
   username: string;
@@ -22,6 +23,8 @@ export interface SettingsViewProps {
   onToggleDarkMode: () => void;
   notificationSettings?: NotificationSettings | null;
   onSaveNotificationSettings?: (settings: NotificationSettings) => Promise<void> | void;
+  bodyWeightLbs?: number | null;
+  onChangeBodyWeightLbs?: (lbs: number | null) => void;
   onSignOut: () => void;
 }
 
@@ -51,6 +54,8 @@ export function SettingsView({
   onToggleDarkMode,
   notificationSettings,
   onSaveNotificationSettings,
+  bodyWeightLbs,
+  onChangeBodyWeightLbs,
   onSignOut,
 }: SettingsViewProps) {
   const initials = username.slice(0, 2).toUpperCase();
@@ -332,6 +337,48 @@ export function SettingsView({
             </div>
           </section>
 
+          {/* ── 2b. Workout & Calorie Estimator Preferences ── */}
+          {onChangeBodyWeightLbs && (
+            <section className="py-6 space-y-4">
+              <div className="flex items-center gap-2">
+                <Dumbbell size={15} className="text-[#FF5722]" />
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Workout Estimator
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                    Body Weight (lbs)
+                  </p>
+                  <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] mt-0.5">
+                    Used to improve MET-based workout calorie estimates (defaults to 165 lbs if left blank)
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={50}
+                    max={600}
+                    placeholder="165"
+                    value={bodyWeightLbs ?? ""}
+                    onChange={e => {
+                      const raw = e.target.value;
+                      if (raw === "") {
+                        onChangeBodyWeightLbs(null);
+                      } else {
+                        const n = Number(raw);
+                        if (Number.isFinite(n) && n > 0) onChangeBodyWeightLbs(n);
+                      }
+                    }}
+                    className="w-28 rounded-xl px-3.5 py-2 text-sm font-semibold tabular-nums bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD] border border-[var(--divider)] outline-none focus:border-[#76ABAE]"
+                  />
+                  <span className="text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1]">lbs</span>
+                </div>
+              </div>
+            </section>
+          )}
+
           {/* ── 3. Push Notifications ── */}
           <section className="py-6 space-y-4">
             <div className="flex items-center gap-2">
@@ -481,16 +528,17 @@ export function SettingsView({
               <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 Goals / Habits Daily Reminder
               </p>
-              <input
-                type="time"
+              <CustomTimePicker
                 value={localSettings.goalDailyReminderTime || ""}
-                onChange={e =>
+                onChange={val =>
                   setLocalSettings({
                     ...localSettings,
-                    goalDailyReminderTime: e.target.value || null,
+                    goalDailyReminderTime: val || null,
                   })
                 }
-                className={`${inputCls} max-w-xs`}
+                clearable
+                placeholder="No daily reminder"
+                className="max-w-xs"
               />
               {localSettings.goalDailyReminderTime && (
                 <p className="mt-1 text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">

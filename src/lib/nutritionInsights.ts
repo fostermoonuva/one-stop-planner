@@ -1,5 +1,6 @@
 import type { CalEvent, CalMeal, CalTask, CalWorkout, MealType } from "../app/App";
 import type { NutritionGoals } from "../data/commonFoods";
+import { eventOccursOnDate } from "./recurrence";
 
 export type NutritionRange = "7d" | "30d" | "all";
 
@@ -93,11 +94,8 @@ function timeMin(t: string): number {
   return (h || 0) * 60 + (m || 0);
 }
 
-function eventApplies(e: CalEvent, dateStr: string, dow: number): boolean {
-  if (e.repeatDays && e.repeatDays.length > 0) {
-    return dateStr >= e.startDate && (!e.endDate || dateStr <= e.endDate) && e.repeatDays.includes(dow);
-  }
-  return dateStr >= e.startDate && dateStr <= e.endDate;
+function eventApplies(e: CalEvent, dateStr: string, _dow: number): boolean {
+  return eventOccursOnDate(e, dateStr);
 }
 
 function taskApplies(t: CalTask, dateStr: string, dow: number): boolean {
@@ -114,6 +112,7 @@ function calendarWorkloadForDay(calEvents: CalEvent[], calTasks: CalTask[], date
   const tasks = calTasks.filter(t => taskApplies(t, dateStr, dow));
   let totalMinutes = 0;
   for (const e of events) {
+    if (e.allDay || !e.startTime) continue;
     const s = timeMin(e.startTime);
     const end = timeMin(e.endTime);
     if (end > s) totalMinutes += end - s;

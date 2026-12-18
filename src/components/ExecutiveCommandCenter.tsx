@@ -4,7 +4,7 @@ import {
   Check, Calendar, Target, Play,
   ChevronLeft, ChevronRight,
   Flame, Plus, ArrowRight,
-  Sun, Moon, Clock, X,
+  Sun, Moon, Clock, X, MapPin,
 } from "lucide-react";
 import { CompassStarLogo } from "./CompassStarLogo";
 import type {
@@ -218,7 +218,7 @@ export default function ExecutiveCommandCenter({
 
   const eventCount = eventsOnDay.length + workoutsOnDay.length;
   const passedEvents =
-    eventsOnDay.filter(e => t2m(e.endTime) && isToday(selectedDate) ? t2m(e.endTime) <= NowMin : false).length +
+    eventsOnDay.filter(e => !e.allDay && t2m(e.endTime) && isToday(selectedDate) ? t2m(e.endTime) <= NowMin : false).length +
     workoutsOnDay.filter(w => t2m(w.endTime) && isToday(selectedDate) ? t2m(w.endTime) <= NowMin : false).length;
   const eventsPct = eventCount === 0 ? 0 : Math.round((passedEvents / eventCount) * 100);
 
@@ -226,12 +226,16 @@ export default function ExecutiveCommandCenter({
   type UpcomingItem = {
     id: string; title: string; startMin: number; endMin: number;
     type: "event" | "task" | "workout"; color: string; done: boolean;
+    allDay?: boolean; location?: string;
   };
-  const upcoming: UpcomingItem[] = [
+  const upcoming: UpcomingItem[] = ([
     ...eventsOnDay.map(e => ({
       id: e.id, title: e.title,
-      startMin: t2m(e.startTime), endMin: t2m(e.endTime) || t2m(e.startTime) + 60,
+      startMin: e.allDay || !e.startTime ? 0 : t2m(e.startTime),
+      endMin: e.allDay || !e.startTime ? 0 : (t2m(e.endTime) || t2m(e.startTime) + 60),
       type: "event" as const, color: gColor(groups, e.groupId), done: false,
+      allDay: Boolean(e.allDay || !e.startTime),
+      location: e.location,
     })),
     ...workoutsOnDay.map(w => ({
       id: w.id, title: w.name,
@@ -243,13 +247,14 @@ export default function ExecutiveCommandCenter({
       startMin: t2m(t.dueTime), endMin: t2m(t.dueTime) + 30,
       type: "task" as const, color: gColor(groups, t.groupId), done: t.done,
     })),
-  ].sort((a, b) => a.startMin - b.startMin);
+  ] as UpcomingItem[]).sort((a, b) => Number(Boolean(b.allDay)) - Number(Boolean(a.allDay)) || a.startMin - b.startMin);
 
-  const nextItem = upcoming.find(item => item.startMin >= NowMin) ?? upcoming[0];
+  const nextItem = upcoming.find(item => !item.allDay && item.startMin >= NowMin) ?? upcoming[0];
 
   // ── Today's Highlights: remaining uncompleted items ────────────────────────────
   const remainingTasks = [...timedTasks.filter(t => !t.done), ...untimedTasks.filter(t => !t.done)];
   const remainingEvents = eventsOnDay.filter(e => {
+    if (e.allDay || !e.startTime) return true;
     if (!isToday(selectedDate)) return true;
     const endM = t2m(e.endTime);
     return !endM || endM > NowMin;
@@ -756,8 +761,15 @@ export default function ExecutiveCommandCenter({
                         <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] transition-colors truncate">
                           {item.title}
                         </p>
-                        <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-0.5">
-                          {m2d(item.startMin)} – {m2d(item.endMin)}
+                        <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-0.5 flex items-center gap-1 truncate">
+                          <span>
+                            {item.allDay ? "All day" : `${m2d(item.startMin)} – ${m2d(item.endMin)}`}
+                          </span>
+                          {item.location && (
+                            <span className="inline-flex items-center gap-0.5 truncate">
+                              · <MapPin size={10} className="inline flex-shrink-0" /> {item.location}
+                            </span>
+                          )}
                         </p>
                       </div>
                       <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] capitalize flex-shrink-0">
@@ -832,11 +844,18 @@ export default function ExecutiveCommandCenter({
                       </span>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] transition-colors truncate">{e.title}</p>
-                        <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
-                          {m2d(t2m(e.startTime))} – {m2d(t2m(e.endTime))}
+                        <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums flex items-center gap-1 truncate">
+                          <span>
+                            {e.allDay || !e.startTime ? "All day" : `${m2d(t2m(e.startTime))} – ${m2d(t2m(e.endTime))}`}
+                          </span>
+                          {e.location && (
+                            <span className="inline-flex items-center gap-0.5 truncate">
+                              · <MapPin size={10} className="inline flex-shrink-0" /> {e.location}
+                            </span>
+                          )}
                         </p>
                       </div>
-                      {e.groupId && (
+                      {e.groupId && gName(groups, e.groupId) !== "None" && (
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
                           style={{ backgroundColor: `${gColor(groups, e.groupId)}1F`, color: gColor(groups, e.groupId) }}>
                           {gName(groups, e.groupId)}

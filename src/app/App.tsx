@@ -5,8 +5,11 @@ import {
   Dumbbell, Trash2,
   Play, Calendar, Wallet,
   ChevronDown, Moon, Settings,
+  Edit3, BookmarkPlus,
 } from "lucide-react";
 import { SettingsView } from "../components/SettingsView";
+import { CustomDatePicker } from "../components/ui/CustomDatePicker";
+import { CustomTimePicker } from "../components/ui/CustomTimePicker";
 import ExecutiveCommandCenter from "../components/ExecutiveCommandCenter";
 import FitnessView from "../components/FitnessView";
 import { NutritionView } from "../components/NutritionView";
@@ -19,7 +22,15 @@ import {
   PastWorkoutModal,
   WorkoutTypeSelector,
   WORKOUT_TYPE_META,
+  cloneWorkoutTemplatePayload,
 } from "../components/WorkoutTrackers";
+import { EventFormBody, EventFormModal } from "../components/EventFormModal";
+import {
+  eventOccursOnDate,
+  formatRepeatSummary,
+  type EventRepeatRule,
+} from "../lib/recurrence";
+import { estimateWorkoutCalories, resolveWorkoutCalories } from "../lib/calorieEstimator";
 import { AddFoodModal } from "../components/AddFoodModal";
 import {
   DEFAULT_NUTRITION_GOALS,
@@ -88,7 +99,23 @@ export type GoalUnit  = "minutes" | "times";
 
 export interface Subtask    { id: string; title: string; dueDate: string; done: boolean; }
 export interface Group      { id: string; name: string; color: string; }
-export interface CalEvent   { id: string; title: string; startDate: string; endDate: string; startTime: string; endTime: string; groupId: string; notes: string; repeatDays: number[]; alertOption?: EventAlertOption; alertTimestamp?: string; }
+export interface CalEvent {
+  id: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  startTime: string;
+  endTime: string;
+  allDay?: boolean;
+  repeat?: EventRepeatRule | null;
+  groupId?: string | null;
+  location?: string;
+  notes: string;
+  repeatDays: number[];
+  alertOption?: EventAlertOption;
+  notificationTimes?: EventAlertOption[];
+  alertTimestamp?: string;
+}
 export interface CalTask    { id: string; title: string; dueDate: string; dueTime: string; groupId: string; notes: string; done: boolean; repeatDays: number[]; subtasks: Subtask[]; alertOption?: TaskAlertOption; }
 export interface CalMeal {
   id: string;
@@ -159,6 +186,19 @@ export interface CalWorkout {
   stretches?: StretchEntry[];
   sport?: SportSessionData;
   notes?: string;
+  caloriesBurned?: number;
+  caloriesManual?: boolean;
+}
+export interface WorkoutTemplate {
+  id: string;
+  name: string;
+  workoutType: WorkoutType;
+  exercises?: WExercise[];
+  cardio?: CardioSessionData;
+  stretches?: StretchEntry[];
+  sport?: SportSessionData;
+  notes?: string;
+  createdAt: string;
 }
 export type GoalType = "habit" | "target";
 export type GoalTargetMode = "numeric" | "milestones";
@@ -189,6 +229,8 @@ export interface ActiveWO {
   cardio?: CardioSessionData;
   stretches?: StretchEntry[];
   sport?: SportSessionData;
+  caloriesBurned?: number;
+  caloriesManual?: boolean;
 }
 export interface TLItem     { id: string; title: string; startMin: number; endMin: number; type: string; color: string; subtitle?: string; done?: boolean; subtaskDone?: number; subtaskTotal?: number; }
 export interface LayItem extends TLItem { col: number; totalCols: number; }
@@ -242,11 +284,7 @@ export const fmtT    = (s: number) => `${String(Math.floor(s/60)).padStart(2,"0"
 export const uid     = () => Math.random().toString(36).slice(2, 9);
 export const nowHHMM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; };
 
-export const eventApplies = (e: CalEvent, d: Date) => {
-  const k = dKey(d), dow = d.getDay();
-  if (e.repeatDays.length > 0) return k >= e.startDate && (!e.endDate || k <= e.endDate) && e.repeatDays.includes(dow);
-  return k >= e.startDate && k <= e.endDate;
-};
+export const eventApplies = (e: CalEvent, d: Date) => eventOccursOnDate(e, dKey(d));
 export const taskApplies = (t: CalTask, d: Date) => {
   const k = dKey(d), dow = d.getDay();
   if (t.repeatDays.length > 0) return k >= t.dueDate && t.repeatDays.includes(dow);
@@ -255,8 +293,10 @@ export const taskApplies = (t: CalTask, d: Date) => {
 export const isHabitGoal = (g: CalGoal) => (g.goalType ?? "habit") === "habit";
 export const goalApplies = (g: CalGoal, d: Date) => isHabitGoal(g) && g.days.includes(d.getDay());
 
-export const gColor = (groups: Group[], id: string) => groups.find(g => g.id === id)?.color ?? "#6366F1";
-export const gName  = (groups: Group[], id: string) => groups.find(g => g.id === id)?.name ?? "None";
+export const gColor = (groups: Group[], id?: string | null) =>
+  (id ? groups.find(g => g.id === id)?.color : undefined) ?? "#76ABAE";
+export const gName  = (groups: Group[], id?: string | null) =>
+  (id ? groups.find(g => g.id === id)?.name : undefined) ?? "None";
 
 export const fmtDateStr = (s: string) => {
   const d = new Date(s + "T00:00:00");
@@ -427,8 +467,7 @@ function SubtaskEditor({
         <input className={inputCls} style={{ ...inputSty, fontSize: 12 }} placeholder="Subtask name" value={newTitle}
           onChange={e => setNewTitle(e.target.value)} onKeyDown={e => e.key === "Enter" && add()} />
         <div className="grid grid-cols-2 gap-2">
-          <input type="date" className={inputCls} style={{ ...inputSty, fontSize: 12 }} value={newDate}
-            onChange={e => setNewDate(e.target.value)} />
+          <CustomDatePicker value={newDate} onChange={setNewDate} />
           <button type="button" onClick={add} className="py-2 rounded-xl font-bold text-xs text-white" style={{ backgroundColor: accentColor }}>
             Add subtask
           </button>
@@ -532,74 +571,7 @@ function InfoRow({ icon, label, children }: { icon: string; label: string; child
 
 // ─── Active Workout Overlay moved to src/components/WorkoutTrackers.tsx ──────
 
-// ─── Event Modal ──────────────────────────────────────────────────────────────
-function EventModal({ groups, selectedDate, onAdd, onClose, defaultEventAlert }: { groups: Group[]; selectedDate: Date; onAdd: (e: CalEvent) => void; onClose: () => void; defaultEventAlert?: EventAlertOption; }) {
-  const [title, setTitle] = useState("");
-  const [startDate, setStartDate] = useState(dKey(selectedDate));
-  const [endDate, setEndDate] = useState(dKey(selectedDate));
-  const [startTime, setStartTime] = useState(nowHHMM());
-  const [endTime, setEndTime] = useState(() => {
-    const d = new Date(); d.setHours(d.getHours() + 1);
-    return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
-  });
-  const [repeatDays, setRepeatDays] = useState<number[]>([]);
-  const [groupId, setGroupId] = useState("");
-  const [notes, setNotes] = useState("");
-  const [alertOption, setAlertOption] = useState<EventAlertOption>(defaultEventAlert || "15min");
-
-  const submit = () => {
-    if (!title.trim()) return;
-    onAdd({ id: uid(), title: title.trim(), startDate, endDate, startTime, endTime, groupId, notes, repeatDays, alertOption, alertTimestamp: computeEventAlertTimestamp(alertOption, startDate, startTime) });
-    onClose();
-  };
-
-  return (
-    <ModalShell title="New Event" onClose={onClose}>
-      <input className={inputCls} style={inputSty} placeholder="Event name" value={title} onChange={e => setTitle(e.target.value)} autoFocus />
-      <div><p className="mb-1.5" style={labelSty}>Start Date</p>
-        <input type="date" className={inputCls} style={inputSty} value={startDate} onChange={e => setStartDate(e.target.value)} /></div>
-      <div className="grid grid-cols-2 gap-3">
-        {[{ l:"Start Time", v:startTime, s:setStartTime }, { l:"End Time", v:endTime, s:setEndTime }].map(f => (
-          <div key={f.l}><p className="mb-1.5" style={labelSty}>{f.l}</p>
-            <input type="time" className={inputCls} style={inputSty} value={f.v} onChange={e => f.s(e.target.value)} /></div>
-        ))}
-      </div>
-      <div><p className="mb-1.5" style={labelSty}>Remind Me</p>
-        <select value={alertOption} onChange={e => setAlertOption(e.target.value as EventAlertOption)} className={inputCls} style={inputSty}>
-          <option value="none">None</option>
-          <option value="at_time">At time of event</option>
-          <option value="5min">5 mins before</option>
-          <option value="15min">15 mins before</option>
-          <option value="30min">30 mins before</option>
-          <option value="1hour">1 hour before</option>
-          <option value="1day">1 day before</option>
-        </select>
-      </div>
-      <div><p className="mb-1.5" style={labelSty}>Repeat on</p>
-        <DaySelector selected={repeatDays} onChange={days => {
-          if (days.length > 0 && repeatDays.length === 0) setEndDate("");
-          if (days.length === 0 && repeatDays.length > 0) setEndDate(startDate);
-          setRepeatDays(days);
-        }} />
-      </div>
-      {repeatDays.length > 0 ? (
-        <div><p className="mb-1.5" style={labelSty}>Repeat Until (optional)</p>
-          <input type="date" className={inputCls} style={inputSty} value={endDate} onChange={e => setEndDate(e.target.value)}
-            placeholder="No end date" /></div>
-      ) : (
-        <div><p className="mb-1.5" style={labelSty}>End Date</p>
-          <input type="date" className={inputCls} style={inputSty} value={endDate} onChange={e => setEndDate(e.target.value)} /></div>
-      )}
-      <div><p className="mb-1.5" style={labelSty}>Group</p><GroupPicker groups={groups} selected={groupId} onChange={setGroupId} /></div>
-      <div><p className="mb-1.5" style={labelSty}>Notes</p>
-        <textarea className={inputCls} style={{ ...inputSty, resize: "none" } as React.CSSProperties} rows={3} placeholder="Additional notes..." value={notes} onChange={e => setNotes(e.target.value)} /></div>
-      <button onClick={submit} className="w-full py-3.5 rounded-full font-bold text-sm transition-all duration-200 active:scale-[0.98]"
-        style={{ backgroundColor: title.trim() ? "#FF5722" : "rgba(255,87,34,.25)", color: title.trim() ? "#fff" : "#FF5722" }}>
-        {title.trim() ? "Add Event" : "Enter a name to continue"}
-      </button>
-    </ModalShell>
-  );
-}
+// ─── Event Modal moved to src/components/EventFormModal.tsx ──────────────────
 
 // ─── Task Modal ───────────────────────────────────────────────────────────────
 function TaskModal({ groups, selectedDate, onAdd, onClose, defaultTaskAlert }: { groups: Group[]; selectedDate: Date; onAdd: (t: CalTask) => void; onClose: () => void; defaultTaskAlert?: TaskAlertOption; }) {
@@ -626,9 +598,9 @@ function TaskModal({ groups, selectedDate, onAdd, onClose, defaultTaskAlert }: {
     <ModalShell title="New Task" onClose={onClose}>
       <input className={inputCls} style={inputSty} placeholder="Main task name" value={title} onChange={e => setTitle(e.target.value)} autoFocus />
       <div><p className="mb-1.5" style={labelSty}>Due Date</p>
-        <input type="date" className={inputCls} style={inputSty} value={dueDate} onChange={e => setDueDate(e.target.value)} /></div>
+        <CustomDatePicker value={dueDate} onChange={setDueDate} /></div>
       <div><p className="mb-1.5" style={labelSty}>Due Time (optional)</p>
-        <input type="time" className={inputCls} style={inputSty} value={dueTime} onChange={e => setDueTime(e.target.value)} /></div>
+        <CustomTimePicker value={dueTime} onChange={setDueTime} clearable placeholder="Anytime" /></div>
       <div><p className="mb-1.5" style={labelSty}>Remind Me</p>
         <select value={alertOption} onChange={e => setAlertOption(e.target.value as TaskAlertOption)} className={inputCls} style={inputSty}>
           <option value="none">None</option>
@@ -939,12 +911,11 @@ function GoalFormBody({
 
           <div>
             <p className="mb-1.5" style={labelSty}>Target Date (optional)</p>
-            <input
-              type="date"
-              className={inputCls}
-              style={inputSty}
+            <CustomDatePicker
               value={targetDate}
-              onChange={e => setTargetDate(e.target.value)}
+              onChange={setTargetDate}
+              clearable
+              placeholder="No target date"
             />
           </div>
         </>
@@ -1004,28 +975,67 @@ function GoalModal({ groups, onAdd, onClose }: { groups: Group[]; onAdd: (g: Cal
 
 // ─── Start Workout Modal ──────────────────────────────────────────────────────
 function StartWorkoutModal({
+  workoutTemplates = [],
   onStart,
   onOpenPast,
   onClose,
 }: {
-  onStart: (name: string, workoutType: WorkoutType) => void;
+  workoutTemplates?: WorkoutTemplate[];
+  onStart: (name: string, workoutType: WorkoutType, template?: WorkoutTemplate) => void;
   onOpenPast: () => void;
   onClose: () => void;
 }) {
   const [workoutType, setWorkoutType] = useState<WorkoutType>("lift");
   const [name, setName] = useState("");
-  const defaultTitle = `${WORKOUT_TYPE_META[workoutType].label} Session`;
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const selectedTemplate = workoutTemplates.find(t => t.id === selectedTemplateId);
+  const defaultTitle = selectedTemplate?.name || `${WORKOUT_TYPE_META[workoutType].label} Session`;
+
+  const handleSelectTemplate = (tplId: string) => {
+    setSelectedTemplateId(tplId);
+    const tpl = workoutTemplates.find(t => t.id === tplId);
+    if (tpl) {
+      setWorkoutType(tpl.workoutType);
+      setName(tpl.name);
+    }
+  };
 
   const launch = () => {
-    onStart(name.trim() || defaultTitle, workoutType);
+    onStart(name.trim() || defaultTitle, workoutType, selectedTemplate);
     onClose();
   };
 
   return (
     <ModalShell title="Start Live Workout" onClose={onClose}>
+      {workoutTemplates.length > 0 && (
+        <div>
+          <p className="mb-1.5" style={labelSty}>Start from Template (optional)</p>
+          <select
+            className={inputCls}
+            style={inputSty}
+            value={selectedTemplateId}
+            onChange={e => handleSelectTemplate(e.target.value)}
+          >
+            <option value="">Blank workout…</option>
+            {workoutTemplates.map(tpl => (
+              <option key={tpl.id} value={tpl.id}>
+                {tpl.name} ({WORKOUT_TYPE_META[tpl.workoutType].label})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div>
         <p className="mb-2" style={labelSty}>Workout Type</p>
-        <WorkoutTypeSelector value={workoutType} onChange={setWorkoutType} />
+        <WorkoutTypeSelector
+          value={workoutType}
+          onChange={wt => {
+            setWorkoutType(wt);
+            if (selectedTemplate && selectedTemplate.workoutType !== wt) {
+              setSelectedTemplateId("");
+            }
+          }}
+        />
       </div>
       <div>
         <p className="mb-1.5" style={labelSty}>Session Name (optional)</p>
@@ -1109,49 +1119,6 @@ function GroupsModal({ groups, setGroups, onClose }: { groups: Group[]; setGroup
 }
 
 // ─── Edit Forms (used inside DetailModal) ────────────────────────────────────
-function EventEditForm({ event, groups, onSave, onCancel }: { event: CalEvent; groups: Group[]; onSave: (e: CalEvent) => void; onCancel: () => void }) {
-  const [title, setTitle] = useState(event.title);
-  const [startDate, setStartDate] = useState(event.startDate);
-  const [endDate, setEndDate] = useState(event.endDate);
-  const [startTime, setStartTime] = useState(event.startTime);
-  const [endTime, setEndTime] = useState(event.endTime);
-  const [repeatDays, setRepeatDays] = useState(event.repeatDays);
-  const [groupId, setGroupId] = useState(event.groupId);
-  const [notes, setNotes] = useState(event.notes);
-  return (
-    <div className="space-y-4 pt-2">
-      <input className={inputCls} style={inputSty} value={title} onChange={e => setTitle(e.target.value)} />
-      <div><p className="mb-1.5" style={labelSty}>Start Date</p>
-        <input type="date" className={inputCls} style={inputSty} value={startDate} onChange={e => setStartDate(e.target.value)} /></div>
-      <div className="grid grid-cols-2 gap-3">
-        <div><p className="mb-1.5" style={labelSty}>Start Time</p><input type="time" className={inputCls} style={inputSty} value={startTime} onChange={e => setStartTime(e.target.value)} /></div>
-        <div><p className="mb-1.5" style={labelSty}>End Time</p><input type="time" className={inputCls} style={inputSty} value={endTime} onChange={e => setEndTime(e.target.value)} /></div>
-      </div>
-      <div><p className="mb-1.5" style={labelSty}>Repeat on</p>
-        <DaySelector selected={repeatDays} onChange={days => {
-          if (days.length > 0 && repeatDays.length === 0) setEndDate("");
-          if (days.length === 0 && repeatDays.length > 0) setEndDate(startDate);
-          setRepeatDays(days);
-        }} />
-      </div>
-      {repeatDays.length > 0 ? (
-        <div><p className="mb-1.5" style={labelSty}>Repeat Until (optional)</p>
-          <input type="date" className={inputCls} style={inputSty} value={endDate} onChange={e => setEndDate(e.target.value)} /></div>
-      ) : (
-        <div><p className="mb-1.5" style={labelSty}>End Date</p>
-          <input type="date" className={inputCls} style={inputSty} value={endDate} onChange={e => setEndDate(e.target.value)} /></div>
-      )}
-      <div><p className="mb-1.5" style={labelSty}>Group</p><GroupPicker groups={groups} selected={groupId} onChange={setGroupId} /></div>
-      <div><p className="mb-1.5" style={labelSty}>Notes</p>
-        <textarea className={inputCls} style={{ ...inputSty, resize: "none" } as React.CSSProperties} rows={3} value={notes} onChange={e => setNotes(e.target.value)} /></div>
-      <div className="flex gap-2">
-        <button onClick={() => onSave({ ...event, title, startDate, endDate, startTime, endTime, repeatDays, groupId, notes })}
-          className="flex-1 py-3 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] transition-all duration-200 active:scale-[0.98]">Save</button>
-        <button onClick={onCancel} className="flex-1 py-3 rounded-full font-semibold text-sm bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]">Cancel</button>
-      </div>
-    </div>
-  );
-}
 
 function TaskEditForm({ task, groups, onSave, onCancel }: { task: CalTask; groups: Group[]; onSave: (t: CalTask) => void; onCancel: () => void }) {
   const [title, setTitle] = useState(task.title);
@@ -1166,9 +1133,9 @@ function TaskEditForm({ task, groups, onSave, onCancel }: { task: CalTask; group
     <div className="space-y-4 pt-2">
       <input className={inputCls} style={inputSty} value={title} onChange={e => setTitle(e.target.value)} />
       <div><p className="mb-1.5" style={labelSty}>Due Date</p>
-        <input type="date" className={inputCls} style={inputSty} value={dueDate} onChange={e => setDueDate(e.target.value)} /></div>
+        <CustomDatePicker value={dueDate} onChange={setDueDate} /></div>
       <div><p className="mb-1.5" style={labelSty}>Due Time (optional)</p>
-        <input type="time" className={inputCls} style={inputSty} value={dueTime} onChange={e => setDueTime(e.target.value)} /></div>
+        <CustomTimePicker value={dueTime} onChange={setDueTime} clearable placeholder="Anytime" /></div>
       <div><p className="mb-1.5" style={labelSty}>Repeat on</p><DaySelector selected={repeatDays} onChange={setRepeatDays} /></div>
       <div><p className="mb-1.5" style={labelSty}>Group</p><GroupPicker groups={groups} selected={groupId} onChange={setGroupId} /></div>
       <div><p className="mb-1.5" style={labelSty}>Notes</p>
@@ -1224,8 +1191,8 @@ function MealEditForm({ meal, onSave, onCancel }: { meal: CalMeal; onSave: (m: C
         </div>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <div><p className="mb-1.5" style={labelSty}>Date</p><input type="date" className={inputCls} style={inputSty} value={date} onChange={e => setDate(e.target.value)} /></div>
-        <div><p className="mb-1.5" style={labelSty}>Time</p><input type="time" className={inputCls} style={inputSty} value={time} onChange={e => setTime(e.target.value)} /></div>
+        <div><p className="mb-1.5" style={labelSty}>Date</p><CustomDatePicker value={date} onChange={setDate} /></div>
+        <div><p className="mb-1.5" style={labelSty}>Time</p><CustomTimePicker value={time} onChange={setTime} /></div>
       </div>
       <div><p className="mb-1.5" style={labelSty}>Calories</p>
         <input type="number" className={inputCls} style={inputSty} value={calories} onChange={e => setCalories(e.target.value)} /></div>
@@ -1248,23 +1215,30 @@ function MealEditForm({ meal, onSave, onCancel }: { meal: CalMeal; onSave: (m: C
 function DetailModal({
   kind, id, groups, selectedDate, goalLogs, toggleGoalLog,
   calEvents, calTasks, calGoals, calMeals, calWorkouts,
+  bodyWeightLbs,
   onClose, onUpdateEvent, onUpdateTask, onUpdateGoal, onUpdateMeal,
   onDeleteEvent, onDeleteTask, onDeleteGoal, onDeleteMeal, onDeleteWorkout,
-  onTaskToggle,
+  onTaskToggle, onEditWorkout, onSaveWorkoutTemplate,
 }: {
   kind: DetailKind; id: string;
   groups: Group[]; selectedDate: Date;
   goalLogs: GoalLog[]; toggleGoalLog: (goalId: string, date: Date) => void;
   calEvents: CalEvent[]; calTasks: CalTask[]; calGoals: CalGoal[]; calMeals: CalMeal[]; calWorkouts: CalWorkout[];
+  bodyWeightLbs?: number;
   onClose: () => void;
   onUpdateEvent: (e: CalEvent) => void; onUpdateTask: (t: CalTask) => void;
   onUpdateGoal: (g: CalGoal) => void;  onUpdateMeal: (m: CalMeal) => void;
   onDeleteEvent: (id: string) => void; onDeleteTask: (id: string) => void;
   onDeleteGoal: (id: string) => void;  onDeleteMeal: (id: string) => void; onDeleteWorkout: (id: string) => void;
   onTaskToggle: (id: string) => void;
+  onEditWorkout?: (workout: CalWorkout) => void;
+  onSaveWorkoutTemplate?: (tpl: WorkoutTemplate) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [savingTplOpen, setSavingTplOpen] = useState(false);
+  const [tplNameDraft, setTplNameDraft] = useState("");
+  const [tplSavedMsg, setTplSavedMsg] = useState(false);
 
   const event   = kind === "event"   ? calEvents.find(x => x.id === id)   : undefined;
   const task    = kind === "task"    ? calTasks.find(x => x.id === id)    : undefined;
@@ -1323,26 +1297,74 @@ function DetailModal({
         <div className="px-5 pb-8 overflow-y-auto space-y-3" style={{ maxHeight: "72vh", scrollbarWidth: "none" }}>
           {editing ? (
             <>
-              {event   && <EventEditForm event={event}   groups={groups} onSave={e => { onUpdateEvent(e); setEditing(false); }} onCancel={() => setEditing(false)} />}
+              {event && (
+                <EventFormBody
+                  mode="edit"
+                  initialEvent={event}
+                  selectedDate={selectedDate}
+                  groups={groups}
+                  onSave={e => { onUpdateEvent(e); setEditing(false); }}
+                  onCancel={() => setEditing(false)}
+                  onDelete={eid => { onDeleteEvent(eid); onClose(); }}
+                />
+              )}
               {task    && <TaskEditForm  task={task}     groups={groups} onSave={t => { onUpdateTask(t);  setEditing(false); }} onCancel={() => setEditing(false)} />}
               {goal    && <GoalEditForm  goal={goal}     groups={groups} onSave={g => { onUpdateGoal(g);  setEditing(false); }} onCancel={() => setEditing(false)} />}
               {meal    && <MealEditForm  meal={meal}                     onSave={m => { onUpdateMeal(m);  setEditing(false); }} onCancel={() => setEditing(false)} />}
             </>
           ) : (
             <>
-              {event && (
-                <>
-                  {event.groupId && <div><span className="px-3 py-1.5 rounded-full text-xs font-bold" style={{ backgroundColor: `${color}20`, color }}>{gName(groups, event.groupId)}</span></div>}
-                  <InfoRow icon="🗓" label="Date">
-                    {event.repeatDays.length > 0
-                      ? `Starts ${fmtDateStr(event.startDate)}${event.endDate ? ` · until ${fmtDateStr(event.endDate)}` : ""}`
-                      : event.startDate === event.endDate ? fmtDateStr(event.startDate) : `${fmtDateStr(event.startDate)} → ${fmtDateStr(event.endDate)}`}
-                  </InfoRow>
-                  {event.startTime && <InfoRow icon="🕐" label="Time">{m2d(t2m(event.startTime))} – {m2d(t2m(event.endTime))}</InfoRow>}
-                  {event.repeatDays.length > 0 && <InfoRow icon="🔁" label="Repeats">{event.repeatDays.map(d => DS[d]).join(", ")}{!event.endDate ? " (no end)" : ""}</InfoRow>}
-                  {event.notes && <InfoRow icon="📝" label="Notes">{event.notes}</InfoRow>}
-                </>
-              )}
+              {event && (() => {
+                const repeatText = formatRepeatSummary(event);
+                const alertList = event.notificationTimes?.length
+                  ? event.notificationTimes.filter(a => a !== "none")
+                  : event.alertOption && event.alertOption !== "none"
+                  ? [event.alertOption]
+                  : [];
+                const alertLabelMap: Record<string, string> = {
+                  at_time: "At time of event",
+                  "5min": "5 mins before",
+                  "15min": "15 mins before",
+                  "30min": "30 mins before",
+                  "1hour": "1 hour before",
+                  "1day": "1 day before",
+                };
+                return (
+                  <>
+                    {event.groupId && gName(groups, event.groupId) !== "None" && (
+                      <div>
+                        <span className="px-3 py-1.5 rounded-full text-xs font-bold" style={{ backgroundColor: `${color}20`, color }}>
+                          {gName(groups, event.groupId)}
+                        </span>
+                      </div>
+                    )}
+                    <InfoRow icon="🗓" label="Date">
+                      {!event.repeat && event.repeatDays.length > 0
+                        ? `Starts ${fmtDateStr(event.startDate)}${event.endDate ? ` · until ${fmtDateStr(event.endDate)}` : ""}`
+                        : !event.endDate || event.startDate === event.endDate
+                        ? fmtDateStr(event.startDate)
+                        : `${fmtDateStr(event.startDate)} → ${fmtDateStr(event.endDate)}`}
+                    </InfoRow>
+                    <InfoRow icon="🕐" label="Time">
+                      {event.allDay || !event.startTime
+                        ? "All day"
+                        : `${m2d(t2m(event.startTime))} – ${m2d(t2m(event.endTime))}`}
+                    </InfoRow>
+                    {repeatText !== "Does not repeat" && (
+                      <InfoRow icon="🔁" label="Repeats">{repeatText}</InfoRow>
+                    )}
+                    {event.location && (
+                      <InfoRow icon="📍" label="Location">{event.location}</InfoRow>
+                    )}
+                    {alertList.length > 0 && (
+                      <InfoRow icon="🔔" label="Alerts">
+                        {alertList.map(a => alertLabelMap[a] || a).join(" · ")}
+                      </InfoRow>
+                    )}
+                    {event.notes && <InfoRow icon="📝" label="Notes">{event.notes}</InfoRow>}
+                  </>
+                );
+              })()}
 
               {task && (
                 <>
@@ -1471,6 +1493,7 @@ function DetailModal({
               {workout && (() => {
                 const wType = workout.workoutType ?? "lift";
                 const durMin = Math.max(0, t2m(workout.endTime) - t2m(workout.startTime));
+                const resolvedCal = resolveWorkoutCalories(workout, bodyWeightLbs);
                 const cardioCalc = wType === "cardio" && workout.cardio
                   ? formatCardioMetrics({
                       activity: workout.cardio.activity,
@@ -1479,6 +1502,48 @@ function DetailModal({
                       floors: workout.cardio.floors,
                     })
                   : null;
+                const handleSaveTemplateFromDetail = () => {
+                  if (!onSaveWorkoutTemplate) return;
+                  const tplName = tplNameDraft.trim() || workout.name || `${WORKOUT_TYPE_META[wType].label} Routine`;
+                  onSaveWorkoutTemplate({
+                    id: `wtpl-${uid()}`,
+                    name: tplName,
+                    workoutType: wType,
+                    exercises: wType === "lift"
+                      ? workout.exercises.map(ex => ({
+                          ...ex,
+                          id: uid(),
+                          sets: ex.sets.map(s => ({ ...s, id: uid(), done: false })),
+                        }))
+                      : undefined,
+                    cardio: wType === "cardio" && workout.cardio
+                      ? {
+                          activity: workout.cardio.activity,
+                          inclineOrResistance: workout.cardio.inclineOrResistance,
+                        }
+                      : undefined,
+                    stretches: wType === "stretch" && workout.stretches
+                      ? workout.stretches.map(st => ({
+                          ...st,
+                          id: uid(),
+                          feelScore: 3 as const,
+                        }))
+                      : undefined,
+                    sport: wType === "sport" && workout.sport
+                      ? {
+                          sport: workout.sport.sport,
+                          sessionType: workout.sport.sessionType,
+                          intensity: workout.sport.intensity,
+                        }
+                      : undefined,
+                    notes: workout.notes,
+                    createdAt: new Date().toISOString(),
+                  });
+                  setSavingTplOpen(false);
+                  setTplNameDraft("");
+                  setTplSavedMsg(true);
+                  window.setTimeout(() => setTplSavedMsg(false), 2500);
+                };
                 return (
                   <>
                     <div>
@@ -1495,6 +1560,9 @@ function DetailModal({
                     <InfoRow icon="🗓" label="Date">{fmtDateStr(workout.date)}</InfoRow>
                     <InfoRow icon="🕐" label="Time">{m2d(t2m(workout.startTime))} – {m2d(t2m(workout.endTime))}</InfoRow>
                     <InfoRow icon="⏱" label="Duration">{durMin} min</InfoRow>
+                    <InfoRow icon="🔥" label={resolvedCal.isManual ? "Calories Burned" : "Est. Calories Burned"}>
+                      {resolvedCal.isManual ? "" : "~"}{resolvedCal.calories} kcal
+                    </InfoRow>
 
                     {wType === "lift" && workout.exercises.length > 0 && (
                       <div>
@@ -1540,9 +1608,6 @@ function DetailModal({
                         {workout.cardio.effort !== undefined && (
                           <InfoRow icon="🔥" label="Effort (RPE)">{workout.cardio.effort} / 10</InfoRow>
                         )}
-                        {workout.cardio.calories !== undefined && (
-                          <InfoRow icon="⚡" label="Calories">{workout.cardio.calories} kcal</InfoRow>
-                        )}
                         {workout.cardio.notes && <InfoRow icon="📝" label="Notes">{workout.cardio.notes}</InfoRow>}
                       </>
                     )}
@@ -1578,6 +1643,71 @@ function DetailModal({
                         {workout.sport.notes && <InfoRow icon="📝" label="Notes">{workout.sport.notes}</InfoRow>}
                       </>
                     )}
+
+                    {savingTplOpen && onSaveWorkoutTemplate && (
+                      <div className="p-3 rounded-xl border border-[var(--divider)] bg-[#EFE8DD]/60 dark:bg-[#1B222C]/70 space-y-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                          Save as Reusable Template
+                        </p>
+                        <input
+                          className={inputCls}
+                          style={inputSty}
+                          placeholder={workout.name || `${WORKOUT_TYPE_META[wType].label} Routine`}
+                          value={tplNameDraft}
+                          onChange={e => setTplNameDraft(e.target.value)}
+                          autoFocus
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={handleSaveTemplateFromDetail}
+                            className="flex-1 py-2 rounded-full text-xs font-bold bg-[#76ABAE] text-white active:scale-[0.98]"
+                          >
+                            Save Template
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSavingTplOpen(false)}
+                            className="px-4 py-2 rounded-full text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1]"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {tplSavedMsg && (
+                      <p className="text-xs font-semibold text-[#76ABAE] text-center">
+                        Saved to Workout Templates!
+                      </p>
+                    )}
+
+                    <div className="pt-1 flex flex-wrap gap-2">
+                      {onEditWorkout && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onEditWorkout(workout);
+                          }}
+                          className="flex-1 py-3 rounded-full font-semibold text-sm bg-[#76ABAE]/18 text-[#76ABAE] flex items-center justify-center gap-1.5 transition-all duration-200 active:scale-[0.98]"
+                        >
+                          <Edit3 size={14} /> Edit Workout
+                        </button>
+                      )}
+                      {onSaveWorkoutTemplate && !savingTplOpen && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTplNameDraft(workout.name || "");
+                            setSavingTplOpen(true);
+                          }}
+                          className="flex-1 py-3 rounded-full font-semibold text-sm bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] flex items-center justify-center gap-1.5 transition-all duration-200 active:scale-[0.98]"
+                        >
+                          <BookmarkPlus size={14} /> Save as Template
+                        </button>
+                      )}
+                    </div>
                   </>
                 );
               })()}
@@ -1731,6 +1861,8 @@ function applyPlannerPayload(
     setActiveWorkout: (v: ActiveWO | null) => void;
     setCustomExercises: (v: LibraryExercise[]) => void;
     setCustomStretches: (v: LibraryStretch[]) => void;
+    setWorkoutTemplates: (v: WorkoutTemplate[]) => void;
+    setBodyWeightLbs: (v: number | null) => void;
     setUserFoods: (v: FoodItem[]) => void;
     setSavedMeals: (v: SavedMeal[]) => void;
     setNutritionGoals: (v: NutritionGoals) => void;
@@ -1762,6 +1894,12 @@ function applyPlannerPayload(
   }
   if (Array.isArray(data.customExercises)) apply.setCustomExercises(data.customExercises as LibraryExercise[]);
   if (Array.isArray(data.customStretches)) apply.setCustomStretches(data.customStretches as LibraryStretch[]);
+  if (Array.isArray(data.workoutTemplates)) apply.setWorkoutTemplates(data.workoutTemplates as WorkoutTemplate[]);
+  if (typeof data.bodyWeightLbs === "number" && data.bodyWeightLbs > 0) {
+    apply.setBodyWeightLbs(data.bodyWeightLbs);
+  } else if (data.bodyWeightLbs === null) {
+    apply.setBodyWeightLbs(null);
+  }
   if (Array.isArray(data.userFoods)) apply.setUserFoods(data.userFoods as FoodItem[]);
   if (Array.isArray(data.savedMeals)) apply.setSavedMeals(data.savedMeals as SavedMeal[]);
   if (data.nutritionGoals && typeof data.nutritionGoals === "object") {
@@ -1803,8 +1941,11 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const [goalLogs,    setGoalLogs]    = useState<GoalLog[]>([]);
   const [groups,      setGroups]      = useState<Group[]>(DEFAULT_GROUPS);
   const [activeWorkout, setActiveWorkout] = useState<ActiveWO | null>(null);
+  const [editingWorkout, setEditingWorkout] = useState<CalWorkout | null>(null);
   const [customExercises, setCustomExercises] = useState<LibraryExercise[]>([]);
   const [customStretches, setCustomStretches] = useState<LibraryStretch[]>([]);
+  const [workoutTemplates, setWorkoutTemplates] = useState<WorkoutTemplate[]>([]);
+  const [bodyWeightLbs, setBodyWeightLbs] = useState<number | null>(null);
   const [userFoods, setUserFoods] = useState<FoodItem[]>([]);
   const [savedMeals, setSavedMeals] = useState<SavedMeal[]>([]);
   const [nutritionGoals, setNutritionGoals] = useState<NutritionGoals>(DEFAULT_NUTRITION_GOALS);
@@ -1837,6 +1978,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
       const apply = {
         setCalEvents, setCalTasks, setCalMeals, setCalWorkouts, setCalGoals,
         setGoalLogs, setGroups, setActiveWorkout, setCustomExercises, setCustomStretches,
+        setWorkoutTemplates, setBodyWeightLbs,
         setUserFoods, setSavedMeals, setNutritionGoals, setShowWorkoutOverlay,
         setCategories, setMonthlyBudgetCategories, setBudgetCategories,
         setBudgetTransactions, setAccounts, setCategoryGroupSets,
@@ -1894,7 +2036,8 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
     const payload: PlannerDataPayload = {
       calEvents, calTasks, calMeals, calWorkouts, calGoals, goalLogs, groups, activeWorkout,
-      customExercises, customStretches, userFoods, savedMeals, nutritionGoals,
+      customExercises, customStretches, workoutTemplates, bodyWeightLbs,
+      userFoods, savedMeals, nutritionGoals,
       budgetCategories, budgetTransactions, accounts,
       categories, monthlyBudgetCategories, transactionItems, categoryGroupSets,
       outlookProjection, budgetMetadata, surplusCarryovers,
@@ -1910,25 +2053,37 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
     return () => window.clearTimeout(timer);
   }, [loaded, userId, calEvents, calTasks, calMeals, calWorkouts, calGoals, goalLogs, groups, activeWorkout,
-      customExercises, customStretches, userFoods, savedMeals, nutritionGoals,
+      customExercises, customStretches, workoutTemplates, bodyWeightLbs, userFoods, savedMeals, nutritionGoals,
       categories, monthlyBudgetCategories, budgetCategories, budgetTransactions, accounts,
       categoryGroupSets, transactionItems, outlookProjection, budgetMetadata, surplusCarryovers]);
 
   const openModal = (m: ModalKind) => { setModal(m); setAddOpen(false); };
 
-  const startWorkout = (name: string, workoutType: WorkoutType = "lift") => {
+  const startWorkout = (
+    name: string,
+    workoutType: WorkoutType = "lift",
+    template?: WorkoutTemplate,
+  ) => {
+    const cloned = template ? cloneWorkoutTemplatePayload(template, true) : null;
+    const effectiveType = template ? template.workoutType : workoutType;
     setActiveWorkout({
-      name,
-      workoutType,
+      name: name || template?.name || `${WORKOUT_TYPE_META[effectiveType].label} Session`,
+      workoutType: effectiveType,
       startedAt: new Date().toISOString(),
       pausedAt: null,
       accumulatedPausedMs: 0,
-      exercises: [],
-      cardio: workoutType === "cardio" ? { activity: "Run" } : undefined,
-      stretches: workoutType === "stretch" ? [] : undefined,
+      exercises: cloned?.exercises ?? [],
+      cardio:
+        effectiveType === "cardio"
+          ? cloned?.cardio ?? { activity: "Run" }
+          : undefined,
+      stretches:
+        effectiveType === "stretch"
+          ? cloned?.stretches ?? []
+          : undefined,
       sport:
-        workoutType === "sport"
-          ? { sport: "Basketball", sessionType: "Pickup", intensity: 7 }
+        effectiveType === "sport"
+          ? cloned?.sport ?? { sport: "Basketball", sessionType: "Pickup", intensity: 7 }
           : undefined,
     });
     setShowWorkoutOverlay(true);
@@ -1972,6 +2127,19 @@ export default function App({ userId, username, onSignOut }: AppProps) {
       };
     }
 
+    const caloriesManual = Boolean(activeWorkout.caloriesManual);
+    const caloriesBurned =
+      caloriesManual && activeWorkout.caloriesBurned !== undefined
+        ? activeWorkout.caloriesBurned
+        : estimateWorkoutCalories({
+            workoutType: wType,
+            durationMin: activeDurationMin,
+            bodyWeightLbs: bodyWeightLbs ?? undefined,
+            exercises: activeWorkout.exercises,
+            cardio: finalCardio,
+            sport: activeWorkout.sport,
+          });
+
     setCalWorkouts(prev => [
       ...prev,
       {
@@ -1985,6 +2153,8 @@ export default function App({ userId, username, onSignOut }: AppProps) {
         cardio: wType === "cardio" ? finalCardio : undefined,
         stretches: wType === "stretch" ? activeWorkout.stretches : undefined,
         sport: wType === "sport" ? activeWorkout.sport : undefined,
+        caloriesBurned,
+        caloriesManual,
       },
     ]);
     setActiveWorkout(null);
@@ -1995,6 +2165,23 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const handleSavePastWorkout = (workout: CalWorkout) => {
     setCalWorkouts(prev => [...prev, workout]);
     setScreen("fitness");
+  };
+
+  const handleUpdateWorkout = (workout: CalWorkout) => {
+    setCalWorkouts(prev => prev.map(w => (w.id === workout.id ? workout : w)));
+    setEditingWorkout(null);
+  };
+
+  const handleSaveWorkoutTemplate = (tpl: WorkoutTemplate) => {
+    setWorkoutTemplates(prev => [tpl, ...prev]);
+  };
+
+  const handleUpdateWorkoutTemplate = (tpl: WorkoutTemplate) => {
+    setWorkoutTemplates(prev => prev.map(t => (t.id === tpl.id ? tpl : t)));
+  };
+
+  const handleDeleteWorkoutTemplate = (id: string) => {
+    setWorkoutTemplates(prev => prev.filter(t => t.id !== id));
   };
 
   const cancelWorkout = () => {
@@ -2239,6 +2426,8 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               onModal={openModal}
               onResumeWorkout={() => setShowWorkoutOverlay(true)}
               onDetail={openDetail}
+              onEditWorkout={w => setEditingWorkout(w)}
+              bodyWeightLbs={bodyWeightLbs ?? undefined}
               nutritionGoals={nutritionGoals}
             />
           )}
@@ -2337,6 +2526,8 @@ export default function App({ userId, username, onSignOut }: AppProps) {
                 await saveNotificationSettings(userId, settings);
                 setNotificationSettings(settings);
               }}
+              bodyWeightLbs={bodyWeightLbs}
+              onChangeBodyWeightLbs={setBodyWeightLbs}
               onSignOut={onSignOut}
             />
           )}
@@ -2356,6 +2547,8 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             customStretches={customStretches}
             onCreateCustomExercise={entry => setCustomExercises(prev => [entry, ...prev])}
             onCreateCustomStretch={entry => setCustomStretches(prev => [entry, ...prev])}
+            onSaveTemplate={handleSaveWorkoutTemplate}
+            bodyWeightLbs={bodyWeightLbs ?? undefined}
             onComplete={completeWorkout}
             onCancel={cancelWorkout}
           />
@@ -2367,14 +2560,17 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             groups={groups} selectedDate={selectedDate}
             goalLogs={goalLogs} toggleGoalLog={toggleGoalLog}
             calEvents={calEvents} calTasks={calTasks} calGoals={calGoals} calMeals={calMeals} calWorkouts={calWorkouts}
+            bodyWeightLbs={bodyWeightLbs ?? undefined}
             onClose={closeDetail}
             onUpdateEvent={updateEvent} onUpdateTask={updateTask} onUpdateGoal={updateGoal} onUpdateMeal={updateMeal}
             onDeleteEvent={deleteEvent} onDeleteTask={deleteTask} onDeleteGoal={deleteGoal} onDeleteMeal={deleteMeal} onDeleteWorkout={deleteWorkout}
             onTaskToggle={id => setCalTasks(p => p.map(t => t.id === id ? { ...t, done: !t.done } : t))}
+            onEditWorkout={w => setEditingWorkout(w)}
+            onSaveWorkoutTemplate={handleSaveWorkoutTemplate}
           />
         )}
 
-        {modal === "event"        && <EventModal        groups={groups} selectedDate={selectedDate} onAdd={handleAddEvent}                         onClose={() => setModal(null)} defaultEventAlert={notificationSettings?.eventDefaultAlert} />}
+        {modal === "event"        && <EventFormModal    groups={groups} selectedDate={selectedDate} onAdd={handleAddEvent}                         onClose={() => setModal(null)} defaultEventAlert={notificationSettings?.eventDefaultAlert} />}
         {modal === "task"         && <TaskModal         groups={groups} selectedDate={selectedDate} onAdd={handleAddTask}                          onClose={() => setModal(null)} defaultTaskAlert={notificationSettings?.taskDefaultAlert} />}
         {modal === "meal" && (
           <AddFoodModal
@@ -2390,12 +2586,13 @@ export default function App({ userId, username, onSignOut }: AppProps) {
         {modal === "goal"         && <GoalModal         groups={groups}                             onAdd={handleAddGoal}                          onClose={() => setModal(null)} />}
         {modal === "startWorkout" && (
           <StartWorkoutModal
+            workoutTemplates={workoutTemplates}
             onStart={startWorkout}
             onOpenPast={() => setModal("pastWorkout")}
             onClose={() => setModal(null)}
           />
         )}
-        {modal === "pastWorkout" && (
+        {(modal === "pastWorkout" || editingWorkout) && (
           <PastWorkoutModal
             selectedDate={selectedDate}
             calWorkouts={calWorkouts}
@@ -2403,8 +2600,22 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             customStretches={customStretches}
             onCreateCustomExercise={entry => setCustomExercises(prev => [entry, ...prev])}
             onCreateCustomStretch={entry => setCustomStretches(prev => [entry, ...prev])}
+            editingWorkout={editingWorkout}
+            workoutTemplates={workoutTemplates}
+            onSaveTemplate={handleSaveWorkoutTemplate}
+            onUpdateTemplate={handleUpdateWorkoutTemplate}
+            onDeleteTemplate={handleDeleteWorkoutTemplate}
+            bodyWeightLbs={bodyWeightLbs ?? undefined}
             onSave={handleSavePastWorkout}
-            onClose={() => setModal(null)}
+            onUpdate={handleUpdateWorkout}
+            onDelete={id => {
+              deleteWorkout(id);
+              setEditingWorkout(null);
+            }}
+            onClose={() => {
+              setModal(null);
+              setEditingWorkout(null);
+            }}
           />
         )}
         {modal === "groups"       && <GroupsModal       groups={groups} setGroups={setGroups}                                                      onClose={() => setModal(null)} />}

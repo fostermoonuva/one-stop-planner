@@ -5,6 +5,7 @@ import {
   Settings, X, CreditCard,
   Target, ArrowRight, Clock, Shield
 } from "lucide-react";
+import { CustomDatePicker } from "./ui/CustomDatePicker";
 
 // ─── Enhanced Types ───────────────────────────────────────────────────────────
 export interface Account {
@@ -1604,12 +1605,7 @@ export default function BudgetView({
                 )}
 
                 {/* Date and Submit */}
-                <input 
-                  type="date" 
-                  className={modalInputCls}
-                  value={newTransactionDate} 
-                  onChange={e => setNewTransactionDate(e.target.value)} 
-                />
+                <CustomDatePicker value={newTransactionDate} onChange={setNewTransactionDate} />
                 <button 
                   onClick={handleAddTransaction} 
                   className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19] transition-all duration-200 active:scale-[0.98]"
@@ -2211,11 +2207,9 @@ export default function BudgetView({
                   </div>
                   <div>
                     <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-1.5 text-xs font-semibold uppercase tracking-wider">Date</p>
-                    <input
-                      type="date"
-                      className={modalInputCls}
+                    <CustomDatePicker
                       value={editingTransaction.date}
-                      onChange={e => setEditingTransaction({ ...editingTransaction, date: e.target.value })}
+                      onChange={val => setEditingTransaction({ ...editingTransaction, date: val })}
                     />
                   </div>
                 </div>

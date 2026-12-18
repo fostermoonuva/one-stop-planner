@@ -15,6 +15,7 @@ import type {
   Account,
 } from "../components/BudgetView";
 import type { NutritionGoals } from "../data/commonFoods";
+import { eventOccursOnDate } from "./recurrence";
 
 // ─── Storage Constants ────────────────────────────────────────────────────────
 
@@ -242,11 +243,8 @@ function formatWindow(startMin: number, endMin: number): TimeWindow {
   };
 }
 
-function eventAppliesOnDate(e: CalEvent, dateStr: string, dow: number): boolean {
-  if (e.repeatDays && e.repeatDays.length > 0) {
-    return dateStr >= e.startDate && (!e.endDate || dateStr <= e.endDate) && e.repeatDays.includes(dow);
-  }
-  return dateStr >= e.startDate && dateStr <= e.endDate;
+function eventAppliesOnDate(e: CalEvent, dateStr: string, _dow: number): boolean {
+  return eventOccursOnDate(e, dateStr);
 }
 
 function taskAppliesOnDate(t: CalTask, dateStr: string, dow: number): boolean {
@@ -382,7 +380,7 @@ export function findDailyWindows(calEvents: CalEvent[], dateStr: string): DailyW
   const eventsOnDay = calEvents.filter(e => eventAppliesOnDate(e, dateStr, dow));
 
   const timedBlocks = eventsOnDay
-    .filter(e => Boolean(e.startTime))
+    .filter(e => !e.allDay && Boolean(e.startTime))
     .map(e => {
       const start = timeToMinutes(e.startTime);
       const rawEnd = e.endTime ? timeToMinutes(e.endTime) : start + 60;
@@ -828,7 +826,7 @@ export function getDailyBrief(
   const remainingEventsToday = dataset.calEvents
     .filter(e => eventAppliesOnDate(e, todayStr, todayDow))
     .filter(e => {
-      if (!e.startTime) return false;
+      if (e.allDay || !e.startTime) return false;
       const start = timeToMinutes(e.startTime);
       const end = e.endTime ? timeToMinutes(e.endTime) : start + 60;
       return end > totalMins;

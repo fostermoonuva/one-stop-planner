@@ -17,6 +17,9 @@ import {
   Lock,
   Calendar,
 } from "lucide-react";
+import { CustomDatePicker } from "./ui/CustomDatePicker";
+import { CustomTimePicker } from "./ui/CustomTimePicker";
+import { estimateWorkoutCalories, resolveWorkoutCalories } from "../lib/calorieEstimator";
 import type {
   CalWorkout,
   ActiveWO,
@@ -25,6 +28,7 @@ import type {
   CardioSessionData,
   StretchEntry,
   SportSessionData,
+  WorkoutTemplate,
 } from "../app/App";
 import { dKey, t2m, m2d, fmtT, uid, MF } from "../app/App";
 import {
@@ -207,8 +211,9 @@ function LiftTracker({
   }, [combinedLibrary, search]);
 
   const addLibraryExercise = (item: LibraryExercise, eq?: LiftEquipment, lat?: LiftLaterality) => {
-    const finalEq = eq ?? selectedEquipment ?? item.defaultEquipment;
-    const finalLat = lat ?? selectedLaterality ?? item.defaultLaterality;
+    // Always initialize from the exercise's own defaultEquipment & defaultLaterality unless explicitly overridden
+    const finalEq = eq ?? item.defaultEquipment;
+    const finalLat = lat ?? item.defaultLaterality ?? "both";
     const newEx: WExercise = {
       id: uid(),
       exerciseId: item.id,
@@ -584,11 +589,11 @@ function LiftTracker({
             />
           </div>
 
-          {/* Variation defaults: Equipment + Laterality */}
+          {/* Custom Exercise Defaults: Equipment + Laterality */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <p className={`text-[10px] font-semibold uppercase tracking-wider mb-1 ${mutedTextCls}`}>
-                Equipment
+                Custom Exercise Equipment
               </p>
               <select
                 value={selectedEquipment}
@@ -1370,6 +1375,51 @@ function SportTracker({
   );
 }
 
+export function cloneWorkoutTemplatePayload(
+  template: WorkoutTemplate,
+  isLive: boolean
+): {
+  workoutType: WorkoutType;
+  exercises: WExercise[];
+  cardio?: CardioSessionData;
+  stretches?: StretchEntry[];
+  sport?: SportSessionData;
+} {
+  const wType = template.workoutType;
+  const exercises: WExercise[] =
+    wType === "lift"
+      ? (template.exercises ?? []).map(ex => ({
+          ...ex,
+          id: uid(),
+          sets: (ex.sets?.length ? ex.sets : [{ wt: 0, reps: 0, done: !isLive }]).map(s => ({
+            ...s,
+            done: !isLive,
+          })),
+        }))
+      : [];
+  const stretches: StretchEntry[] | undefined =
+    wType === "stretch"
+      ? (template.stretches ?? []).map(st => ({
+          ...st,
+          id: uid(),
+          feelScore: st.feelScore || 3,
+        }))
+      : undefined;
+  const cardio: CardioSessionData | undefined =
+    wType === "cardio" ? { ...(template.cardio ?? { activity: "Run" }) } : undefined;
+  const sport: SportSessionData | undefined =
+    wType === "sport"
+      ? {
+          ...(template.sport ?? {
+            sport: "Basketball",
+            sessionType: "Pickup",
+            intensity: 7,
+          }),
+        }
+      : undefined;
+  return { workoutType: wType, exercises, cardio, stretches, sport };
+}
+
 // ─── Active Workout Overlay (Live Mode — Locked Start Date & Time) ────────────
 
 export function ActiveWorkoutOverlay({
@@ -1380,6 +1430,8 @@ export function ActiveWorkoutOverlay({
   customStretches,
   onCreateCustomExercise,
   onCreateCustomStretch,
+  onSaveTemplate,
+  bodyWeightLbs,
   onComplete,
   onCancel,
 }: {
@@ -1390,11 +1442,16 @@ export function ActiveWorkoutOverlay({
   customStretches: LibraryStretch[];
   onCreateCustomExercise: (e: LibraryExercise) => void;
   onCreateCustomStretch: (s: LibraryStretch) => void;
+  onSaveTemplate?: (tpl: WorkoutTemplate) => void;
+  bodyWeightLbs?: number;
   onComplete: () => void;
   onCancel: () => void;
 }) {
   const [, setTick] = useState(0);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [savingTplOpen, setSavingTplOpen] = useState(false);
+  const [tplNameDraft, setTplNameDraft] = useState("");
+  const [tplSavedToast, setTplSavedToast] = useState(false);
 
   const isPaused = Boolean(activeWorkout.pausedAt);
 
@@ -1419,6 +1476,34 @@ export function ActiveWorkoutOverlay({
 
   const workoutType: WorkoutType = activeWorkout.workoutType ?? "lift";
   const typeMeta = WORKOUT_TYPE_META[workoutType];
+
+  const liveEstimatedCalories = estimateWorkoutCalories({
+    workoutType,
+    durationMin,
+    bodyWeightLbs,
+    exercises: activeWorkout.exercises,
+    cardio: activeWorkout.cardio,
+    sport: activeWorkout.sport,
+  });
+
+  const handleSaveAsTemplate = () => {
+    if (!onSaveTemplate) return;
+    const trimmed = tplNameDraft.trim() || activeWorkout.name.trim() || `${typeMeta.label} Template`;
+    onSaveTemplate({
+      id: `wtpl-${uid()}`,
+      name: trimmed,
+      workoutType,
+      exercises: workoutType === "lift" ? activeWorkout.exercises : undefined,
+      cardio: workoutType === "cardio" ? activeWorkout.cardio : undefined,
+      stretches: workoutType === "stretch" ? activeWorkout.stretches : undefined,
+      sport: workoutType === "sport" ? activeWorkout.sport : undefined,
+      createdAt: new Date().toISOString(),
+    });
+    setSavingTplOpen(false);
+    setTplNameDraft("");
+    setTplSavedToast(true);
+    setTimeout(() => setTplSavedToast(false), 2500);
+  };
 
   const togglePause = () => {
     if (activeWorkout.pausedAt) {
@@ -1534,6 +1619,108 @@ export function ActiveWorkoutOverlay({
             darkSurface={true}
           />
         )}
+
+        {/* Calories Burned Estimate + Manual Override + Save as Template */}
+        <div className="mt-6 pt-4 border-t border-[var(--divider)] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9AA5B1]">
+                Calories Burned
+              </p>
+              <p className="text-sm font-bold tabular-nums text-[#E67E5A]">
+                {activeWorkout.caloriesManual && activeWorkout.caloriesBurned !== undefined
+                  ? `${activeWorkout.caloriesBurned} kcal (manual)`
+                  : `Est. ~${liveEstimatedCalories} kcal`}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={0}
+                value={
+                  activeWorkout.caloriesManual && activeWorkout.caloriesBurned !== undefined
+                    ? activeWorkout.caloriesBurned
+                    : ""
+                }
+                placeholder={`~${liveEstimatedCalories}`}
+                onChange={e => {
+                  const raw = e.target.value;
+                  if (raw === "") {
+                    setActiveWorkout({
+                      ...activeWorkout,
+                      caloriesManual: false,
+                      caloriesBurned: undefined,
+                    });
+                  } else {
+                    setActiveWorkout({
+                      ...activeWorkout,
+                      caloriesManual: true,
+                      caloriesBurned: Math.max(0, Number(raw) || 0),
+                    });
+                  }
+                }}
+                aria-label="Override calories burned"
+                className="w-24 rounded-full px-3 py-1.5 text-xs font-semibold tabular-nums bg-[#26303D] border border-[var(--divider)] text-[#EFE8DD] outline-none focus:border-[#76ABAE]"
+              />
+              {activeWorkout.caloriesManual && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveWorkout({
+                      ...activeWorkout,
+                      caloriesManual: false,
+                      caloriesBurned: undefined,
+                    })
+                  }
+                  className="text-[11px] font-semibold text-[#76ABAE] hover:underline"
+                >
+                  Auto
+                </button>
+              )}
+            </div>
+          </div>
+
+          {onSaveTemplate && (
+            <div className="pt-1">
+              {savingTplOpen ? (
+                <div className="flex items-center gap-2">
+                  <input
+                    value={tplNameDraft}
+                    onChange={e => setTplNameDraft(e.target.value)}
+                    placeholder={activeWorkout.name || `${typeMeta.label} Template`}
+                    className="flex-1 rounded-full px-3.5 py-1.5 text-xs bg-[#26303D] border border-[var(--divider)] text-[#EFE8DD] outline-none focus:border-[#76ABAE]"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveAsTemplate}
+                    className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#76ABAE] text-[#151B23]"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSavingTplOpen(false)}
+                    className="px-2.5 py-1.5 text-xs font-semibold text-[#9AA5B1]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTplNameDraft(activeWorkout.name || `${typeMeta.label} Template`);
+                    setSavingTplOpen(true);
+                  }}
+                  className="text-xs font-semibold text-[#76ABAE] hover:underline"
+                >
+                  {tplSavedToast ? "✓ Saved as template" : "+ Save as reusable template"}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Sticky Footer Controls */}
@@ -1579,7 +1766,7 @@ export function ActiveWorkoutOverlay({
   );
 }
 
-// ─── Dedicated Past Workout Screen (Retroactive Mode — Zero Live Timers) ──────
+// ─── Dedicated Past / Edit Workout Screen (Retroactive Mode — Zero Timers) ─
 
 export function PastWorkoutModal({
   selectedDate,
@@ -1588,7 +1775,15 @@ export function PastWorkoutModal({
   customStretches,
   onCreateCustomExercise,
   onCreateCustomStretch,
+  editingWorkout = null,
+  workoutTemplates = [],
+  onSaveTemplate,
+  onUpdateTemplate,
+  onDeleteTemplate,
+  bodyWeightLbs,
   onSave,
+  onUpdate,
+  onDelete,
   onClose,
 }: {
   selectedDate: Date;
@@ -1597,28 +1792,76 @@ export function PastWorkoutModal({
   customStretches: LibraryStretch[];
   onCreateCustomExercise: (e: LibraryExercise) => void;
   onCreateCustomStretch: (s: LibraryStretch) => void;
+  editingWorkout?: CalWorkout | null;
+  workoutTemplates?: WorkoutTemplate[];
+  onSaveTemplate?: (tpl: WorkoutTemplate) => void;
+  onUpdateTemplate?: (tpl: WorkoutTemplate) => void;
+  onDeleteTemplate?: (id: string) => void;
+  bodyWeightLbs?: number;
   onSave: (workout: CalWorkout) => void;
+  onUpdate?: (workout: CalWorkout) => void;
+  onDelete?: (id: string) => void;
   onClose: () => void;
 }) {
-  const [date, setDate] = useState(dKey(selectedDate));
-  const [startTime, setStartTime] = useState("17:00");
-  const [endTime, setEndTime] = useState("17:45");
-  const [workoutType, setWorkoutType] = useState<WorkoutType>("lift");
-  const [name, setName] = useState("");
+  const isEditing = Boolean(editingWorkout);
+  const [date, setDate] = useState(editingWorkout?.date ?? dKey(selectedDate));
+  const [startTime, setStartTime] = useState(editingWorkout?.startTime ?? "17:00");
+  const [endTime, setEndTime] = useState(editingWorkout?.endTime ?? "17:45");
+  const [workoutType, setWorkoutType] = useState<WorkoutType>(editingWorkout?.workoutType ?? "lift");
+  const [name, setName] = useState(editingWorkout?.name ?? "");
 
-  const [exercises, setExercises] = useState<WExercise[]>([]);
-  const [cardio, setCardio] = useState<CardioSessionData>({ activity: "Run" });
-  const [stretches, setStretches] = useState<StretchEntry[]>([]);
-  const [sport, setSport] = useState<SportSessionData>({
-    sport: "Basketball",
-    sessionType: "Pickup",
-    intensity: 7,
+  const [exercises, setExercises] = useState<WExercise[]>(() =>
+    editingWorkout?.exercises ? editingWorkout.exercises.map(ex => ({ ...ex, sets: ex.sets.map(s => ({ ...s })) })) : []
+  );
+  const [cardio, setCardio] = useState<CardioSessionData>(() =>
+    editingWorkout?.cardio ? { ...editingWorkout.cardio } : { activity: "Run" }
+  );
+  const [stretches, setStretches] = useState<StretchEntry[]>(() =>
+    editingWorkout?.stretches ? editingWorkout.stretches.map(s => ({ ...s })) : []
+  );
+  const [sport, setSport] = useState<SportSessionData>(() =>
+    editingWorkout?.sport
+      ? { ...editingWorkout.sport }
+      : { sport: "Basketball", sessionType: "Pickup", intensity: 7 }
+  );
+
+  // Manual calorie override state
+  const [caloriesManual, setCaloriesManual] = useState<boolean>(() => {
+    if (!editingWorkout) return false;
+    return resolveWorkoutCalories(editingWorkout, bodyWeightLbs).isManual;
   });
+  const [manualCaloriesInput, setManualCaloriesInput] = useState<string>(() => {
+    if (!editingWorkout) return "";
+    const resolved = resolveWorkoutCalories(editingWorkout, bodyWeightLbs);
+    return resolved.isManual ? String(resolved.calories) : "";
+  });
+
+  // Template loading / saving / managing UI state
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
+  const [manageTemplatesOpen, setManageTemplatesOpen] = useState(false);
+  const [renamingTemplateId, setRenamingTemplateId] = useState<string | null>(null);
+  const [renameTemplateDraft, setRenameTemplateDraft] = useState("");
+  const [confirmDeleteTplId, setConfirmDeleteTplId] = useState<string | null>(null);
+
+  const [saveTplPromptOpen, setSaveTplPromptOpen] = useState(false);
+  const [saveTplName, setSaveTplName] = useState("");
+  const [saveTplToast, setSaveTplToast] = useState(false);
+
+  const [confirmDeleteWorkout, setConfirmDeleteWorkout] = useState(false);
 
   const startMin = t2m(startTime);
   const endMin = t2m(endTime);
   const calculatedDuration = Math.max(0, endMin - startMin);
   const isValidDuration = calculatedDuration > 0;
+
+  const estimatedCalories = estimateWorkoutCalories({
+    workoutType,
+    durationMin: Math.max(1, calculatedDuration || 30),
+    bodyWeightLbs,
+    exercises,
+    cardio,
+    sport,
+  });
 
   const defaultName =
     workoutType === "lift"
@@ -1629,9 +1872,47 @@ export function PastWorkoutModal({
       ? "Mobility & Stretch"
       : `${sport.sport} (${sport.sessionType})`;
 
+  const handleApplyTemplate = (templateId: string) => {
+    setSelectedTemplateId(templateId);
+    const tpl = workoutTemplates.find(t => t.id === templateId);
+    if (!tpl) return;
+    const cloned = cloneWorkoutTemplatePayload(tpl, false);
+    setWorkoutType(cloned.workoutType);
+    if (!name.trim()) setName(tpl.name);
+    if (cloned.workoutType === "lift") setExercises(cloned.exercises);
+    if (cloned.workoutType === "cardio" && cloned.cardio) setCardio(cloned.cardio);
+    if (cloned.workoutType === "stretch" && cloned.stretches) setStretches(cloned.stretches);
+    if (cloned.workoutType === "sport" && cloned.sport) setSport(cloned.sport);
+  };
+
+  const handleSaveAsTemplate = () => {
+    if (!onSaveTemplate) return;
+    const trimmed = saveTplName.trim() || name.trim() || defaultName;
+    onSaveTemplate({
+      id: `wtpl-${uid()}`,
+      name: trimmed,
+      workoutType,
+      exercises: workoutType === "lift" ? exercises : undefined,
+      cardio: workoutType === "cardio" ? cardio : undefined,
+      stretches: workoutType === "stretch" ? stretches : undefined,
+      sport: workoutType === "sport" ? sport : undefined,
+      createdAt: new Date().toISOString(),
+    });
+    setSaveTplPromptOpen(false);
+    setSaveTplName("");
+    setSaveTplToast(true);
+    setTimeout(() => setSaveTplToast(false), 2500);
+  };
+
   const handleSave = () => {
     if (!isValidDuration) return;
     const finalName = name.trim() || defaultName;
+
+    const finalCaloriesManual =
+      caloriesManual && manualCaloriesInput.trim() !== "" && Number.isFinite(Number(manualCaloriesInput));
+    const finalCaloriesBurned = finalCaloriesManual
+      ? Math.max(0, Math.round(Number(manualCaloriesInput)))
+      : estimatedCalories;
 
     let finalCardio = cardio;
     if (workoutType === "cardio") {
@@ -1646,11 +1927,12 @@ export function PastWorkoutModal({
         avgPaceMinPerMile: calc.avgPaceMinPerMile,
         avgSpeedMph: calc.avgSpeedMph,
         floorsPerMin: calc.floorsPerMin,
+        calories: finalCaloriesManual ? finalCaloriesBurned : undefined,
       };
     }
 
-    onSave({
-      id: uid(),
+    const payload: CalWorkout = {
+      id: editingWorkout?.id ?? uid(),
       name: finalName,
       workoutType,
       date,
@@ -1660,7 +1942,15 @@ export function PastWorkoutModal({
       cardio: workoutType === "cardio" ? finalCardio : undefined,
       stretches: workoutType === "stretch" ? stretches : undefined,
       sport: workoutType === "sport" ? sport : undefined,
-    });
+      caloriesBurned: finalCaloriesBurned,
+      caloriesManual: finalCaloriesManual,
+    };
+
+    if (isEditing && onUpdate) {
+      onUpdate(payload);
+    } else {
+      onSave(payload);
+    }
     onClose();
   };
 
@@ -1681,10 +1971,12 @@ export function PastWorkoutModal({
             </span>
             <div>
               <h3 className="text-base font-bold tracking-tight text-[#303841] dark:text-[#EFE8DD]">
-                Log Past Workout
+                {isEditing ? "Edit Workout" : "Log Past Workout"}
               </h3>
               <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
-                Retroactive entry · automatically calculates total duration
+                {isEditing
+                  ? "Update details, duration, sets, or delete session"
+                  : "Retroactive entry · automatically calculates total duration"}
               </p>
             </div>
           </div>
@@ -1706,34 +1998,19 @@ export function PastWorkoutModal({
               <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 Date
               </p>
-              <input
-                type="date"
-                value={date}
-                onChange={e => setDate(e.target.value)}
-                className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]"
-              />
+              <CustomDatePicker value={date} onChange={setDate} />
             </div>
             <div>
               <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 Start Time
               </p>
-              <input
-                type="time"
-                value={startTime}
-                onChange={e => setStartTime(e.target.value)}
-                className="w-full rounded-xl px-3 py-2.5 text-sm outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]"
-              />
+              <CustomTimePicker value={startTime} onChange={setStartTime} />
             </div>
             <div>
               <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 End Time
               </p>
-              <input
-                type="time"
-                value={endTime}
-                onChange={e => setEndTime(e.target.value)}
-                className="w-full rounded-xl px-3 py-2.5 text-sm outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]"
-              />
+              <CustomTimePicker value={endTime} onChange={setEndTime} />
             </div>
           </div>
 
@@ -1749,6 +2026,136 @@ export function PastWorkoutModal({
               {isValidDuration ? `${calculatedDuration} min` : "End time must be after start time"}
             </span>
           </div>
+
+          {/* Load from Template (when logging a new past workout) */}
+          {!isEditing && (
+            <div className="space-y-2 p-3.5 rounded-2xl bg-[#EFE8DD]/65 dark:bg-[#1B222C]/70 border border-[var(--divider)]">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Load from Template
+                </p>
+                {workoutTemplates.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setManageTemplatesOpen(o => !o)}
+                    className="text-[11px] font-semibold text-[#76ABAE] hover:underline"
+                  >
+                    {manageTemplatesOpen ? "Done" : `Manage (${workoutTemplates.length})`}
+                  </button>
+                )}
+              </div>
+
+              {workoutTemplates.length === 0 ? (
+                <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">
+                  No saved templates yet — configure a session below or save any past workout as a template.
+                </p>
+              ) : (
+                <select
+                  value={selectedTemplateId}
+                  onChange={e => handleApplyTemplate(e.target.value)}
+                  className="w-full rounded-xl px-3.5 py-2 text-xs font-semibold outline-none border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD] focus:border-[#76ABAE]"
+                >
+                  <option value="">Choose a saved routine or workout...</option>
+                  {workoutTemplates.map(tpl => (
+                    <option key={tpl.id} value={tpl.id}>
+                      {tpl.name} ({WORKOUT_TYPE_META[tpl.workoutType].label})
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {manageTemplatesOpen && workoutTemplates.length > 0 && (
+                <div className="pt-2 border-t border-[var(--divider)] divide-y divide-[var(--divider)] max-h-40 overflow-y-auto">
+                  {workoutTemplates.map(tpl => (
+                    <div key={tpl.id} className="py-2 flex items-center justify-between gap-2">
+                      {renamingTemplateId === tpl.id ? (
+                        <div className="flex items-center gap-1.5 flex-1">
+                          <input
+                            value={renameTemplateDraft}
+                            onChange={e => setRenameTemplateDraft(e.target.value)}
+                            className="flex-1 rounded-lg px-2.5 py-1 text-xs bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD]"
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (renameTemplateDraft.trim() && onUpdateTemplate) {
+                                onUpdateTemplate({ ...tpl, name: renameTemplateDraft.trim() });
+                              }
+                              setRenamingTemplateId(null);
+                            }}
+                            className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#76ABAE] text-white"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      ) : confirmDeleteTplId === tpl.id ? (
+                        <div className="flex items-center justify-between gap-2 flex-1">
+                          <span className="text-[11px] font-semibold text-[#FF5722]">
+                            Delete &ldquo;{tpl.name}&rdquo;?
+                          </span>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteTplId(null)}
+                              className="px-2 py-0.5 rounded-full text-[10px] font-semibold border border-[var(--divider)] text-[#5B6570]"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteTemplate?.(tpl.id);
+                                if (selectedTemplateId === tpl.id) setSelectedTemplateId("");
+                                setConfirmDeleteTplId(null);
+                              }}
+                              className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#FF5722] text-white"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] truncate">
+                              {tpl.name}
+                            </p>
+                            <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1]">
+                              {WORKOUT_TYPE_META[tpl.workoutType].label}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {onUpdateTemplate && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRenamingTemplateId(tpl.id);
+                                  setRenameTemplateDraft(tpl.name);
+                                }}
+                                className="text-[11px] font-semibold text-[#76ABAE] hover:underline"
+                              >
+                                Rename
+                              </button>
+                            )}
+                            {onDeleteTemplate && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteTplId(tpl.id)}
+                                className="text-[11px] font-semibold text-[#FF5722] hover:underline"
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Workout Type Selection */}
           <div>
@@ -1802,18 +2209,143 @@ export function PastWorkoutModal({
               <SportTracker sport={sport} onChange={setSport} />
             )}
           </div>
+
+          {/* Calories Burned Estimate + Manual Override */}
+          <div className="pt-3 border-t border-[var(--divider)] flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Calories Burned
+              </p>
+              <p className="text-sm font-bold tabular-nums text-[#E67E5A]">
+                {caloriesManual && manualCaloriesInput.trim() !== ""
+                  ? `${manualCaloriesInput} kcal (manual)`
+                  : `Est. ~${estimatedCalories} kcal`}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={0}
+                value={caloriesManual ? manualCaloriesInput : ""}
+                placeholder={`~${estimatedCalories}`}
+                onChange={e => {
+                  const raw = e.target.value;
+                  if (raw === "") {
+                    setCaloriesManual(false);
+                    setManualCaloriesInput("");
+                  } else {
+                    setCaloriesManual(true);
+                    setManualCaloriesInput(raw);
+                  }
+                }}
+                aria-label="Override calories burned"
+                className="w-28 rounded-full px-3.5 py-1.5 text-xs font-semibold tabular-nums bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] outline-none focus:border-[#76ABAE]"
+              />
+              {caloriesManual && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCaloriesManual(false);
+                    setManualCaloriesInput("");
+                  }}
+                  className="text-xs font-semibold text-[#76ABAE] hover:underline"
+                >
+                  Auto
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-[var(--divider)] flex-shrink-0">
-          <button
-            type="button"
-            disabled={!isValidDuration}
-            onClick={handleSave}
-            className="w-full py-3 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-40 transition-all active:scale-[0.98]"
-          >
-            Save Past Workout
-          </button>
+        <div className="px-6 py-4 border-t border-[var(--divider)] flex-shrink-0 space-y-2.5">
+          {saveTplPromptOpen && (
+            <div className="flex items-center gap-2 pb-1">
+              <input
+                value={saveTplName}
+                onChange={e => setSaveTplName(e.target.value)}
+                placeholder={name.trim() || defaultName}
+                className="flex-1 rounded-full px-3.5 py-2 text-xs bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] outline-none focus:border-[#76ABAE]"
+                autoFocus
+              />
+              <button
+                type="button"
+                onClick={handleSaveAsTemplate}
+                className="px-4 py-2 rounded-full text-xs font-bold bg-[#76ABAE] text-white"
+              >
+                Save Template
+              </button>
+              <button
+                type="button"
+                onClick={() => setSaveTplPromptOpen(false)}
+                className="px-2.5 py-2 text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1]"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={!isValidDuration}
+              onClick={handleSave}
+              className="flex-1 py-3 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-40 transition-all active:scale-[0.98]"
+            >
+              {isEditing ? "Save Changes" : "Save Past Workout"}
+            </button>
+            {onSaveTemplate && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSaveTplName(name.trim() || defaultName);
+                  setSaveTplPromptOpen(o => !o);
+                }}
+                className="px-4 py-3 rounded-full font-semibold text-xs bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#76ABAE] hover:border-[#76ABAE] transition-colors flex-shrink-0"
+              >
+                {saveTplToast ? "✓ Saved" : "Save as Template"}
+              </button>
+            )}
+          </div>
+
+          {isEditing && onDelete && editingWorkout && (
+            <div className="pt-2 border-t border-[var(--divider)]">
+              {!confirmDeleteWorkout ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteWorkout(true)}
+                  className="w-full py-2 rounded-full text-xs font-semibold border border-[#FF5722]/35 text-[#FF5722] hover:bg-[#FF5722]/10 transition-colors"
+                >
+                  Delete Workout
+                </button>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-center text-[#FF5722]">
+                    Delete this workout? This cannot be undone.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteWorkout(false)}
+                      className="flex-1 py-2 rounded-full text-xs font-semibold bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDelete(editingWorkout.id);
+                        onClose();
+                      }}
+                      className="flex-1 py-2 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white"
+                    >
+                      Confirm Delete
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

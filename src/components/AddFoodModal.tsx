@@ -1,6 +1,8 @@
 import { useState, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, Plus, Clock, Utensils, BookmarkCheck } from "lucide-react";
+import { CustomDatePicker } from "./ui/CustomDatePicker";
+import { CustomTimePicker } from "./ui/CustomTimePicker";
 import type { CalMeal, MealType } from "../app/App";
 import { dKey, nowHHMM, uid } from "../app/App";
 import {
@@ -259,18 +261,8 @@ export function AddFoodModal({
                 </button>
               ))}
             </div>
-            <input
-              type="date"
-              value={date}
-              onChange={e => setDate(e.target.value)}
-              className="rounded-full px-3 py-1.5 text-xs font-semibold border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] outline-none"
-            />
-            <input
-              type="time"
-              value={time}
-              onChange={e => setTime(e.target.value)}
-              className="rounded-full px-3 py-1.5 text-xs font-semibold border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] outline-none"
-            />
+            <CustomDatePicker value={date} onChange={setDate} compact />
+            <CustomTimePicker value={time} onChange={setTime} compact />
           </div>
 
           {/* Navigation Tabs */}

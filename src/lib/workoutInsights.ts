@@ -6,6 +6,8 @@ import {
   getLiftVariationKey,
   formatLateralityLabel,
 } from "./exerciseLibrary";
+import { resolveWorkoutCalories } from "./calorieEstimator";
+import { eventOccursOnDate } from "./recurrence";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -61,6 +63,9 @@ export interface ConsistencyMetrics {
   workoutsLast7Days: number;
   activeMinutesLast7Days: number;
   activeMinutesLast30Days: number;
+  caloriesLast7Days: number;
+  caloriesLast30Days: number;
+  avgCaloriesPerSession: number;
   weeklyStreak: number;
   topDaysOfWeek: { day: string; count: number }[];
   busyDaysCount: number;
@@ -120,11 +125,8 @@ function workoutDurationMin(w: CalWorkout): number {
   return diff > 0 ? diff : 30;
 }
 
-function eventApplies(e: CalEvent, dateStr: string, dow: number): boolean {
-  if (e.repeatDays && e.repeatDays.length > 0) {
-    return dateStr >= e.startDate && (!e.endDate || dateStr <= e.endDate) && e.repeatDays.includes(dow);
-  }
-  return dateStr >= e.startDate && dateStr <= e.endDate;
+function eventApplies(e: CalEvent, dateStr: string, _dow: number): boolean {
+  return eventOccursOnDate(e, dateStr);
 }
 
 function taskApplies(t: CalTask, dateStr: string, dow: number): boolean {
@@ -142,6 +144,7 @@ function calendarWorkloadForDay(calEvents: CalEvent[], calTasks: CalTask[], date
 
   let totalMinutes = 0;
   for (const e of events) {
+    if (e.allDay || !e.startTime) continue;
     const s = timeMin(e.startTime);
     const end = timeMin(e.endTime);
     if (end > s) totalMinutes += end - s;
@@ -374,7 +377,8 @@ export function getWorkoutConsistency(
   calWorkouts: CalWorkout[],
   calEvents: CalEvent[],
   calTasks: CalTask[],
-  refDate = new Date()
+  refDate = new Date(),
+  bodyWeightLbs?: number
 ): ConsistencyMetrics {
   const today = new Date(refDate);
   today.setHours(0, 0, 0, 0);
@@ -388,6 +392,17 @@ export function getWorkoutConsistency(
 
   const activeMinutesLast7Days = last7.reduce((sum, w) => sum + workoutDurationMin(w), 0);
   const activeMinutesLast30Days = last30.reduce((sum, w) => sum + workoutDurationMin(w), 0);
+
+  const caloriesLast7Days = last7.reduce(
+    (sum, w) => sum + resolveWorkoutCalories(w, bodyWeightLbs).calories,
+    0
+  );
+  const caloriesLast30Days = last30.reduce(
+    (sum, w) => sum + resolveWorkoutCalories(w, bodyWeightLbs).calories,
+    0
+  );
+  const avgCaloriesPerSession =
+    last30.length > 0 ? Math.round(caloriesLast30Days / last30.length) : 0;
 
   // Weekly streak (consecutive weeks up to current/last week with >= 1 workout)
   const weekSet = new Set(calWorkouts.map(w => startOfWeekKey(w.date)));
@@ -458,6 +473,9 @@ export function getWorkoutConsistency(
     workoutsLast7Days: last7.length,
     activeMinutesLast7Days,
     activeMinutesLast30Days,
+    caloriesLast7Days,
+    caloriesLast30Days,
+    avgCaloriesPerSession,
     weeklyStreak,
     topDaysOfWeek,
     busyDaysCount,

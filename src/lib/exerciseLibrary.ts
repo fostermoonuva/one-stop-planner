@@ -105,9 +105,9 @@ const seedLift = (
 
 export const SEED_LIFT_EXERCISES: LibraryExercise[] = [
   // Chest (11)
-  seedLift("lift-bench-press", "Bench Press", "Chest", "Barbell"),
-  seedLift("lift-incline-bench-press", "Incline Bench Press", "Chest", "Barbell"),
-  seedLift("lift-decline-bench-press", "Decline Bench Press", "Chest", "Barbell"),
+  seedLift("lift-bench-press", "Barbell Bench Press", "Chest", "Barbell"),
+  seedLift("lift-incline-bench-press", "Incline Barbell Bench Press", "Chest", "Barbell"),
+  seedLift("lift-decline-bench-press", "Decline Barbell Bench Press", "Chest", "Barbell"),
   seedLift("lift-db-chest-press", "Dumbbell Chest Press", "Chest", "Dumbbell"),
   seedLift("lift-incline-db-press", "Incline Dumbbell Press", "Chest", "Dumbbell"),
   seedLift("lift-db-fly", "Dumbbell Fly", "Chest", "Dumbbell"),
@@ -131,9 +131,9 @@ export const SEED_LIFT_EXERCISES: LibraryExercise[] = [
   seedLift("lift-straight-arm-pulldown", "Straight-Arm Pulldown", "Back", "Cable"),
   seedLift("lift-face-pull", "Face Pull", "Back", "Cable"),
   seedLift("lift-back-extension", "Back Extension", "Back", "Bodyweight"),
-  seedLift("lift-shrug", "Shrug", "Back", "Dumbbell"),
+  seedLift("lift-shrug", "Dumbbell Shrug", "Back", "Dumbbell"),
 
-  // Legs (17)
+  // Legs (20)
   seedLift("lift-back-squat", "Barbell Back Squat", "Legs", "Barbell"),
   seedLift("lift-front-squat", "Front Squat", "Legs", "Barbell"),
   seedLift("lift-goblet-squat", "Goblet Squat", "Legs", "Dumbbell"),
@@ -151,6 +151,9 @@ export const SEED_LIFT_EXERCISES: LibraryExercise[] = [
   seedLift("lift-glute-bridge", "Glute Bridge", "Legs", "Barbell"),
   seedLift("lift-standing-calf-raise", "Standing Calf Raise", "Legs", "Machine"),
   seedLift("lift-seated-calf-raise", "Seated Calf Raise", "Legs", "Machine"),
+  seedLift("lift-smith-squat", "Smith Machine Squat", "Legs", "Smith Machine"),
+  seedLift("lift-smith-bench-press", "Smith Machine Bench Press", "Chest", "Smith Machine"),
+  seedLift("lift-kb-swing", "Kettlebell Swing", "Legs", "Kettlebell"),
 
   // Shoulders (10)
   seedLift("lift-overhead-press", "Overhead Press", "Shoulders", "Barbell"),
@@ -165,11 +168,11 @@ export const SEED_LIFT_EXERCISES: LibraryExercise[] = [
   seedLift("lift-upright-row", "Upright Row", "Shoulders", "Barbell"),
 
   // Arms (12)
-  seedLift("lift-bicep-curl", "Bicep Curl", "Arms", "Dumbbell"),
+  seedLift("lift-bicep-curl", "Dumbbell Bicep Curl", "Arms", "Dumbbell"),
   seedLift("lift-barbell-curl", "Barbell Curl", "Arms", "Barbell"),
-  seedLift("lift-hammer-curl", "Hammer Curl", "Arms", "Dumbbell"),
+  seedLift("lift-hammer-curl", "Dumbbell Hammer Curl", "Arms", "Dumbbell"),
   seedLift("lift-incline-db-curl", "Incline Dumbbell Curl", "Arms", "Dumbbell"),
-  seedLift("lift-preacher-curl", "Preacher Curl", "Arms", "Machine"),
+  seedLift("lift-preacher-curl", "Preacher Curl Machine", "Arms", "Machine"),
   seedLift("lift-cable-curl", "Cable Bicep Curl", "Arms", "Cable"),
   seedLift("lift-tricep-pushdown", "Tricep Rope Pushdown", "Arms", "Cable"),
   seedLift("lift-overhead-tricep-ext", "Overhead Tricep Extension", "Arms", "Cable"),

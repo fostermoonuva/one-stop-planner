@@ -1,5 +1,6 @@
 import { LogOut, X, Moon, Bell, ChevronLeft } from "lucide-react";
 import { useState, useEffect } from "react";
+import { CustomTimePicker } from "./ui/CustomTimePicker";
 import {
   isPushSupported,
   getNotificationPermission,
@@ -412,11 +413,11 @@ export function AccountMenu({
               <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 Goals / Habits Daily Reminder
               </p>
-              <input
-                type="time"
+              <CustomTimePicker
                 value={localSettings.goalDailyReminderTime || ""}
-                onChange={(e) => setLocalSettings({ ...localSettings, goalDailyReminderTime: e.target.value || null })}
-                className="w-full rounded-xl px-3 py-2.5 text-sm bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] border border-[var(--divider)] outline-none focus:border-[#76ABAE]"
+                onChange={(val) => setLocalSettings({ ...localSettings, goalDailyReminderTime: val || null })}
+                clearable
+                placeholder="No daily reminder"
               />
               {localSettings.goalDailyReminderTime && (
                 <p className="mt-1 text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">

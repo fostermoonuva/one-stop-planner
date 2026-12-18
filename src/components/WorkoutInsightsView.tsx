@@ -119,10 +119,12 @@ export function WorkoutInsightsView({
   calWorkouts,
   calEvents,
   calTasks,
+  bodyWeightLbs,
 }: {
   calWorkouts: CalWorkout[];
   calEvents: CalEvent[];
   calTasks: CalTask[];
+  bodyWeightLbs?: number;
 }) {
   // 1. Lift Progression state
   const liftOptions = useMemo(() => getTrackedLiftOptions(calWorkouts), [calWorkouts]);
@@ -157,8 +159,8 @@ export function WorkoutInsightsView({
 
   // 4. Consistency & Busy-Day Comparison
   const consistency = useMemo(
-    () => getWorkoutConsistency(calWorkouts, calEvents, calTasks),
-    [calWorkouts, calEvents, calTasks]
+    () => getWorkoutConsistency(calWorkouts, calEvents, calTasks, new Date(), bodyWeightLbs),
+    [calWorkouts, calEvents, calTasks, bodyWeightLbs]
   );
 
   // 5. Stretch / Mobility Progress
@@ -191,7 +193,7 @@ export function WorkoutInsightsView({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-[var(--divider)]">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 py-4 border-y border-[var(--divider)]">
           <div>
             <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">7d Workouts</p>
             <p className="text-xl font-bold tabular-nums text-[#FF5722] mt-0.5">
@@ -202,6 +204,15 @@ export function WorkoutInsightsView({
             <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">7d Active Time</p>
             <p className="text-xl font-bold tabular-nums text-[#76ABAE] mt-0.5">
               {consistency.activeMinutesLast7Days}m
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Est. Calories Burned</p>
+            <p className="text-xl font-bold tabular-nums text-[#E67E5A] mt-0.5">
+              ~{consistency.caloriesLast7Days.toLocaleString()}
+            </p>
+            <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+              30d: ~{consistency.caloriesLast30Days.toLocaleString()} kcal · {consistency.avgCaloriesPerSession}/session
             </p>
           </div>
           <div>
