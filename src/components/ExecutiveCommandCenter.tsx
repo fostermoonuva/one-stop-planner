@@ -11,6 +11,7 @@ import type { DailyReflection } from "../lib/insightsEngine";
 import { TimeBlockPopover } from "./TimeBlockPopover";
 import type { FocusSessionTarget } from "./FocusTimerBar";
 import { CompassStarLogo } from "./CompassStarLogo";
+import { getUSHolidaysForRange } from "../lib/usHolidays";
 import type {
   CalEvent, CalTask, CalMeal, CalWorkout, CalGoal, GoalLog,
   Group, ActiveWO, Subtask, DetailKind, ModalKind, Screen,
@@ -80,6 +81,8 @@ export interface ExecutiveCommandCenterProps {
   onSaveReflection?: (r: DailyReflection) => void;
   onTimeBlockTask?: (taskId: string, dueTime: string, durationMinutes: number) => void;
   onStartFocus?: (target: FocusSessionTarget) => void;
+  showUSHolidays?: boolean;
+  includeHolidayObservances?: boolean;
 }
 
 // ─── Progress Ring ─────────────────────────────────────────────────────────────
@@ -212,13 +215,18 @@ export default function ExecutiveCommandCenter({
   dailyReflections = [],
   onTimeBlockTask,
   onStartFocus,
+  showUSHolidays = true,
+  includeHolidayObservances = true,
 }: ExecutiveCommandCenterProps) {
   const [timeBlockTaskTarget, setTimeBlockTaskTarget] = useState<CalTask | null>(null);
   const now = new Date();
   const NowMin = now.getHours() * 60 + now.getMinutes();
 
   // ── Today's items ────────────────────────────────────────────────────────────
-  const eventsOnDay   = calEvents.filter(e => eventApplies(e, selectedDate));
+  const eventsOnDay   = calEvents.filter(e => !e.isHoliday && eventApplies(e, selectedDate));
+  const todaysHolidays = showUSHolidays
+    ? getUSHolidaysForRange(dKey(selectedDate), dKey(selectedDate), includeHolidayObservances)
+    : [];
   const workoutsOnDay = calWorkouts.filter(w => w.date === dKey(selectedDate));
   const timedTasks    = calTasks.filter(t => taskApplies(t, selectedDate) && t.dueTime);
   const untimedTasks  = calTasks.filter(t => taskApplies(t, selectedDate) && !t.dueTime);
@@ -480,6 +488,25 @@ export default function ExecutiveCommandCenter({
                     Today
                   </button>
                 )}
+                {todaysHolidays.map(h => (
+                  <span
+                    key={h.id}
+                    className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border"
+                    style={{
+                      backgroundColor:
+                        h.holidayCategory === "federal"
+                          ? "rgba(217, 155, 67, 0.16)"
+                          : "rgba(118, 171, 174, 0.16)",
+                      borderColor:
+                        h.holidayCategory === "federal"
+                          ? "rgba(217, 155, 67, 0.35)"
+                          : "rgba(118, 171, 174, 0.35)",
+                      color: h.holidayCategory === "federal" ? "#B87D28" : "#56888B",
+                    }}
+                  >
+                    {h.title}
+                  </span>
+                ))}
               </div>
               <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#303841] dark:text-[#EFE8DD] mt-0.5 min-h-[1.2em]">
                 <span>{fullGreeting.slice(0, typedCount)}</span>

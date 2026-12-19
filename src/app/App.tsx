@@ -94,8 +94,15 @@ import {
   writeLocalPlannerBackup,
   loadNotificationSettings,
   saveNotificationSettings,
+  syncEventRow,
+  deleteEventRow,
+  syncTaskRow,
+  deleteTaskRow,
+  syncGoalRow,
+  deleteGoalRow,
 } from "../lib/plannerStorage";
 import type { EventAlertOption, TaskAlertOption } from "../lib/plannerStorage";
+import { loadHolidayPrefs, saveHolidayPrefs, getUSHolidaysForYear } from "../lib/usHolidays";
 
 export interface AppProps {
   userId: string;
@@ -133,6 +140,8 @@ export interface CalEvent {
   externalFeedId?: string;
   externalFeedLabel?: string;
   externalColor?: string;
+  isHoliday?: boolean;
+  holidayCategory?: "federal" | "observance";
 }
 export interface CalTask    { id: string; title: string; dueDate: string; dueTime: string; durationMinutes?: number; groupId: string; notes: string; done: boolean; repeatDays: number[]; subtasks: Subtask[]; alertOption?: TaskAlertOption; }
 export interface CalMeal {
@@ -1870,7 +1879,11 @@ function DetailModal({
               )}
               {event?.isExternal && (
                 <p className="text-center text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] py-2 border-t border-[var(--divider)]">
-                  Read-only external calendar event ({event.externalFeedLabel || ".ics feed"})
+                  {event.isHoliday
+                    ? event.holidayCategory === "federal"
+                      ? "Read-only · US Federal Holiday"
+                      : "Read-only · US Observance"
+                    : `Read-only external calendar event (${event.externalFeedLabel || ".ics feed"})`}
                 </p>
               )}
             </>
@@ -2125,6 +2138,23 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const [dailyReflections, setDailyReflections] = useState<DailyReflection[]>([]);
   const [focusTarget, setFocusTarget] = useState<FocusSessionTarget | null>(null);
   const [externalEvents, setExternalEvents] = useState<CalEvent[]>(() => readCachedExternalEvents());
+  const [holidayPrefs, setHolidayPrefs] = useState(() => loadHolidayPrefs());
+  const showUSHolidays = holidayPrefs.showHolidays;
+  const includeHolidayObservances = holidayPrefs.includeObservances;
+  const setShowUSHolidays = (next: boolean) => {
+    setHolidayPrefs(prev => {
+      const updated = { ...prev, showHolidays: next };
+      saveHolidayPrefs(updated);
+      return updated;
+    });
+  };
+  const setIncludeHolidayObservances = (next: boolean) => {
+    setHolidayPrefs(prev => {
+      const updated = { ...prev, includeObservances: next };
+      saveHolidayPrefs(updated);
+      return updated;
+    });
+  };
   const [syncingExternal, setSyncingExternal] = useState(false);
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [foodModalInitialQuery, setFoodModalInitialQuery] = useState<string | undefined>(undefined);
@@ -2411,17 +2441,47 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const openDetail = (kind: DetailKind, id: string) => setDetailItem({ kind, id });
   const closeDetail = () => setDetailItem(null);
 
-  const updateEvent   = (e: CalEvent)   => setCalEvents(p => p.map(x => x.id === e.id ? e : x));
-  const updateTask    = (t: CalTask)    => setCalTasks(p => p.map(x => x.id === t.id ? t : x));
-  const updateGoal    = (g: CalGoal)    => setCalGoals(p => p.map(x => x.id === g.id ? g : x));
+  const updateEvent   = (e: CalEvent)   => {
+    setCalEvents(p => p.map(x => x.id === e.id ? e : x));
+    void syncEventRow(userId, e).then(({ error }) => {
+      if (error) showToast(`Event sync failed: ${error}`);
+    });
+  };
+  const updateTask    = (t: CalTask)    => {
+    setCalTasks(p => p.map(x => x.id === t.id ? t : x));
+    void syncTaskRow(userId, t).then(({ error }) => {
+      if (error) showToast(`Task sync failed: ${error}`);
+    });
+  };
+  const updateGoal    = (g: CalGoal)    => {
+    setCalGoals(p => p.map(x => x.id === g.id ? g : x));
+    void syncGoalRow(userId, g).then(({ error }) => {
+      if (error) showToast(`Goal sync failed: ${error}`);
+    });
+  };
   const updateMeal    = (m: CalMeal)    => setCalMeals(p => p.map(x => x.id === m.id ? m : x));
   
   const updateTransaction = (t: BudgetTransaction) => setBudgetTransactions(p => p.map(x => x.id === t.id ? t : x));
   const updateAccounts = (accounts: Account[]) => setAccounts(accounts);
 
-  const deleteEvent   = (id: string) => setCalEvents(p => p.filter(x => x.id !== id));
-  const deleteTask    = (id: string) => setCalTasks(p => p.filter(x => x.id !== id));
-  const deleteGoal    = (id: string) => setCalGoals(p => p.filter(x => x.id !== id));
+  const deleteEvent   = (id: string) => {
+    setCalEvents(p => p.filter(x => x.id !== id));
+    void deleteEventRow(id).then(({ error }) => {
+      if (error) showToast(`Event delete sync failed: ${error}`);
+    });
+  };
+  const deleteTask    = (id: string) => {
+    setCalTasks(p => p.filter(x => x.id !== id));
+    void deleteTaskRow(id).then(({ error }) => {
+      if (error) showToast(`Task delete sync failed: ${error}`);
+    });
+  };
+  const deleteGoal    = (id: string) => {
+    setCalGoals(p => p.filter(x => x.id !== id));
+    void deleteGoalRow(id).then(({ error }) => {
+      if (error) showToast(`Goal delete sync failed: ${error}`);
+    });
+  };
   const deleteMeal    = (id: string) => setCalMeals(p => p.filter(x => x.id !== id));
   const deleteWorkout = (id: string) => setCalWorkouts(p => p.filter(x => x.id !== id));
 
@@ -2430,16 +2490,25 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     setScreen(prev => (prev === "calendar" ? "calendar" : "home"));
     setTodayTab("all");
     setSelectedDate(new Date(e.startDate + "T00:00:00"));
+    void syncEventRow(userId, e).then(({ error }) => {
+      if (error) showToast(`Event sync failed: ${error}`);
+    });
   };
   const handleAddTask = (t: CalTask) => {
     setCalTasks(p => [...p, t]);
     setScreen(prev => (prev === "calendar" ? "calendar" : "home"));
     setTodayTab("all");
     setSelectedDate(new Date(t.dueDate + "T00:00:00"));
+    void syncTaskRow(userId, t).then(({ error }) => {
+      if (error) showToast(`Task sync failed: ${error}`);
+    });
   };
   const handleAddGoal = (g: CalGoal) => {
     setCalGoals(p => [...p, g]);
     setScreen("goals");
+    void syncGoalRow(userId, g).then(({ error }) => {
+      if (error) showToast(`Goal sync failed: ${error}`);
+    });
   };
 
   const handleAddBudgetTransaction = (transaction: BudgetTransaction) => {
@@ -2660,6 +2729,14 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   };
 
   const allCalEvents = [...calEvents, ...externalEvents];
+  const detailEvents = showUSHolidays
+    ? [
+        ...allCalEvents,
+        ...getUSHolidaysForYear(selectedDate.getFullYear() - 1, includeHolidayObservances),
+        ...getUSHolidaysForYear(selectedDate.getFullYear(), includeHolidayObservances),
+        ...getUSHolidaysForYear(selectedDate.getFullYear() + 1, includeHolidayObservances),
+      ]
+    : allCalEvents;
 
   const handleSaveReflection = (refl: DailyReflection) => {
     setDailyReflections(prev => {
@@ -2852,7 +2929,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
         <div className="max-w-6xl mx-auto px-0 md:px-6 lg:px-10 py-2 md:py-8 pb-28 md:pb-10">
           <div key={screen} className="animate-view-fade">
-          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={username} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} />}
+          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={username} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
           {screen === "fitness" && (
             <FitnessView
               selectedDate={selectedDate}
@@ -2922,6 +2999,10 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               syncingExternal={syncingExternal}
               onTimeBlockTask={handleTimeBlockTask}
               onStartFocus={setFocusTarget}
+              showUSHolidays={showUSHolidays}
+              onToggleUSHolidays={setShowUSHolidays}
+              includeHolidayObservances={includeHolidayObservances}
+              onToggleHolidayObservances={setIncludeHolidayObservances}
             />
           )}
           {screen === "goals" && (
@@ -3035,7 +3116,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             kind={detailItem.kind} id={detailItem.id}
             groups={groups} selectedDate={selectedDate}
             goalLogs={goalLogs} toggleGoalLog={toggleGoalLog}
-            calEvents={allCalEvents} calTasks={calTasks} calGoals={calGoals} calMeals={calMeals} calWorkouts={calWorkouts}
+            calEvents={detailEvents} calTasks={calTasks} calGoals={calGoals} calMeals={calMeals} calWorkouts={calWorkouts}
             bodyWeightLbs={bodyWeightLbs ?? undefined}
             onClose={closeDetail}
             onUpdateEvent={updateEvent} onUpdateTask={updateTask} onUpdateGoal={updateGoal} onUpdateMeal={updateMeal}

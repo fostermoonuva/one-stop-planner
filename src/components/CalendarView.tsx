@@ -48,6 +48,7 @@ import {
   getNextOccurrenceDateForEvent,
   type ExpandedCalEvent,
 } from "../lib/recurrence";
+import { getUSHolidaysForRange } from "../lib/usHolidays";
 
 export type CalendarViewMode = "day" | "week" | "month";
 
@@ -69,6 +70,10 @@ export interface CalendarViewProps {
   syncingExternal?: boolean;
   onTimeBlockTask?: (taskId: string, dueTime: string, durationMinutes: number) => void;
   onStartFocus?: (target: FocusSessionTarget) => void;
+  showUSHolidays?: boolean;
+  onToggleUSHolidays?: (next: boolean) => void;
+  includeHolidayObservances?: boolean;
+  onToggleHolidayObservances?: (next: boolean) => void;
 }
 
 type WorkloadLevel = "light" | "moderate" | "busy" | null;
@@ -127,8 +132,16 @@ function getDayWorkload(
   const tasks = calTasks.filter(t => taskApplies(t, d));
 
   let totalMinutes = 0;
+  let countedEvents = 0;
   events.forEach(e => {
-    if (e.allDay || !e.startTime) return;
+    // Exclude virtual US holidays from workload/busyness completely
+    if (e.isHoliday) return;
+    countedEvents++;
+    // User-created all-day events count toward busyness (full-day 8h weight)
+    if (e.allDay || !e.startTime) {
+      totalMinutes += 480;
+      return;
+    }
     const startMin = t2m(e.startTime);
     const endMin = t2m(e.endTime);
     if (!Number.isFinite(startMin) || !Number.isFinite(endMin)) return;
@@ -155,7 +168,7 @@ function getDayWorkload(
     level,
     label,
     color,
-    totalEvents: events.length,
+    totalEvents: countedEvents,
     totalTasks: tasks.length,
     totalHours,
   };
@@ -229,6 +242,10 @@ export function CalendarView({
   syncingExternal = false,
   onTimeBlockTask,
   onStartFocus,
+  showUSHolidays = true,
+  onToggleUSHolidays,
+  includeHolidayObservances = true,
+  onToggleHolidayObservances,
 }: CalendarViewProps) {
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
   const [timeBlockTaskTarget, setTimeBlockTaskTarget] = useState<CalTask | null>(null);
@@ -357,24 +374,30 @@ export function CalendarView({
   ];
   while (monthCells.length % 7 !== 0) monthCells.push(null);
 
-  // ── Pre-expanded Month & Week Events ──
+  // ── Pre-expanded Month & Week Events (+ virtual US Holidays) ──
   const monthStartStr = dKey(new Date(year, month, 1));
   const monthEndStr = dKey(new Date(year, month, daysInMonth));
   const monthEventsByDay = new Map<string, ExpandedCalEvent[]>();
-  expandEventsForRange(calEvents, monthStartStr, monthEndStr).forEach(ev => {
-    const list = monthEventsByDay.get(ev.occurrenceDate) ?? [];
-    list.push(ev);
-    monthEventsByDay.set(ev.occurrenceDate, list);
-  });
+  const pushWithHolidays = (map: Map<string, ExpandedCalEvent[]>, startStr: string, endStr: string) => {
+    if (showUSHolidays) {
+      getUSHolidaysForRange(startStr, endStr, includeHolidayObservances).forEach(h => {
+        const list = map.get(h.date) ?? [];
+        list.push({ ...h, parentId: h.id, occurrenceDate: h.date, isRecurringInstance: false });
+        map.set(h.date, list);
+      });
+    }
+    expandEventsForRange(calEvents, startStr, endStr).forEach(ev => {
+      const list = map.get(ev.occurrenceDate) ?? [];
+      list.push(ev);
+      map.set(ev.occurrenceDate, list);
+    });
+  };
+  pushWithHolidays(monthEventsByDay, monthStartStr, monthEndStr);
 
   const weekStartStr = dKey(weekDays[0]);
   const weekEndStr = dKey(weekDays[6]);
   const weekEventsByDay = new Map<string, ExpandedCalEvent[]>();
-  expandEventsForRange(calEvents, weekStartStr, weekEndStr).forEach(ev => {
-    const list = weekEventsByDay.get(ev.occurrenceDate) ?? [];
-    list.push(ev);
-    weekEventsByDay.set(ev.occurrenceDate, list);
-  });
+  pushWithHolidays(weekEventsByDay, weekStartStr, weekEndStr);
 
   // ── Upcoming Events & Tasks feed ──
   const upcoming: UpcomingRow[] = [];
@@ -411,7 +434,18 @@ export function CalendarView({
 
   // ── Day View Data ──
   const selectedDateStr = dKey(selectedDate);
-  const dayEvents = expandEventsForRange(calEvents, selectedDateStr, selectedDateStr);
+  const dayHolidayEvents: ExpandedCalEvent[] = showUSHolidays
+    ? getUSHolidaysForRange(selectedDateStr, selectedDateStr, includeHolidayObservances).map(h => ({
+        ...h,
+        parentId: h.id,
+        occurrenceDate: h.date,
+        isRecurringInstance: false,
+      }))
+    : [];
+  const dayEvents = [
+    ...dayHolidayEvents,
+    ...expandEventsForRange(calEvents, selectedDateStr, selectedDateStr),
+  ];
   const allDayEvents = dayEvents.filter(e => e.allDay || !e.startTime);
   const timedDayEvents = dayEvents
     .filter(e => !e.allDay && Boolean(e.startTime))
@@ -637,6 +671,36 @@ export function CalendarView({
                       className="accent-[#76ABAE] w-4 h-4 rounded cursor-pointer"
                     />
                   </label>
+
+                  {onToggleUSHolidays && (
+                    <div className="pt-2 border-t border-[var(--divider)] space-y-1.5">
+                      <label className="flex items-center justify-between gap-2 cursor-pointer py-0.5">
+                        <span className="flex items-center gap-2 text-xs font-medium text-[#303841] dark:text-[#EFE8DD]">
+                          <span className="w-2.5 h-2.5 rounded-full bg-[#D99B43]" />
+                          Show US Holidays
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={showUSHolidays}
+                          onChange={e => onToggleUSHolidays(e.target.checked)}
+                          className="accent-[#D99B43] w-4 h-4 rounded cursor-pointer"
+                        />
+                      </label>
+                      {onToggleHolidayObservances && showUSHolidays && (
+                        <label className="flex items-center justify-between gap-2 cursor-pointer py-0.5 pl-4">
+                          <span className="text-[11px] font-medium text-[#5B6570] dark:text-[#9AA5B1]">
+                            Include Major Observances
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={includeHolidayObservances}
+                            onChange={e => onToggleHolidayObservances(e.target.checked)}
+                            className="accent-[#76ABAE] w-3.5 h-3.5 rounded cursor-pointer"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
 
                   <div className="pt-2 border-t border-[var(--divider)] space-y-1.5">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">

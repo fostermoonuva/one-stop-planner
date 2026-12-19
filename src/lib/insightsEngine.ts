@@ -505,7 +505,9 @@ export function findDailyWindows(calEvents: CalEvent[], dateStr: string): DailyW
 
   const d = parseDateKey(dateStr);
   const dow = d.getDay();
-  const eventsOnDay = calEvents.filter(e => eventAppliesOnDate(e, dateStr, dow));
+  const eventsOnDay = calEvents.filter(
+    e => !(e as { isHoliday?: boolean }).isHoliday && eventAppliesOnDate(e, dateStr, dow)
+  );
 
   const timedBlocks = eventsOnDay
     .filter(e => !e.allDay && Boolean(e.startTime))
