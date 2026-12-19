@@ -100,6 +100,8 @@ import {
   deleteTaskRow,
   syncGoalRow,
   deleteGoalRow,
+  generateUuid,
+  isValidUuid,
 } from "../lib/plannerStorage";
 import type { EventAlertOption, TaskAlertOption } from "../lib/plannerStorage";
 import { loadHolidayPrefs, saveHolidayPrefs, getUSHolidaysForYear } from "../lib/usHolidays";
@@ -317,7 +319,7 @@ export const isToday = (d: Date) => dKey(d) === dKey(todayDate());
 export const t2m     = (t: string) => { if (!t) return 0; const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 export const m2d     = (m: number) => { const h = Math.floor(m/60), mn = m%60, ap = h>=12?"PM":"AM", hr = h>12?h-12:h===0?12:h; return `${hr}${mn?":"+String(mn).padStart(2,"0"):""} ${ap}`; };
 export const fmtT    = (s: number) => `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
-export const uid     = () => Math.random().toString(36).slice(2, 9);
+export const uid     = () => generateUuid();
 export const nowHHMM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; };
 
 export const eventApplies = (e: CalEvent, d: Date) => eventOccursOnDate(e, dKey(d));
@@ -2442,20 +2444,23 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const closeDetail = () => setDetailItem(null);
 
   const updateEvent   = (e: CalEvent)   => {
-    setCalEvents(p => p.map(x => x.id === e.id ? e : x));
-    void syncEventRow(userId, e).then(({ error }) => {
+    const next = isValidUuid(e.id) ? e : { ...e, id: generateUuid() };
+    setCalEvents(p => p.map(x => x.id === e.id ? next : x));
+    void syncEventRow(userId, next).then(({ error }) => {
       if (error) showToast(`Event sync failed: ${error}`);
     });
   };
   const updateTask    = (t: CalTask)    => {
-    setCalTasks(p => p.map(x => x.id === t.id ? t : x));
-    void syncTaskRow(userId, t).then(({ error }) => {
+    const next = isValidUuid(t.id) ? t : { ...t, id: generateUuid() };
+    setCalTasks(p => p.map(x => x.id === t.id ? next : x));
+    void syncTaskRow(userId, next).then(({ error }) => {
       if (error) showToast(`Task sync failed: ${error}`);
     });
   };
   const updateGoal    = (g: CalGoal)    => {
-    setCalGoals(p => p.map(x => x.id === g.id ? g : x));
-    void syncGoalRow(userId, g).then(({ error }) => {
+    const next = isValidUuid(g.id) ? g : { ...g, id: generateUuid() };
+    setCalGoals(p => p.map(x => x.id === g.id ? next : x));
+    void syncGoalRow(userId, next).then(({ error }) => {
       if (error) showToast(`Goal sync failed: ${error}`);
     });
   };
@@ -2697,7 +2702,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
       showToast(`Logged $${parsed.amount.toFixed(2)} — ${parsed.description}`);
     } else if (parsed.intent === "event") {
       handleAddEvent({
-        id: `qc-ev-${uid()}`,
+        id: uid(),
         title: parsed.title || "Event",
         startDate: parsed.dateStr || dKey(todayDate()),
         endDate: parsed.dateStr || dKey(todayDate()),
@@ -2711,7 +2716,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
       showToast(`Added event: ${parsed.title}`);
     } else if (parsed.intent === "task") {
       handleAddTask({
-        id: `qc-tk-${uid()}`,
+        id: uid(),
         title: parsed.title || "Task",
         dueDate: parsed.dateStr || dKey(todayDate()),
         dueTime: "",

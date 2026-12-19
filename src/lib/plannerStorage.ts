@@ -146,6 +146,25 @@ export async function saveNotificationSettings(userId: string, settings: Notific
   if (error) throw error;
 }
 
+// ─── UUID Helpers ─────────────────────────────────────────────────────────────
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(id?: string | null): boolean {
+  return typeof id === "string" && UUID_REGEX.test(id);
+}
+
+export function generateUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 // ─── Explicit Alert Row Sync (`events`, `tasks`, `goals`) ─────────────────────
 
 function eventAlertOffsetMinutes(option?: EventAlertOption | null): number | null {
@@ -229,10 +248,11 @@ export async function syncEventRow(
     alertTimestamp?: string;
     isExternal?: boolean;
   },
-): Promise<{ error: string | null }> {
+): Promise<{ error: string | null; id?: string }> {
   if (!supabase || event.isExternal) return { error: null };
 
   const userId = await resolveActiveUserId(fallbackUserId);
+  const safeId = isValidUuid(event.id) ? event.id : generateUuid();
   const chosenAlert = event.notificationTimes?.[0] ?? event.alertOption ?? "none";
   const offset = eventAlertOffsetMinutes(chosenAlert);
   const alertTimestamp = event.allDay
@@ -240,7 +260,7 @@ export async function syncEventRow(
     : event.alertTimestamp ?? computeLocalAlertTimestamp(event.startDate, event.startTime, offset);
 
   const payload = {
-    id: event.id,
+    id: safeId,
     user_id: userId,
     title: event.title,
     date: event.startDate,
@@ -254,7 +274,7 @@ export async function syncEventRow(
   // Fallback if the table uses `start_date` instead of `date`
   if (error && /column .*date.* does not exist/i.test(error.message)) {
     const altPayload = {
-      id: event.id,
+      id: safeId,
       user_id: userId,
       title: event.title,
       start_date: event.startDate,
@@ -270,11 +290,11 @@ export async function syncEventRow(
     console.error("Supabase events save failed:", error);
     return { error: error.message };
   }
-  return { error: null };
+  return { error: null, id: safeId !== event.id ? safeId : undefined };
 }
 
 export async function deleteEventRow(id: string): Promise<{ error: string | null }> {
-  if (!supabase) return { error: null };
+  if (!supabase || !isValidUuid(id)) return { error: null };
   const { error } = await supabase.from("events").delete().eq("id", id);
   if (error) {
     console.error("Supabase events delete failed:", error);
@@ -293,17 +313,18 @@ export async function syncTaskRow(
     done?: boolean;
     alertOption?: TaskAlertOption;
   },
-): Promise<{ error: string | null }> {
+): Promise<{ error: string | null; id?: string }> {
   if (!supabase) return { error: null };
 
   const userId = await resolveActiveUserId(fallbackUserId);
+  const safeId = isValidUuid(task.id) ? task.id : generateUuid();
   const offset = taskAlertOffsetMinutes(task.alertOption ?? "none");
   const alertTimestamp = task.done
     ? null
     : computeLocalAlertTimestamp(task.dueDate, task.dueTime, offset);
 
   const payload = {
-    id: task.id,
+    id: safeId,
     user_id: userId,
     title: task.title,
     due_date: task.dueDate,
@@ -317,7 +338,7 @@ export async function syncTaskRow(
   // Fallback if the table uses `date` instead of `due_date`
   if (error && /column .*due_date.* does not exist/i.test(error.message)) {
     const altPayload = {
-      id: task.id,
+      id: safeId,
       user_id: userId,
       title: task.title,
       date: task.dueDate,
@@ -333,11 +354,11 @@ export async function syncTaskRow(
     console.error("Supabase tasks save failed:", error);
     return { error: error.message };
   }
-  return { error: null };
+  return { error: null, id: safeId !== task.id ? safeId : undefined };
 }
 
 export async function deleteTaskRow(id: string): Promise<{ error: string | null }> {
-  if (!supabase) return { error: null };
+  if (!supabase || !isValidUuid(id)) return { error: null };
   const { error } = await supabase.from("tasks").delete().eq("id", id);
   if (error) {
     console.error("Supabase tasks delete failed:", error);
@@ -353,12 +374,13 @@ export async function syncGoalRow(
     title: string;
     alertTimestamp?: string | null;
   },
-): Promise<{ error: string | null }> {
+): Promise<{ error: string | null; id?: string }> {
   if (!supabase) return { error: null };
 
   const userId = await resolveActiveUserId(fallbackUserId);
+  const safeId = isValidUuid(goal.id) ? goal.id : generateUuid();
   const payload = {
-    id: goal.id,
+    id: safeId,
     user_id: userId,
     title: goal.title,
     alert_timestamp: goal.alertTimestamp ?? null,
@@ -370,11 +392,11 @@ export async function syncGoalRow(
     console.error("Supabase goals save failed:", error);
     return { error: error.message };
   }
-  return { error: null };
+  return { error: null, id: safeId !== goal.id ? safeId : undefined };
 }
 
 export async function deleteGoalRow(id: string): Promise<{ error: string | null }> {
-  if (!supabase) return { error: null };
+  if (!supabase || !isValidUuid(id)) return { error: null };
   const { error } = await supabase.from("goals").delete().eq("id", id);
   if (error) {
     console.error("Supabase goals delete failed:", error);
