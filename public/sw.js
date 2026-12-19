@@ -19,14 +19,25 @@ self.addEventListener("push", (event) => {
 
   try {
     if (event.data) {
-      data = { ...data, ...event.data.json() };
+      const incoming = event.data.json();
+      if (incoming && typeof incoming === "object") {
+        data = {
+          ...data,
+          ...incoming,
+          title:
+            typeof incoming.title === "string" && incoming.title.trim().length > 0
+              ? incoming.title
+              : data.title,
+          body: typeof incoming.body === "string" ? incoming.body : data.body,
+        };
+      }
     }
   } catch (e) {
     // Invalid JSON payload — fall back to defaults
   }
 
   event.waitUntil(
-    self.registration.showNotification(data.title || "One Stop Planner", {
+    self.registration.showNotification(data.title, {
       body: data.body || "",
       icon: data.icon || "/vite.svg",
       badge: data.badge || "/vite.svg",
