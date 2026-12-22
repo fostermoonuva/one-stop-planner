@@ -1261,15 +1261,15 @@ export default function ExecutiveCommandCenter({
               <div className="grid grid-cols-3 gap-3 pb-4 border-b border-[var(--divider)]">
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Budget</p>
-                  <p className="font-bold tabular-nums text-[#76ABAE] text-base mt-0.5">${totalBudget.toFixed(0)}</p>
+                  <p className="font-bold tabular-nums text-[#76ABAE] text-base mt-0.5 privacy-blur">${totalBudget.toFixed(0)}</p>
                 </div>
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Spent</p>
-                  <p className="font-bold tabular-nums text-[#FF5722] text-base mt-0.5">${totalSpent.toFixed(0)}</p>
+                  <p className="font-bold tabular-nums text-[#FF5722] text-base mt-0.5 privacy-blur">${totalSpent.toFixed(0)}</p>
                 </div>
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Left</p>
-                  <p className={`font-bold tabular-nums text-base mt-0.5 ${totalRemaining >= 0 ? "text-[#4D6D82] dark:text-[#76ABAE]" : "text-[#FF5722]"}`}>
+                  <p className={`font-bold tabular-nums text-base mt-0.5 privacy-blur ${totalRemaining >= 0 ? "text-[#4D6D82] dark:text-[#76ABAE]" : "text-[#FF5722]"}`}>
                     ${totalRemaining.toFixed(0)}
                   </p>
                 </div>

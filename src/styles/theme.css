@@ -739,3 +739,55 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ─── Accessibility & Appearance Root Preferences ────────────────────────── */
+
+html.text-scale-compact {
+  --font-size: 13.5px;
+  font-size: 13.5px;
+}
+
+html.text-scale-default {
+  --font-size: 15px;
+  font-size: 15px;
+}
+
+html.text-scale-large {
+  --font-size: 16.5px;
+  font-size: 16.5px;
+}
+
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+html.high-contrast {
+  --divider: rgba(48, 56, 65, 0.28);
+  --card-border: rgba(48, 56, 65, 0.28);
+  --border: rgba(48, 56, 65, 0.28);
+  --text-secondary: #303841;
+  --muted-foreground: #303841;
+}
+
+html.dark.high-contrast {
+  --divider: rgba(239, 232, 221, 0.26);
+  --card-border: rgba(239, 232, 221, 0.26);
+  --border: rgba(239, 232, 221, 0.26);
+  --text-secondary: #EFE8DD;
+  --muted-foreground: #EFE8DD;
+}
+
+html.privacy-mode .privacy-blur {
+  filter: blur(6px);
+  user-select: none;
+  transition: filter 150ms ease;
+}
+
+html.privacy-mode .privacy-blur:hover {
+  filter: blur(0px);
+}

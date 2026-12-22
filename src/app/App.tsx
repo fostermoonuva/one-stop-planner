@@ -105,6 +105,14 @@ import {
 } from "../lib/plannerStorage";
 import type { EventAlertOption, TaskAlertOption } from "../lib/plannerStorage";
 import { loadHolidayPrefs, saveHolidayPrefs, getUSHolidaysForYear } from "../lib/usHolidays";
+import {
+  loadAppPreferences,
+  saveAppPreferences,
+  syncAppPreferencesToSupabase,
+  applyRootPreferenceClasses,
+  resolveIsDark,
+  type AppPreferences,
+} from "../lib/appPreferences";
 
 export interface AppProps {
   userId: string;
@@ -2101,7 +2109,10 @@ function applyPlannerPayload(
 }
 // ─── App ──────────────────────────────────────────────────────────────────────
 export default function App({ userId, username, onSignOut }: AppProps) {
-  const [screen, setScreen]       = useState<Screen>("home");
+  const [displayName, setDisplayName] = useState(username);
+  useEffect(() => { setDisplayName(username); }, [username]);
+  const [appPreferences, setAppPreferences] = useState<AppPreferences>(() => loadAppPreferences());
+  const [screen, setScreen]       = useState<Screen>(() => loadAppPreferences().defaultLandingPage || "home");
   const [, setTodayTab]   = useState<TodayTab>("all");
   const [modal, setModal]         = useState<ModalKind | null>(null);
   const [addOpen, setAddOpen]     = useState(false);
@@ -2110,10 +2121,15 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const [detailItem, setDetailItem] = useState<{ kind: DetailKind; id: string } | null>(null);
   const [syncStatus, setSyncStatus] = useState<"idle" | "saving" | "error">("idle");
   const offlineSync = useOfflineSyncStatus();
-  const [darkMode, setDarkMode] = useState(() => {
-    const saved = localStorage.getItem("darkMode");
-    return saved ? JSON.parse(saved) : false;
-  });
+  const [darkMode, setDarkMode] = useState<boolean>(() => resolveIsDark(loadAppPreferences().themeMode));
+  const handleUpdateAppPreferences = (patch: Partial<AppPreferences>) => {
+    setAppPreferences(prev => {
+      const next = { ...prev, ...patch };
+      saveAppPreferences(next);
+      void syncAppPreferencesToSupabase(next);
+      return next;
+    });
+  };
   const [dismissedInsightIds, setDismissedInsightIds] = useState<string[]>(() => getActiveDismissedIds());
 
   const [calEvents,   setCalEvents]   = useState<CalEvent[]>([]);
@@ -2250,7 +2266,25 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     return () => { cancelled = true };
   }, [userId]);
 
-  // ── Apply dark mode to root element and persist ──
+  // ── Apply theme mode & accessibility root classes ──
+  useEffect(() => {
+    applyRootPreferenceClasses(appPreferences);
+    setDarkMode(resolveIsDark(appPreferences.themeMode));
+
+    if (
+      appPreferences.themeMode !== "system" ||
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const listener = (e: MediaQueryListEvent) => setDarkMode(e.matches);
+    mq.addEventListener("change", listener);
+    return () => mq.removeEventListener("change", listener);
+  }, [appPreferences]);
+
   useEffect(() => {
     const root = document.documentElement;
     if (darkMode) {
@@ -2934,7 +2968,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
         <div className="max-w-6xl mx-auto px-0 md:px-6 lg:px-10 py-2 md:py-8 pb-28 md:pb-10">
           <div key={screen} className="animate-view-fade">
-          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={username} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
+          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
           {screen === "fitness" && (
             <FitnessView
               selectedDate={selectedDate}
@@ -3067,11 +3101,17 @@ export default function App({ userId, username, onSignOut }: AppProps) {
           )}
           {screen === "settings" && (
             <SettingsView
-              username={username}
+              username={displayName}
               userId={userId}
               syncStatus={syncStatus}
               darkMode={darkMode}
-              onToggleDarkMode={() => setDarkMode(!darkMode)}
+              onToggleDarkMode={() => {
+                const nextMode = darkMode ? "light" : "dark";
+                handleUpdateAppPreferences({ themeMode: nextMode });
+              }}
+              appPreferences={appPreferences}
+              onUpdateAppPreferences={handleUpdateAppPreferences}
+              onDisplayNameChange={setDisplayName}
               notificationSettings={notificationSettings}
               onSaveNotificationSettings={async (settings) => {
                 await saveNotificationSettings(userId, settings);
@@ -3097,7 +3137,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
         </div>
       </main>
 
-      <BottomNav screen={screen} onChange={setScreen} onAccountClick={() => setScreen("settings")} onAddClick={() => setAddOpen(true)} username={username} hasInsightsDot={hasNewInsights} />
+      <BottomNav screen={screen} onChange={setScreen} onAccountClick={() => setScreen("settings")} onAddClick={() => setAddOpen(true)} username={displayName} hasInsightsDot={hasNewInsights} />
 
         {addOpen && <AddMenu onSelect={openModal} onClose={() => setAddOpen(false)} />}
         {showWorkoutOverlay && activeWorkout && (
