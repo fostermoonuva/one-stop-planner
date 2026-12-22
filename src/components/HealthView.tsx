@@ -13,12 +13,27 @@ import {
   Smile,
   ArrowRight,
   Check,
+  Wine,
+  Wallet,
+  Sparkles,
 } from "lucide-react";
 import { CompassStarOutlineIcon } from "./CompassStarLogo";
 import { NutritionView, type NutritionViewProps } from "./NutritionView";
 import { NutritionInsightsView } from "./NutritionInsightsView";
 import { SleepSection } from "./SleepSection";
+import { BodyProfilePanel } from "./BodyProfilePanel";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
+import type { BudgetCategory, BudgetTransaction, Category, MonthlyBudgetCategory } from "./BudgetView";
+import {
+  DEFAULT_BODY_PROFILE,
+  DEFAULT_KCAL_PER_DRINK,
+  computeAdaptiveAdjustment,
+  computeFoodBudgetStatus,
+  detectAlcoholKeyword,
+  type AlcoholLog,
+  type BodyProfile,
+} from "../lib/nutritionEngine";
+import { generateUuid } from "../lib/plannerStorage";
 import {
   DEFAULT_HYDRATION_GOAL_CUPS,
   SLEEP_QUALITY_LABELS,
@@ -37,6 +52,15 @@ export interface HealthViewProps extends NutritionViewProps {
   onSaveSleepLog: (log: SleepLog) => void;
   dailyReflections: DailyReflection[];
   onSaveReflection: (refl: DailyReflection) => void;
+  bodyProfile?: BodyProfile;
+  onChangeBodyProfile?: (next: BodyProfile) => void;
+  alcoholLogs?: AlcoholLog[];
+  onSaveAlcoholLog?: (log: AlcoholLog) => void;
+  onDeleteAlcoholLog?: (id: string) => void;
+  budgetCategories?: BudgetCategory[];
+  monthlyBudgetCategories?: MonthlyBudgetCategory[];
+  categories?: Category[];
+  budgetTransactions?: BudgetTransaction[];
 }
 
 const MOOD_META: Record<1 | 2 | 3 | 4 | 5, { label: string; color: string; bg: string }> = {
@@ -68,6 +92,15 @@ export function HealthView(props: HealthViewProps) {
     onSaveSleepLog,
     dailyReflections,
     onSaveReflection,
+    bodyProfile = DEFAULT_BODY_PROFILE,
+    onChangeBodyProfile,
+    alcoholLogs = [],
+    onSaveAlcoholLog,
+    onDeleteAlcoholLog,
+    budgetCategories = [],
+    monthlyBudgetCategories = [],
+    categories = [],
+    budgetTransactions = [],
   } = props;
 
   const [tab, setTab] = useState<HealthInternalTab>("overview");
@@ -92,6 +125,13 @@ export function HealthView(props: HealthViewProps) {
 
   // Mood insights range
   const [mindRange, setMindRange] = useState<"7d" | "30d">("7d");
+  const [adaptiveDismissed, setAdaptiveDismissed] = useState(false);
+  const [alcoholModalOpen, setAlcoholModalOpen] = useState(false);
+  const [draftDrinks, setDraftDrinks] = useState(1);
+  const [draftDrinkKcal, setDraftDrinkKcal] = useState(DEFAULT_KCAL_PER_DRINK);
+  const [draftDrinkType, setDraftDrinkType] = useState("");
+  const [editingAlcoholId, setEditingAlcoholId] = useState<string | null>(null);
+  const [dismissedMealAlcIds, setDismissedMealAlcIds] = useState<string[]>([]);
 
   useEffect(() => {
     setReflMood(existingRefl?.mood ?? 4);
@@ -202,11 +242,15 @@ export function HealthView(props: HealthViewProps) {
       goalLogs: [],
       calWorkouts,
       calMeals,
-      budgetTransactions: [],
-      monthlyBudgetCategories: [],
+      budgetTransactions,
+      monthlyBudgetCategories,
+      categories,
+      budgetCategories,
       nutritionGoals,
       sleepLogs,
       dailyReflections,
+      alcoholLogs,
+      bodyProfile,
     };
     return detectCrossDomainTrends(ds, new Date()).filter(
       t =>
@@ -214,9 +258,246 @@ export function HealthView(props: HealthViewProps) {
         t.id.includes("mood") ||
         t.id.includes("protein") ||
         t.id.includes("calorie") ||
-        t.id.includes("workout")
+        t.id.includes("workout") ||
+        t.id.includes("alcohol") ||
+        t.id.includes("food-budget")
     );
-  }, [calEvents, calTasks, calWorkouts, calMeals, nutritionGoals, sleepLogs, dailyReflections]);
+  }, [
+    calEvents,
+    calTasks,
+    calWorkouts,
+    calMeals,
+    budgetTransactions,
+    monthlyBudgetCategories,
+    categories,
+    budgetCategories,
+    nutritionGoals,
+    sleepLogs,
+    dailyReflections,
+    alcoholLogs,
+    bodyProfile,
+  ]);
+
+  // ── Phase 1: Adaptive Loop, Alcohol & Food Budget ───────────────────────────
+  const adaptive = useMemo(
+    () => computeAdaptiveAdjustment(bodyProfile, weightLogs, calMeals),
+    [bodyProfile, weightLogs, calMeals]
+  );
+
+  const foodBudget = useMemo(
+    () =>
+      computeFoodBudgetStatus(
+        budgetCategories,
+        monthlyBudgetCategories,
+        categories,
+        budgetTransactions
+      ),
+    [budgetCategories, monthlyBudgetCategories, categories, budgetTransactions]
+  );
+
+  const todayAlcLogs = useMemo(
+    () => alcoholLogs.filter(a => a.date === dateStr),
+    [alcoholLogs, dateStr]
+  );
+  const todayDrinks = todayAlcLogs.reduce((s, a) => s + (Number(a.drinks) || 0), 0);
+  const weekAlcStats = useMemo(() => {
+    const start = dKey(addDays(selectedDate, -6));
+    const rows = alcoholLogs.filter(a => a.date >= start && a.date <= dateStr);
+    const drinks = rows.reduce((s, a) => s + (Number(a.drinks) || 0), 0);
+    const kcal = rows.reduce((s, a) => s + (Number(a.estimatedCalories) || 0), 0);
+    const weeklyDeficit = Math.max(500, Math.abs(bodyProfile.weeklyPaceLbs || 0.5) * 3500);
+    const pctDeficit = Math.round((kcal / weeklyDeficit) * 100);
+    return { drinks, kcal, pctDeficit };
+  }, [alcoholLogs, selectedDate, dateStr, bodyProfile.weeklyPaceLbs]);
+
+  const unloggedAlcoholMeal = useMemo(() => {
+    if (!onSaveAlcoholLog) return null;
+    for (const m of dayMeals) {
+      if (dismissedMealAlcIds.includes(m.id)) continue;
+      const kw = detectAlcoholKeyword(`${m.name} ${m.description}`);
+      if (kw) return { meal: m, keyword: kw };
+    }
+    return null;
+  }, [dayMeals, dismissedMealAlcIds, onSaveAlcoholLog]);
+
+  const handleQuickAddDrink = () => {
+    if (!onSaveAlcoholLog) return;
+    onSaveAlcoholLog({
+      id: generateUuid(),
+      date: dateStr,
+      drinks: 1,
+      estimatedCalories: DEFAULT_KCAL_PER_DRINK,
+      drinkType: "Standard drink",
+    });
+  };
+
+  const openAlcoholEditor = (existing?: AlcoholLog) => {
+    if (existing) {
+      setEditingAlcoholId(existing.id);
+      setDraftDrinks(existing.drinks);
+      setDraftDrinkKcal(existing.estimatedCalories);
+      setDraftDrinkType(existing.drinkType ?? "");
+    } else {
+      setEditingAlcoholId(null);
+      setDraftDrinks(1);
+      setDraftDrinkKcal(DEFAULT_KCAL_PER_DRINK);
+      setDraftDrinkType("");
+    }
+    setAlcoholModalOpen(true);
+  };
+
+  const handleSaveAlcoholDraft = () => {
+    if (!onSaveAlcoholLog) return;
+    const safeDrinks = Math.max(0.5, Math.round(draftDrinks * 2) / 2);
+    const safeKcal = Math.max(0, Math.round(draftDrinkKcal || safeDrinks * DEFAULT_KCAL_PER_DRINK));
+    onSaveAlcoholLog({
+      id: editingAlcoholId ?? generateUuid(),
+      date: dateStr,
+      drinks: safeDrinks,
+      estimatedCalories: safeKcal,
+      drinkType: draftDrinkType.trim() || undefined,
+    });
+    setAlcoholModalOpen(false);
+  };
+
+  const renderAdaptiveBanner = () => {
+    if (
+      adaptiveDismissed ||
+      !adaptive.hasEnoughData ||
+      Math.abs(adaptive.suggestedAdjustmentKcal) < 75
+    ) {
+      return null;
+    }
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 rounded-2xl bg-[#76ABAE]/12 border border-[#76ABAE]/30">
+        <div className="flex items-center gap-2 min-w-0">
+          <Sparkles size={14} className="text-[#76ABAE] flex-shrink-0" />
+          <p className="text-xs font-medium text-[#303841] dark:text-[#EFE8DD]">
+            {adaptive.message}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              props.onUpdateNutritionGoals({
+                ...nutritionGoals,
+                calories: Math.max(1200, nutritionGoals.calories + adaptive.suggestedAdjustmentKcal),
+              });
+              setAdaptiveDismissed(true);
+            }}
+            className="px-3 py-1 rounded-full text-[11px] font-bold bg-[#76ABAE] text-white active:scale-[0.96]"
+          >
+            Apply
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdaptiveDismissed(true)}
+            className="text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722]"
+            aria-label="Dismiss adaptive suggestion"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderFoodBudgetStrip = () => {
+    if (!foodBudget.hasBudget) return null;
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 border-y border-[var(--divider)] text-xs tabular-nums">
+        <div className="flex items-center gap-2">
+          <Wallet
+            size={13}
+            style={{ color: foodBudget.isOverPace ? "#E67E5A" : "#76ABAE" }}
+          />
+          <span className="font-semibold text-[#5B6570] dark:text-[#9AA5B1] uppercase tracking-wider text-[10px]">
+            Food Budget Remaining
+          </span>
+        </div>
+        <span
+          className="font-bold"
+          style={{ color: foodBudget.isOverPace ? "#E67E5A" : "#76ABAE" }}
+        >
+          ${foodBudget.remaining.toFixed(0)} left · $
+          {Math.max(0, foodBudget.dailyRemainingPace).toFixed(0)}/day
+        </span>
+      </div>
+    );
+  };
+
+  const renderAlcoholRow = (showImpact: boolean) => {
+    if (!onSaveAlcoholLog) return null;
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs">
+            <Wine size={14} className="text-[#D99B43]" />
+            <span className="font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums">
+              {todayDrinks.toFixed(1).replace(/\.0$/, "")} drinks today ·{" "}
+              {weekAlcStats.drinks.toFixed(1).replace(/\.0$/, "")} this week
+            </span>
+          </div>
+          <div className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => openAlcoholEditor(todayAlcLogs[0])}
+              className="px-2.5 h-7 rounded-full text-[11px] font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+            >
+              {todayAlcLogs.length > 0 ? "Edit" : "Custom"}
+            </button>
+            <button
+              type="button"
+              onClick={handleQuickAddDrink}
+              className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-[#D99B43]/16 text-[#D99B43] text-xs font-semibold border border-[#D99B43]/35 active:scale-[0.95]"
+            >
+              <Plus size={11} /> 1 Drink
+            </button>
+          </div>
+        </div>
+        {showImpact && weekAlcStats.drinks > 0 && (
+          <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+            Alcohol: {Math.round(weekAlcStats.kcal)} kcal ({weekAlcStats.drinks.toFixed(1).replace(/\.0$/, "")}{" "}
+            drinks) — {weekAlcStats.pctDeficit}% of weekly deficit
+          </p>
+        )}
+        {unloggedAlcoholMeal && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#D99B43]/12 border border-[#D99B43]/30 text-[11px]">
+            <span className="text-[#303841] dark:text-[#EFE8DD]">
+              Logged “{unloggedAlcoholMeal.meal.name}” — also track as a standard drink?
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveAlcoholLog({
+                    id: generateUuid(),
+                    date: dateStr,
+                    drinks: 1,
+                    estimatedCalories: DEFAULT_KCAL_PER_DRINK,
+                    drinkType: unloggedAlcoholMeal.meal.name,
+                  });
+                  setDismissedMealAlcIds(p => [...p, unloggedAlcoholMeal.meal.id]);
+                }}
+                className="px-2.5 py-0.5 rounded-full font-bold bg-[#D99B43] text-white"
+              >
+                Log 1 Drink
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedMealAlcIds(p => [...p, unloggedAlcoholMeal.meal.id])}
+                className="text-[#5B6570] dark:text-[#9AA5B1]"
+                aria-label="Dismiss"
+              >
+                <X size={11} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const toggleTag = (tag: string) => {
     setReflTags(prev => (prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]));
@@ -364,7 +645,9 @@ export function HealthView(props: HealthViewProps) {
       {/* Content */}
       <div key={tab} className="flex-1 overflow-hidden animate-view-fade flex flex-col">
         {tab === "overview" && (
-          <div className="flex-1 overflow-y-auto px-4 md:px-2 py-5 space-y-6" style={{ scrollbarWidth: "none" }}>
+          <div className="flex-1 overflow-y-auto px-4 md:px-2 py-5 space-y-4" style={{ scrollbarWidth: "none" }}>
+            {renderAdaptiveBanner()}
+            {renderFoodBudgetStrip()}
             <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[var(--divider)] border-b border-[var(--divider)]">
               {/* Nutrition & Energy */}
               <div className="pb-5 md:pb-6 md:pr-6 space-y-4">
@@ -406,34 +689,37 @@ export function HealthView(props: HealthViewProps) {
                 </div>
 
                 {onUpdateHydration && (
-                  <div className="pt-3 border-t border-[var(--divider)] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs">
-                      <Droplets size={14} className="text-[#76ABAE]" />
-                      <span className="font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums">
-                        {hydrationToday} / {hydrationGoal} cups
-                      </span>
+                  <div className="pt-3 border-t border-[var(--divider)] space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs">
+                        <Droplets size={14} className="text-[#76ABAE]" />
+                        <span className="font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums">
+                          {hydrationToday} / {hydrationGoal} cups
+                        </span>
+                      </div>
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateHydration(dateStr, Math.max(0, hydrationToday - 1), hydrationGoal)
+                          }
+                          className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] active:scale-[0.95]"
+                          aria-label="Remove water cup"
+                        >
+                          <Minus size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateHydration(dateStr, hydrationToday + 1, hydrationGoal)
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-[#76ABAE]/15 text-[#76ABAE] text-xs font-semibold border border-[#76ABAE]/30 active:scale-[0.95]"
+                        >
+                          <Plus size={11} /> 1 cup
+                        </button>
+                      </div>
                     </div>
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateHydration(dateStr, Math.max(0, hydrationToday - 1), hydrationGoal)
-                        }
-                        className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] active:scale-[0.95]"
-                        aria-label="Remove water cup"
-                      >
-                        <Minus size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateHydration(dateStr, hydrationToday + 1, hydrationGoal)
-                        }
-                        className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-[#76ABAE]/15 text-[#76ABAE] text-xs font-semibold border border-[#76ABAE]/30 active:scale-[0.95]"
-                      >
-                        <Plus size={11} /> 1 cup
-                      </button>
-                    </div>
+                    {renderAlcoholRow(false)}
                   </div>
                 )}
               </div>
@@ -583,8 +869,121 @@ export function HealthView(props: HealthViewProps) {
         )}
 
         {tab === "nutrition" && (
-          <div className="flex-1 overflow-hidden flex flex-col">
-            <NutritionView {...props} />
+          <div className="flex-1 overflow-y-auto px-4 md:px-2 py-4 space-y-4" style={{ scrollbarWidth: "none" }}>
+            {renderAdaptiveBanner()}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              {/* Left Main Column: Meal Logs & Food Library */}
+              <div className="lg:col-span-8 min-w-0">
+                <NutritionView {...props} embedded />
+              </div>
+
+              {/* Right Sticky Summary Column */}
+              <aside className="lg:col-span-4 lg:sticky lg:top-6 self-start space-y-5 lg:border-l lg:border-[var(--divider)] lg:pl-7">
+                {/* Net Calories Summary */}
+                <div className="space-y-3">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                    Daily Summary · {dateLabel}
+                  </p>
+                  <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-[var(--divider)] tabular-nums">
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Consumed</p>
+                      <p className="text-lg font-bold text-[#FF5722]">{Math.round(totCal)}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Burned</p>
+                      <p className="text-lg font-bold text-[#76ABAE]">{burnedCal > 0 ? `-${burnedCal}` : "0"}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Net</p>
+                      <p className="text-lg font-bold text-[#303841] dark:text-[#EFE8DD]">{Math.round(netCal)}</p>
+                    </div>
+                  </div>
+                  <div className="space-y-2.5">
+                    {macroRow("Protein", totPro, nutritionGoals.protein, "#E67E5A")}
+                    {macroRow("Carbs", totCarb, nutritionGoals.carbs, "#D99B43")}
+                    {macroRow("Fat", totFat, nutritionGoals.fat, "#76ABAE")}
+                  </div>
+                </div>
+
+                {/* Water Quick-Tap */}
+                {onUpdateHydration && (
+                  <div className="pt-4 border-t border-[var(--divider)] flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs">
+                      <Droplets size={14} className="text-[#76ABAE]" />
+                      <span className="font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums">
+                        {hydrationToday} / {hydrationGoal} cups
+                      </span>
+                    </div>
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateHydration(dateStr, Math.max(0, hydrationToday - 1), hydrationGoal)
+                        }
+                        className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] active:scale-[0.95]"
+                        aria-label="Remove water cup"
+                      >
+                        <Minus size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateHydration(dateStr, hydrationToday + 1, hydrationGoal)
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 h-7 rounded-full bg-[#76ABAE]/15 text-[#76ABAE] text-xs font-semibold border border-[#76ABAE]/30 active:scale-[0.95]"
+                      >
+                        <Plus size={11} /> 1 cup
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Alcohol Quick-Tap & Weekly Impact */}
+                <div className="pt-4 border-t border-[var(--divider)]">
+                  {renderAlcoholRow(true)}
+                </div>
+
+                {/* Body Weight Quick Log */}
+                {onSaveWeightLog && (
+                  <div className="pt-4 border-t border-[var(--divider)] flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs tabular-nums">
+                      <Scale size={14} className="text-[#D99B43]" />
+                      <span className="font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                        {latestWeight ? `${latestWeight.weight} lbs` : "No weigh-in"}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftWeightDate(dateStr);
+                        setDraftWeightVal(
+                          latestWeight ? String(latestWeight.weight) : bodyWeightLbs ? String(bodyWeightLbs) : ""
+                        );
+                        setWeightModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#D99B43]"
+                    >
+                      <Plus size={11} /> Log Weight
+                    </button>
+                  </div>
+                )}
+
+                {/* Food Budget Remaining */}
+                {renderFoodBudgetStrip()}
+
+                {/* Collapsible Body Profile & TDEE Engine */}
+                {onChangeBodyProfile && (
+                  <BodyProfilePanel
+                    profile={bodyProfile}
+                    onChangeProfile={onChangeBodyProfile}
+                    weightLogs={weightLogs}
+                    fallbackWeightLbs={bodyWeightLbs}
+                    nutritionGoals={nutritionGoals}
+                    onApplyToMacroGoals={props.onUpdateNutritionGoals}
+                  />
+                )}
+              </aside>
+            </div>
           </div>
         )}
 
@@ -767,6 +1166,7 @@ export function HealthView(props: HealthViewProps) {
 
         {tab === "insights" && (
           <div className="flex-1 overflow-y-auto px-4 md:px-2 py-4 space-y-6" style={{ scrollbarWidth: "none" }}>
+            {renderAdaptiveBanner()}
             {/* Sleep & Mood Summary Section */}
             <section className="space-y-4 pb-6 border-b border-[var(--divider)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -895,6 +1295,124 @@ export function HealthView(props: HealthViewProps) {
           </div>
         )}
       </div>
+
+      {/* Alcohol Log Edit Modal */}
+      {alcoholModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm p-4"
+          onClick={() => setAlcoholModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] p-5 space-y-4 shadow-xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[#303841] dark:text-[#EFE8DD]">
+                {editingAlcoholId ? "Edit Drink Log" : "Log Drinks"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAlcoholModalOpen(false)}
+                className="w-7 h-7 rounded-full flex items-center justify-center text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722]"
+                aria-label="Close"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] block mb-1">
+                  Standard Drinks (0.5 steps)
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Math.max(0.5, Number((draftDrinks - 0.5).toFixed(1)));
+                      setDraftDrinks(next);
+                      setDraftDrinkKcal(Math.round(next * DEFAULT_KCAL_PER_DRINK));
+                    }}
+                    className="w-9 h-9 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]"
+                  >
+                    <Minus size={14} />
+                  </button>
+                  <span className="flex-1 text-center text-xl font-bold tabular-nums text-[#303841] dark:text-[#EFE8DD]">
+                    {draftDrinks}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Number((draftDrinks + 0.5).toFixed(1));
+                      setDraftDrinks(next);
+                      setDraftDrinkKcal(Math.round(next * DEFAULT_KCAL_PER_DRINK));
+                    }}
+                    className="w-9 h-9 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]"
+                  >
+                    <Plus size={14} />
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] block mb-1">
+                  Estimated Calories
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={10}
+                  value={draftDrinkKcal}
+                  onChange={e => setDraftDrinkKcal(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-full rounded-xl px-3.5 py-2 text-sm tabular-nums outline-none border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] block mb-1">
+                  Drink Type (optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. IPA, Wine, Seltzer"
+                  value={draftDrinkType}
+                  onChange={e => setDraftDrinkType(e.target.value)}
+                  className="w-full rounded-xl px-3.5 py-2 text-sm outline-none border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                />
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              {editingAlcoholId && onDeleteAlcoholLog ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeleteAlcoholLog(editingAlcoholId);
+                    setAlcoholModalOpen(false);
+                  }}
+                  className="px-3 py-2 rounded-full text-xs font-semibold text-[#FF5722] hover:bg-[#FF5722]/12"
+                >
+                  Delete
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAlcoholModalOpen(false)}
+                  className="px-4 py-2 rounded-full text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveAlcoholDraft}
+                  className="px-5 py-2 rounded-full text-xs font-bold bg-[#D99B43] text-white"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quick Log Weight Modal */}
       {weightModalOpen && (

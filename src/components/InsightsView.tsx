@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import {
   TrendingUp,
   Calendar,
@@ -10,8 +10,13 @@ import {
   Award,
   Check,
   X,
+  Sparkles,
+  Send,
+  Trash2,
+  ShieldCheck,
 } from "lucide-react";
 import { CompassStarLogo } from "./CompassStarLogo";
+import { buildCoachSnapshot } from "../lib/coachSnapshot";
 import type {
   InsightsDataset,
   CrossDomainTrend,
@@ -27,7 +32,69 @@ import {
   setPreferredWeeklyReviewDay,
 } from "../lib/insightsEngine";
 
-type InsightsSubTab = "trends" | "weekly" | "monthly";
+type InsightsSubTab = "trends" | "weekly" | "monthly" | "coach";
+
+interface CoachMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+const COACH_MESSAGES_KEY = "osp_ai_coach_messages";
+
+const QUICK_PROMPTS = [
+  "Build a budget-friendly high-protein grocery list for this week",
+  "How is my alcohol intake affecting my deficit & sleep?",
+  "Plan my workouts around my busy days this week",
+  "Review my weight trend and calorie target",
+];
+
+function loadCoachMessages(): CoachMessage[] {
+  try {
+    const raw = localStorage.getItem(COACH_MESSAGES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed as CoachMessage[];
+    }
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
+function renderCoachMarkdown(text: string) {
+  const lines = text.split("\n");
+  const formatInline = (line: string, keyPrefix: string) => {
+    const parts = line.split(/(\*\*[^*]+\*\*)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith("**") && part.endsWith("**")) {
+        return (
+          <strong key={`${keyPrefix}-b-${i}`} className="font-semibold text-[#303841] dark:text-[#EFE8DD]">
+            {part.slice(2, -2)}
+          </strong>
+        );
+      }
+      return <span key={`${keyPrefix}-t-${i}`}>{part}</span>;
+    });
+  };
+
+  return (
+    <div className="space-y-1.5 text-sm leading-relaxed">
+      {lines.map((rawLine, idx) => {
+        const line = rawLine.trim();
+        if (!line) return <div key={idx} className="h-1" />;
+        if (line.startsWith("- ") || line.startsWith("* ")) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="mt-2 w-1.5 h-1.5 rounded-full bg-[#76ABAE] flex-shrink-0" />
+              <p className="flex-1">{formatInline(line.slice(2), `l-${idx}`)}</p>
+            </div>
+          );
+        }
+        return <p key={idx}>{formatInline(line, `p-${idx}`)}</p>;
+      })}
+    </div>
+  );
+}
 
 const WEEKDAY_OPTIONS = [
   { value: 0, label: "Sunday" },
@@ -71,6 +138,77 @@ export default function InsightsView({
   const [weekOffset, setWeekOffset] = useState<number>(0);
   const [monthOffset, setMonthOffset] = useState<0 | -1>(0);
   const [reviewDay, setReviewDay] = useState<number>(() => getPreferredWeeklyReviewDay());
+  const [coachMessages, setCoachMessages] = useState<CoachMessage[]>(() => loadCoachMessages());
+  const [coachInput, setCoachInput] = useState("");
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [coachError, setCoachError] = useState<string | null>(null);
+  const coachEndRef = useRef<HTMLDivElement>(null);
+
+  const snapshot = useMemo(() => buildCoachSnapshot(dataset), [dataset]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COACH_MESSAGES_KEY, JSON.stringify(coachMessages.slice(-30)));
+    } catch {
+      /* ignore */
+    }
+    if (activeTab === "coach") {
+      coachEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [coachMessages, activeTab]);
+
+  const sendCoachPrompt = async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed || coachLoading) return;
+    setCoachError(null);
+    const nextMessages: CoachMessage[] = [...coachMessages, { role: "user", content: trimmed }];
+    setCoachMessages(nextMessages);
+    setCoachInput("");
+    setCoachLoading(true);
+
+    try {
+      const resp = await fetch("/api/ai-coach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: nextMessages,
+          snapshot,
+        }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as { reply?: string; error?: string };
+      if (!resp.ok) {
+        setCoachError(
+          data.error ||
+            (resp.status === 429
+              ? "Free-tier daily/minute limit reached — try again in a minute."
+              : `Coach request failed (${resp.status}).`)
+        );
+        return;
+      }
+      setCoachMessages(prev => [
+        ...prev,
+        { role: "assistant", content: data.reply || "No response received." },
+      ]);
+    } catch (err: unknown) {
+      setCoachError(
+        err instanceof Error
+          ? err.message
+          : "Could not reach /api/ai-coach. Run on Vercel or check your connection."
+      );
+    } finally {
+      setCoachLoading(false);
+    }
+  };
+
+  const handleClearCoachChat = () => {
+    setCoachMessages([]);
+    setCoachError(null);
+    try {
+      localStorage.removeItem(COACH_MESSAGES_KEY);
+    } catch {
+      /* ignore */
+    }
+  };
 
   const weeklyRefDate = new Date();
   weeklyRefDate.setDate(weeklyRefDate.getDate() + weekOffset * 7);
@@ -110,6 +248,7 @@ export default function InsightsView({
               { id: "trends",  label: "Trends" },
               { id: "weekly",  label: "Weekly" },
               { id: "monthly", label: "Monthly" },
+              { id: "coach",   label: "AI Coach" },
             ] as { id: InsightsSubTab; label: string }[]
           ).map(tab => {
             const active = activeTab === tab.id;
@@ -589,6 +728,188 @@ export default function InsightsView({
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* ═══ AI COACH TAB ═══ */}
+        {activeTab === "coach" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Left Main Pane: Chat Thread */}
+            <div className="lg:col-span-8 flex flex-col min-h-[520px] max-h-[72vh] rounded-2xl border border-[var(--divider)] bg-[#F7F3EC]/50 dark:bg-[#26303D]/35 overflow-hidden">
+              <div className="px-4 py-3 border-b border-[var(--divider)] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles size={15} className="text-[#76ABAE]" />
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                    Personal Coach
+                  </p>
+                </div>
+                {coachMessages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearCoachChat}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722] transition-colors"
+                  >
+                    <Trash2 size={12} /> Clear Chat
+                  </button>
+                )}
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 space-y-4" style={{ scrollbarWidth: "none" }}>
+                {coachMessages.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-center py-10 space-y-3">
+                    <div className="w-12 h-12 rounded-full flex items-center justify-center bg-[#76ABAE]/16 text-[#76ABAE]">
+                      <Sparkles size={22} />
+                    </div>
+                    <div className="space-y-1 max-w-md">
+                      <p className="text-sm font-bold text-[#303841] dark:text-[#EFE8DD]">
+                        Ask your 30-day data anything
+                      </p>
+                      <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] leading-relaxed">
+                        Powered by an anonymized numeric snapshot of your weight trend, calories, protein, alcohol, sleep, workouts, schedule load, and food budget.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  coachMessages.map((msg, i) => (
+                    <div
+                      key={i}
+                      className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+                    >
+                      <div
+                        className={`max-w-[85%] rounded-2xl px-4 py-3 ${
+                          msg.role === "user"
+                            ? "bg-[#FF5722] text-white text-sm"
+                            : "bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD]"
+                        }`}
+                      >
+                        {msg.role === "assistant" ? renderCoachMarkdown(msg.content) : msg.content}
+                      </div>
+                    </div>
+                  ))
+                )}
+
+                {coachLoading && (
+                  <div className="flex justify-start">
+                    <div className="rounded-2xl px-4 py-3 bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-xs text-[#5B6570] dark:text-[#9AA5B1] flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-[#76ABAE] animate-pulse" />
+                      Analyzing your 30-day snapshot…
+                    </div>
+                  </div>
+                )}
+
+                {coachError && (
+                  <div className="rounded-xl p-3 bg-[#FF5722]/10 border border-[#FF5722]/30 text-xs text-[#FF5722]">
+                    {coachError}
+                  </div>
+                )}
+                <div ref={coachEndRef} />
+              </div>
+
+              <form
+                onSubmit={e => {
+                  e.preventDefault();
+                  void sendCoachPrompt(coachInput);
+                }}
+                className="p-3 border-t border-[var(--divider)] flex items-center gap-2 bg-[#EFE8DD]/60 dark:bg-[#1B222C]/60"
+              >
+                <input
+                  type="text"
+                  value={coachInput}
+                  onChange={e => setCoachInput(e.target.value)}
+                  placeholder="Ask about your deficit, groceries, sleep, or workout week…"
+                  disabled={coachLoading}
+                  className="flex-1 rounded-full px-4 py-2.5 text-sm outline-none border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD] placeholder:text-[#5B6570]/60 dark:placeholder:text-[#9AA5B1]/60"
+                />
+                <button
+                  type="submit"
+                  disabled={coachLoading || !coachInput.trim()}
+                  className="w-10 h-10 rounded-full flex items-center justify-center bg-[#FF5722] hover:bg-[#E64A19] text-white disabled:opacity-40 transition-all active:scale-[0.95] flex-shrink-0"
+                  aria-label="Send message"
+                >
+                  <Send size={15} />
+                </button>
+              </form>
+            </div>
+
+            {/* Right Sticky Context Rail */}
+            <aside className="lg:col-span-4 lg:sticky lg:top-6 self-start space-y-5 lg:border-l lg:border-[var(--divider)] lg:pl-7">
+              {/* Live Snapshot Card */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck size={14} className="text-[#76ABAE]" />
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                    Live Snapshot Sent to Coach
+                  </p>
+                </div>
+                <div className="divide-y divide-[var(--divider)] border-y border-[var(--divider)] text-xs tabular-nums">
+                  <div className="py-2 flex items-center justify-between gap-2">
+                    <span className="text-[#5B6570] dark:text-[#9AA5B1]">Weight trend</span>
+                    <span className="font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                      {snapshot.bodyAndNutrition.avg7dWeightLbs !== null
+                        ? `${snapshot.bodyAndNutrition.avg7dWeightLbs} lbs`
+                        : "Not logged"}
+                      {snapshot.bodyAndNutrition.delta14dWeightLbs !== null
+                        ? ` (${snapshot.bodyAndNutrition.delta14dWeightLbs > 0 ? "+" : ""}${snapshot.bodyAndNutrition.delta14dWeightLbs})`
+                        : ""}
+                    </span>
+                  </div>
+                  <div className="py-2 flex items-center justify-between gap-2">
+                    <span className="text-[#5B6570] dark:text-[#9AA5B1]">Target kcal / protein</span>
+                    <span className="font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                      {snapshot.bodyAndNutrition.targetCalories} kcal · {snapshot.bodyAndNutrition.targetProteinG}g
+                    </span>
+                  </div>
+                  <div className="py-2 flex items-center justify-between gap-2">
+                    <span className="text-[#5B6570] dark:text-[#9AA5B1]">Weekly drinks</span>
+                    <span className="font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                      {snapshot.alcoholAndRecovery.drinksThisWeek} ({snapshot.alcoholAndRecovery.weeklyAlcoholKcal} kcal)
+                    </span>
+                  </div>
+                  <div className="py-2 flex items-center justify-between gap-2">
+                    <span className="text-[#5B6570] dark:text-[#9AA5B1]">Sleep avg (7d)</span>
+                    <span className="font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                      {snapshot.alcoholAndRecovery.avg7dSleepHours !== null
+                        ? `${snapshot.alcoholAndRecovery.avg7dSleepHours}h`
+                        : "Not logged"}
+                    </span>
+                  </div>
+                  <div className="py-2 flex items-center justify-between gap-2">
+                    <span className="text-[#5B6570] dark:text-[#9AA5B1]">Food budget left</span>
+                    <span
+                      className="font-semibold"
+                      style={{ color: snapshot.foodBudget.isOverPace ? "#E67E5A" : "#76ABAE" }}
+                    >
+                      {snapshot.foodBudget.hasBudget
+                        ? `$${snapshot.foodBudget.remaining.toFixed(0)} ($${snapshot.foodBudget.safeDailySpend.toFixed(0)}/day)`
+                        : "No food budget"}
+                    </span>
+                  </div>
+                </div>
+                <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] leading-relaxed">
+                  Anonymized metrics only — no names, emails, or account details are sent.
+                </p>
+              </div>
+
+              {/* 4 One-Tap Quick Prompts */}
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  Quick Prompts
+                </p>
+                <div className="flex flex-col gap-2">
+                  {QUICK_PROMPTS.map(prompt => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      disabled={coachLoading}
+                      onClick={() => void sendCoachPrompt(prompt)}
+                      className="text-left px-3.5 py-2.5 rounded-xl text-xs font-medium bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] transition-colors disabled:opacity-50"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </aside>
           </div>
         )}
       </div>

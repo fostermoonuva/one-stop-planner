@@ -1,16 +1,13 @@
 import { useState, useEffect } from "react";
-import { Dumbbell, Utensils, Play, Calendar, MoreHorizontal } from "lucide-react";
+import { Dumbbell, Play, Calendar, MoreHorizontal } from "lucide-react";
 import { CompassStarLogo } from "./CompassStarLogo";
 import type { CalMeal, CalWorkout, CalEvent, CalTask, ActiveWO } from "../app/App";
-import { dKey, isToday, t2m, m2d, fmtT, MF } from "../app/App";
+import { isToday, t2m, m2d, fmtT, MF } from "../app/App";
 import { WorkoutInsightsView } from "./WorkoutInsightsView";
 import { WORKOUT_TYPE_META } from "./WorkoutTrackers";
 import { formatCardioMetrics, formatLateralityLabel } from "../lib/exerciseLibrary";
 import { resolveWorkoutCalories } from "../lib/calorieEstimator";
-import {
-  DEFAULT_NUTRITION_GOALS,
-  type NutritionGoals,
-} from "../data/commonFoods";
+import type { NutritionGoals } from "../data/commonFoods";
 import type { SleepLog } from "../lib/healthTypes";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -32,129 +29,6 @@ interface FitnessViewProps {
   nutritionGoals?: NutritionGoals;
   sleepLogs?: SleepLog[];
   onSaveSleepLog?: (log: SleepLog) => void;
-}
-
-// ─── Fitness Summary Banner ───────────────────────────────────────────────────
-function FitnessSummaryBanner({ 
-  selectedDate, 
-  calMeals, 
-  calWorkouts, 
-  activeWorkout, 
-  onResumeWorkout,
-  nutritionGoals = DEFAULT_NUTRITION_GOALS,
-}: {
-  selectedDate: Date;
-  calMeals: CalMeal[];
-  calWorkouts: CalWorkout[];
-  activeWorkout: ActiveWO | null;
-  onResumeWorkout: () => void;
-  nutritionGoals?: NutritionGoals;
-}) {
-  const dateStr = dKey(selectedDate);
-  const isCurrentDay = isToday(selectedDate);
-  
-  // Workout info
-  const todaysWorkouts = calWorkouts.filter(w => w.date === dateStr);
-  const latestWorkout = todaysWorkouts.length > 0 ? todaysWorkouts[todaysWorkouts.length - 1] : null;
-  const workoutDuration = latestWorkout ? t2m(latestWorkout.endTime) - t2m(latestWorkout.startTime) : 0;
-  
-  // Nutrition info
-  const todaysMeals = calMeals.filter(m => m.date === dateStr);
-  const totalCal = todaysMeals.reduce((a, m) => a + m.calories, 0);
-  const totalPro = todaysMeals.reduce((a, m) => a + m.protein, 0);
-  const totalCarb = todaysMeals.reduce((a, m) => a + m.carbs, 0);
-  const totalFat = todaysMeals.reduce((a, m) => a + m.fat, 0);
-  
-  const CAL_TARGET = nutritionGoals.calories || 2000;
-  const PRO_TARGET = nutritionGoals.protein || 150;
-  const CARB_TARGET = nutritionGoals.carbs || 200;
-  const FAT_TARGET = nutritionGoals.fat || 65;
-
-  return (
-    <div className="py-4 border-y border-[var(--divider)] flex flex-col md:flex-row md:items-center justify-between gap-5 text-[#303841] dark:text-[#EFE8DD]">
-      {/* Workout Status */}
-      <div className="flex items-center gap-3.5 min-w-0 md:flex-1">
-        <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${
-          activeWorkout ? "bg-[#FF5722]/15" : latestWorkout ? "bg-[#76ABAE]/18" : "bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]"
-        }`}>
-          <Dumbbell size={17} className={activeWorkout ? "text-[#FF5722]" : latestWorkout ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Workout</p>
-          {activeWorkout ? (
-            <button onClick={onResumeWorkout} className="w-full text-left active:scale-[0.98] transition-transform">
-              <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold text-sm truncate">{activeWorkout.name}</p>
-              <p className="text-xs font-semibold text-[#FF5722]">In Progress · tap to resume</p>
-            </button>
-          ) : latestWorkout ? (
-            <div>
-              <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold text-sm truncate">{latestWorkout.name}</p>
-              <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">{isCurrentDay ? "Today" : `${MF[selectedDate.getMonth()].slice(0,3)} ${selectedDate.getDate()}`} · {workoutDuration}m</p>
-            </div>
-          ) : (
-            <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">No workout {isCurrentDay ? "yet" : "this day"}</p>
-          )}
-        </div>
-      </div>
-
-      {/* Horizontal Hairline (mobile) / Vertical Hairline (desktop) */}
-      <div className="h-px w-full md:h-12 md:w-px bg-[var(--divider)] flex-shrink-0" />
-
-      {/* Nutrition Strip */}
-      <div className="flex items-center justify-between gap-4 md:flex-[1.3]">
-        <div className="hidden sm:block">
-          <div className="flex items-center gap-1.5">
-            <Utensils size={14} className="text-[#E67E5A]" />
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Nutrition</p>
-          </div>
-          <p className="text-sm font-bold tabular-nums text-[#303841] dark:text-[#EFE8DD] mt-0.5">{totalCal} kcal</p>
-        </div>
-
-        {/* Macro Rings */}
-        <div className="grid grid-cols-4 gap-3 sm:gap-4 flex-1 sm:flex-initial">
-          {[
-            { label: "Cal", current: totalCal, target: CAL_TARGET, color: "#FF5722" },
-            { label: "Protein", current: totalPro, target: PRO_TARGET, color: "#E67E5A" },
-            { label: "Carbs", current: totalCarb, target: CARB_TARGET, color: "#D99B43" },
-            { label: "Fat", current: totalFat, target: FAT_TARGET, color: "#76ABAE" },
-          ].map(macro => {
-            const percent = Math.min((macro.current / macro.target) * 100, 100);
-            const circumference = 2 * Math.PI * 17;
-            const strokeDashoffset = circumference - (percent / 100) * circumference;
-
-            return (
-              <div key={macro.label} className="flex flex-col items-center gap-1">
-                <div className="relative w-11 h-11">
-                  <svg className="w-11 h-11 -rotate-90">
-                    <circle
-                      cx="22" cy="22" r="17"
-                      fill="none"
-                      stroke="var(--divider)"
-                      strokeWidth="3"
-                    />
-                    <circle
-                      cx="22" cy="22" r="17"
-                      fill="none"
-                      stroke={macro.color}
-                      strokeWidth="3"
-                      strokeDasharray={circumference}
-                      strokeDashoffset={strokeDashoffset}
-                      strokeLinecap="round"
-                      style={{ transition: "stroke-dashoffset 0.5s ease" }}
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="text-[#303841] dark:text-[#EFE8DD] tabular-nums text-[9px] font-bold">{Math.round(percent)}%</span>
-                  </div>
-                </div>
-                <span className="text-[#5B6570] dark:text-[#9AA5B1] text-[10px] font-semibold">{macro.label}</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 // ─── Workouts Sub-View ────────────────────────────────────────────────────────
@@ -261,7 +135,7 @@ function WorkoutsSubView({
         {sorted.length > 0 && (
           <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">History</p>
         )}
-        <div className="divide-y divide-[var(--divider)]">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {sorted.map(w => {
             const wType = w.workoutType ?? "lift";
             const meta = WORKOUT_TYPE_META[wType];
@@ -289,7 +163,7 @@ function WorkoutsSubView({
             const calEst = resolveWorkoutCalories(w, bodyWeightLbs);
 
             return (
-              <div key={w.id} onClick={() => onDetail("workout", w.id)} className="py-4 cursor-pointer group">
+              <div key={w.id} onClick={() => onDetail("workout", w.id)} className="p-4 rounded-2xl border border-[var(--divider)] bg-[#F7F3EC]/50 dark:bg-[#26303D]/40 hover:border-[#76ABAE]/50 cursor-pointer group transition-colors">
                 <div className="flex items-start justify-between mb-2 gap-3">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
@@ -409,9 +283,9 @@ function WorkoutElapsed({
 
 // ─── Main Fitness View ────────────────────────────────────────────────────────
 export default function FitnessView({ 
-  selectedDate, 
+  selectedDate: _selectedDate, 
   setSelectedDate: _setSelectedDate, 
-  calMeals, 
+  calMeals: _calMeals, 
   calWorkouts, 
   calEvents = [],
   calTasks = [],
@@ -421,7 +295,7 @@ export default function FitnessView({
   onDetail,
   onEditWorkout,
   bodyWeightLbs,
-  nutritionGoals = DEFAULT_NUTRITION_GOALS,
+  nutritionGoals: _nutritionGoals,
 }: FitnessViewProps) {
   const [workoutsTab, setWorkoutsTab] = useState<WorkoutsInternalTab>("sessions");
 
@@ -461,20 +335,8 @@ export default function FitnessView({
         </div>
       </div>
 
-      {/* Open Horizontal Metrics Strip */}
-      <div className="px-4 md:px-2 flex-shrink-0">
-        <FitnessSummaryBanner 
-          selectedDate={selectedDate}
-          calMeals={calMeals}
-          calWorkouts={calWorkouts}
-          activeWorkout={activeWorkout}
-          onResumeWorkout={onResumeWorkout}
-          nutritionGoals={nutritionGoals}
-        />
-      </div>
-
-      {/* Tab Content */}
-      <div key={workoutsTab} className="flex-1 overflow-hidden mt-3 animate-view-fade flex flex-col">
+      {/* Tab Content (Fitness stays focused on training) */}
+      <div key={workoutsTab} className="flex-1 overflow-hidden mt-1 animate-view-fade flex flex-col">
         {workoutsTab === "sessions" ? (
           <WorkoutsSubView 
             calWorkouts={calWorkouts}

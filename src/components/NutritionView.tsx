@@ -63,6 +63,7 @@ export interface NutritionViewProps {
   onSaveWeightLog?: (log: WeightLog) => void;
   hydrationLogs?: HydrationLog[];
   onUpdateHydration?: (dateStr: string, cups: number, goalCups: number) => void;
+  embedded?: boolean;
 }
 
 const MEAL_SECTIONS: { id: MealType; label: string; icon: string }[] = [
@@ -96,6 +97,7 @@ export function NutritionView({
   onSaveWeightLog,
   hydrationLogs = [],
   onUpdateHydration,
+  embedded = false,
 }: NutritionViewProps) {
   const [weightModalOpen, setWeightModalOpen] = useState(false);
   const [draftWeightDate, setDraftWeightDate] = useState(() => dKey(selectedDate));
@@ -338,11 +340,13 @@ export function NutritionView({
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* ── Nutrition Header ── */}
-      <div className="px-4 md:px-2 pt-6 md:pt-2 pb-4 flex-shrink-0 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--divider)]">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Nutrition</p>
-          <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-2xl md:text-3xl">Your Nutrition</h1>
-        </div>
+      <div className={`px-4 md:px-2 ${embedded ? "pt-1 pb-3" : "pt-6 md:pt-2 pb-4"} flex-shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--divider)]`}>
+        {!embedded && (
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Nutrition</p>
+            <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-2xl md:text-3xl">Your Nutrition</h1>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="inline-flex rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">

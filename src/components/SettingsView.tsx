@@ -24,6 +24,9 @@ import {
 } from "lucide-react";
 import { CompassStarLogo } from "./CompassStarLogo";
 import type { NutritionGoals } from "../data/commonFoods";
+import type { WeightLog } from "../lib/healthTypes";
+import type { BodyProfile } from "../lib/nutritionEngine";
+import { BodyProfilePanel } from "./BodyProfilePanel";
 import type { PlannerDataPayload } from "../lib/plannerStorage";
 import type { CalMeal, CalWorkout, Screen } from "../app/App";
 import type { Account, BudgetTransaction, Category } from "./BudgetView";
@@ -79,6 +82,9 @@ export interface SettingsViewProps {
   onChangeBodyWeightLbs?: (lbs: number | null) => void;
   nutritionGoals?: NutritionGoals;
   onUpdateNutritionGoals?: (g: NutritionGoals) => void;
+  bodyProfile?: BodyProfile;
+  onChangeBodyProfile?: (next: BodyProfile) => void;
+  weightLogs?: WeightLog[];
   fullBackupPayload?: PlannerDataPayload;
   budgetTransactions?: BudgetTransaction[];
   categories?: Category[];
@@ -170,6 +176,9 @@ export function SettingsView({
   onChangeBodyWeightLbs,
   nutritionGoals,
   onUpdateNutritionGoals,
+  bodyProfile,
+  onChangeBodyProfile,
+  weightLogs = [],
   fullBackupPayload,
   budgetTransactions = [],
   categories = [],
@@ -612,7 +621,7 @@ export function SettingsView({
           className="flex-1 overflow-y-auto px-4 md:pl-8 md:pr-2 pb-16"
           style={{ scrollbarWidth: "none" }}
         >
-          <div className="max-w-3xl divide-y divide-[var(--divider)]">
+          <div className="w-full max-w-5xl divide-y divide-[var(--divider)]">
             {/* ── 1. Account & Security ── */}
             <section id="settings-section-account" className="py-6 space-y-5 scroll-mt-4">
               <div className="flex items-center gap-2">
@@ -1242,6 +1251,19 @@ export function SettingsView({
                           />
                         </label>
                       </>
+                    )}
+                    {bodyProfile && onChangeBodyProfile && (
+                      <div className="pt-2">
+                        <BodyProfilePanel
+                          profile={bodyProfile}
+                          onChangeProfile={onChangeBodyProfile}
+                          weightLogs={weightLogs}
+                          fallbackWeightLbs={bodyWeightLbs}
+                          nutritionGoals={nutritionGoals}
+                          onApplyToMacroGoals={onUpdateNutritionGoals}
+                          unitPref={weightUnitPref}
+                        />
+                      </div>
                     )}
                   </div>
                 )}

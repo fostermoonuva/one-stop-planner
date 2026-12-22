@@ -19,6 +19,8 @@ export interface PlannerDataPayload {
   sleepLogs?: unknown[];
   weightLogs?: unknown[];
   hydrationLogs?: unknown[];
+  bodyProfile?: unknown | null;
+  alcoholLogs?: unknown[];
   recurringTransactions?: unknown[];
   externalCalendarFeeds?: unknown[];
   dailyReflections?: unknown[];

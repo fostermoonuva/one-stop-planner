@@ -788,12 +788,15 @@ export default function ExecutiveCommandCenter({
           </div>
         </div>
 
-        {/* ── Seamless 3-Column Editorial Grid ── */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x divide-[var(--divider)]">
+        {/* ── Calm 2-Column Fluid Editorial Grid ── */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--divider)]">
 
-          {/* ── Column 1: Up Next & Today's Highlights ── */}
+          {/* ── Left Primary Pane: Your Day (Schedule + Tasks + Momentum & Habits) ── */}
+          <div className="lg:col-span-7 xl:col-span-8 lg:pr-8 divide-y divide-[var(--divider)]">
+
+          {/* ── Section A: Up Next & Today's Highlights ── */}
           <div
-            className={`py-6 lg:pr-7 space-y-7 ${introComplete ? "animate-cascade" : "opacity-0"}`}
+            className={`py-6 space-y-7 ${introComplete ? "animate-cascade" : "opacity-0"}`}
             style={{ animationDelay: "80ms" }}
           >
 
@@ -998,9 +1001,9 @@ export default function ExecutiveCommandCenter({
             </div>
           </div>
 
-          {/* ── Column 2: Daily Momentum & Habit Streaks ── */}
+          {/* ── Section B: Daily Momentum & Habit Streaks ── */}
           <div
-            className={`py-6 lg:px-7 space-y-7 ${introComplete ? "animate-cascade" : "opacity-0"}`}
+            className={`py-6 space-y-7 ${introComplete ? "animate-cascade" : "opacity-0"}`}
             style={{ animationDelay: "160ms" }}
           >
 
@@ -1140,9 +1143,11 @@ export default function ExecutiveCommandCenter({
             </div>
           </div>
 
-          {/* ── Column 3: Fitness & Nutrition + Budget ── */}
+          </div>{/* /Left Primary Pane */}
+
+          {/* ── Right Secondary Pane: Vitals at a Glance (Fitness, Nutrition, Hydration & Budget) ── */}
           <div
-            className={`py-6 lg:pl-7 space-y-7 ${introComplete ? "animate-cascade" : "opacity-0"}`}
+            className={`lg:col-span-5 xl:col-span-4 py-6 lg:pl-8 space-y-7 ${introComplete ? "animate-cascade" : "opacity-0"}`}
             style={{ animationDelay: "240ms" }}
           >
 

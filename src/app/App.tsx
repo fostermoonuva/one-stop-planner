@@ -5,7 +5,7 @@ import {
   Dumbbell, Trash2,
   Play, Calendar, Wallet,
   ChevronDown, Moon, Settings,
-  Edit3, BookmarkPlus, Command,
+  Edit3, BookmarkPlus, Command, PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 import { SettingsView } from "../components/SettingsView";
 import { CustomDatePicker } from "../components/ui/CustomDatePicker";
@@ -105,6 +105,11 @@ import {
 } from "../lib/plannerStorage";
 import type { EventAlertOption, TaskAlertOption } from "../lib/plannerStorage";
 import { loadHolidayPrefs, saveHolidayPrefs, getUSHolidaysForYear } from "../lib/usHolidays";
+import {
+  DEFAULT_BODY_PROFILE,
+  type AlcoholLog,
+  type BodyProfile,
+} from "../lib/nutritionEngine";
 import {
   loadAppPreferences,
   saveAppPreferences,
@@ -2047,6 +2052,8 @@ function applyPlannerPayload(
     setSleepLogs: (v: SleepLog[]) => void;
     setWeightLogs: (v: WeightLog[]) => void;
     setHydrationLogs: (v: HydrationLog[]) => void;
+    setBodyProfile: (v: BodyProfile) => void;
+    setAlcoholLogs: (v: AlcoholLog[]) => void;
     setRecurringTransactions: (v: RecurringTransaction[]) => void;
     setExternalCalendarFeeds: (v: ExternalCalendarFeed[]) => void;
     setDailyReflections: (v: DailyReflection[]) => void;
@@ -2092,6 +2099,10 @@ function applyPlannerPayload(
   if (Array.isArray(data.sleepLogs)) apply.setSleepLogs(data.sleepLogs as SleepLog[]);
   if (Array.isArray(data.weightLogs)) apply.setWeightLogs(data.weightLogs as WeightLog[]);
   if (Array.isArray(data.hydrationLogs)) apply.setHydrationLogs(data.hydrationLogs as HydrationLog[]);
+  if (data.bodyProfile && typeof data.bodyProfile === "object") {
+    apply.setBodyProfile({ ...DEFAULT_BODY_PROFILE, ...(data.bodyProfile as Partial<BodyProfile>) });
+  }
+  if (Array.isArray(data.alcoholLogs)) apply.setAlcoholLogs(data.alcoholLogs as AlcoholLog[]);
   if (Array.isArray(data.recurringTransactions)) apply.setRecurringTransactions(data.recurringTransactions as RecurringTransaction[]);
   if (Array.isArray(data.externalCalendarFeeds)) apply.setExternalCalendarFeeds(data.externalCalendarFeeds as ExternalCalendarFeed[]);
   if (Array.isArray(data.dailyReflections)) apply.setDailyReflections(data.dailyReflections as DailyReflection[]);
@@ -2113,6 +2124,20 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   useEffect(() => { setDisplayName(username); }, [username]);
   const [appPreferences, setAppPreferences] = useState<AppPreferences>(() => loadAppPreferences());
   const [screen, setScreen]       = useState<Screen>(() => loadAppPreferences().defaultLandingPage || "home");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("osp_sidebar_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed(prev => {
+      const next = !prev;
+      try { localStorage.setItem("osp_sidebar_collapsed", String(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
   const [, setTodayTab]   = useState<TodayTab>("all");
   const [modal, setModal]         = useState<ModalKind | null>(null);
   const [addOpen, setAddOpen]     = useState(false);
@@ -2151,6 +2176,24 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const [sleepLogs, setSleepLogs] = useState<SleepLog[]>([]);
   const [weightLogs, setWeightLogs] = useState<WeightLog[]>([]);
   const [hydrationLogs, setHydrationLogs] = useState<HydrationLog[]>([]);
+  const [bodyProfile, setBodyProfile] = useState<BodyProfile>(() => {
+    try {
+      const raw = localStorage.getItem("osp_body_profile");
+      if (raw) return { ...DEFAULT_BODY_PROFILE, ...JSON.parse(raw) };
+    } catch {
+      /* ignore */
+    }
+    return DEFAULT_BODY_PROFILE;
+  });
+  const [alcoholLogs, setAlcoholLogs] = useState<AlcoholLog[]>(() => {
+    try {
+      const raw = localStorage.getItem("osp_alcohol_logs");
+      if (raw) return JSON.parse(raw) as AlcoholLog[];
+    } catch {
+      /* ignore */
+    }
+    return [];
+  });
   const [recurringTransactions, setRecurringTransactions] = useState<RecurringTransaction[]>([]);
   const [externalCalendarFeeds, setExternalCalendarFeeds] = useState<ExternalCalendarFeed[]>([]);
   const [dailyReflections, setDailyReflections] = useState<DailyReflection[]>([]);
@@ -2226,6 +2269,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
         setWorkoutTemplates, setBodyWeightLbs,
         setUserFoods, setSavedMeals, setNutritionGoals,
         setSleepLogs, setWeightLogs, setHydrationLogs,
+        setBodyProfile, setAlcoholLogs,
         setRecurringTransactions, setExternalCalendarFeeds, setDailyReflections, setShowWorkoutOverlay,
         setCategories, setMonthlyBudgetCategories, setBudgetCategories,
         setBudgetTransactions, setAccounts, setCategoryGroupSets,
@@ -2329,7 +2373,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     return () => window.clearTimeout(timer);
   }, [loaded, userId, calEvents, calTasks, calMeals, calWorkouts, calGoals, goalLogs, groups, activeWorkout,
       customExercises, customStretches, workoutTemplates, bodyWeightLbs, userFoods, savedMeals, nutritionGoals,
-      sleepLogs, weightLogs, hydrationLogs, recurringTransactions, externalCalendarFeeds, dailyReflections,
+      sleepLogs, weightLogs, hydrationLogs, bodyProfile, alcoholLogs, recurringTransactions, externalCalendarFeeds, dailyReflections,
       categories, monthlyBudgetCategories, budgetCategories, budgetTransactions, accounts,
       categoryGroupSets, transactionItems, outlookProjection, budgetMetadata, surplusCarryovers]);
 
@@ -2640,6 +2684,32 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     setBodyWeightLbs(asLbs);
   };
 
+  const handleUpdateBodyProfile = (next: BodyProfile) => {
+    setBodyProfile(next);
+    try { localStorage.setItem("osp_body_profile", JSON.stringify(next)); } catch { /* ignore */ }
+  };
+
+  const handleSaveAlcoholLog = (log: AlcoholLog) => {
+    const safeLog: AlcoholLog = {
+      ...log,
+      id: isValidUuid(log.id) ? log.id : generateUuid(),
+    };
+    setAlcoholLogs(prev => {
+      const idx = prev.findIndex(a => a.id === safeLog.id);
+      const next = idx >= 0 ? prev.map((x, i) => (i === idx ? safeLog : x)) : [safeLog, ...prev];
+      try { localStorage.setItem("osp_alcohol_logs", JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
+
+  const handleDeleteAlcoholLog = (id: string) => {
+    setAlcoholLogs(prev => {
+      const next = prev.filter(a => a.id !== id);
+      try { localStorage.setItem("osp_alcohol_logs", JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
+
   const handleUpdateHydration = (dateStr: string, cups: number, goalCups: number) => {
     setHydrationLogs(prev => {
       const idx = prev.findIndex(h => h.date === dateStr);
@@ -2821,7 +2891,10 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     accounts,
     nutritionGoals,
     sleepLogs,
+    weightLogs,
     dailyReflections,
+    alcoholLogs,
+    bodyProfile,
   };
   const activeInsights = detectCrossDomainTrends(insightsDataset).filter(
     t => !dismissedInsightIds.includes(t.id)
@@ -2832,38 +2905,61 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   return (
     <div className="relative min-h-screen w-full flex flex-col md:flex-row bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]" style={{ fontFamily: "'Inter', sans-serif" }}>
       {/* ── Desktop Sidebar ── */}
-      <aside className="hidden md:flex flex-col w-64 shrink-0 sticky top-0 h-[100dvh] bg-[#E5DDD0] dark:bg-[#151B23] border-r border-[var(--divider)]">
-        <div className="px-5 pt-7 pb-5">
+      <aside
+        className={`hidden md:flex flex-col shrink-0 sticky top-0 h-[100dvh] bg-[#E5DDD0] dark:bg-[#151B23] border-r border-[var(--divider)] transition-[width] duration-200 ${
+          sidebarCollapsed ? "w-16" : "w-60"
+        }`}
+      >
+        <div className={`${sidebarCollapsed ? "px-2 pt-6 pb-4 flex flex-col items-center gap-3" : "px-4 pt-6 pb-4 flex items-center justify-between gap-2"}`}>
           <button
             type="button"
             onClick={() => setScreen("home")}
-            className="flex items-center gap-3 text-left group active:scale-[0.97] transition-all duration-150"
+            title="One Stop Planner"
+            className="flex items-center gap-3 text-left group active:scale-[0.97] transition-all duration-150 min-w-0"
           >
-            <CompassStarLogo size={32} className="shrink-0 group-hover:scale-105 transition-transform duration-200" />
-            <div className="min-w-0">
-              <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-lg leading-tight tracking-tight">One Stop</h1>
-              <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#5B6570] dark:text-[#9AA5B1]">Planner</p>
-            </div>
+            <CompassStarLogo size={30} className="shrink-0 group-hover:scale-105 transition-transform duration-200" />
+            {!sidebarCollapsed && (
+              <div className="min-w-0">
+                <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-lg leading-tight tracking-tight truncate">One Stop</h1>
+                <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#5B6570] dark:text-[#9AA5B1]">Planner</p>
+              </div>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={toggleSidebarCollapsed}
+            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="w-7 h-7 rounded-full flex items-center justify-center text-[#5B6570] dark:text-[#9AA5B1] hover:bg-black/5 dark:hover:bg-white/5 hover:text-[#303841] dark:hover:text-[#EFE8DD] transition-colors shrink-0"
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
           </button>
         </div>
 
-        <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
+        <nav className={`flex-1 ${sidebarCollapsed ? "px-2" : "px-3"} space-y-1 overflow-y-auto`}>
           {SIDEBAR_ITEMS.map(item => {
             const active = screen === item.id;
             return (
-              <button key={item.id} onClick={() => setScreen(item.id)}
+              <button
+                key={item.id}
+                onClick={() => setScreen(item.id)}
+                title={item.label}
                 className={[
-                  "w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-sm font-semibold transition-all duration-200 active:scale-[0.97]",
+                  `w-full flex items-center ${sidebarCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-4 py-2.5"} rounded-full text-sm font-semibold transition-all duration-200 active:scale-[0.97] relative`,
                   active
                     ? "bg-[#76ABAE]/18 text-[#76ABAE]"
                     : "text-[#5B6570] dark:text-[#9AA5B1] hover:bg-black/5 dark:hover:bg-white/5 hover:text-[#303841] dark:hover:text-[#EFE8DD]",
-                ].join(" ")}>
+                ].join(" ")}
+              >
                 <item.icon size={17} strokeWidth={1.8} className={active ? "text-[#76ABAE]" : "opacity-80"} />
-                <span className="flex-1 text-left">{item.label}</span>
+                {!sidebarCollapsed && <span className="flex-1 text-left truncate">{item.label}</span>}
                 {item.id === "insights" && hasNewInsights && (
-                  <span className="w-2 h-2 rounded-full bg-[#FF5722]" aria-label="New insights available" />
+                  <span
+                    className={`w-2 h-2 rounded-full bg-[#FF5722] ${sidebarCollapsed ? "absolute top-1.5 right-1.5" : ""}`}
+                    aria-label="New insights available"
+                  />
                 )}
-                {active && !(item.id === "insights" && hasNewInsights) && (
+                {!sidebarCollapsed && active && !(item.id === "insights" && hasNewInsights) && (
                   <span className="w-1.5 h-1.5 rounded-full bg-[#76ABAE]" />
                 )}
               </button>
@@ -2871,20 +2967,35 @@ export default function App({ userId, username, onSignOut }: AppProps) {
           })}
         </nav>
 
-        <div className="px-4 pb-5 space-y-2">
+        <div className={`${sidebarCollapsed ? "px-2" : "px-4"} pb-5 space-y-2`}>
           <button
             type="button"
             onClick={() => setQuickCaptureOpen(true)}
-            className="w-full flex items-center justify-between gap-2 px-3.5 py-2 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] hover:border-[#76ABAE] hover:text-[#303841] dark:hover:text-[#EFE8DD] transition-all"
+            title="Quick Capture (⌘K)"
+            className={`w-full flex items-center ${
+              sidebarCollapsed ? "justify-center p-2.5" : "justify-between gap-2 px-3.5 py-2"
+            } rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] hover:border-[#76ABAE] hover:text-[#303841] dark:hover:text-[#EFE8DD] transition-all`}
           >
-            <span className="inline-flex items-center gap-1.5">
-              <Command size={12} className="text-[#76ABAE]" /> Quick Capture
-            </span>
-            <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]">⌘K</kbd>
+            {sidebarCollapsed ? (
+              <Command size={14} className="text-[#76ABAE]" />
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1.5">
+                  <Command size={12} className="text-[#76ABAE]" /> Quick Capture
+                </span>
+                <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]">⌘K</kbd>
+              </>
+            )}
           </button>
-          <button onClick={() => setAddOpen(true)}
-            className="w-full flex items-center justify-center gap-2 py-3 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white font-bold text-sm transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.97]">
-            <Plus size={16} /> Quick Add
+          <button
+            onClick={() => setAddOpen(true)}
+            title="Quick Add"
+            className={`w-full flex items-center justify-center ${
+              sidebarCollapsed ? "p-3" : "gap-2 py-3"
+            } rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white font-bold text-sm transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.97]`}
+          >
+            <Plus size={16} />
+            {!sidebarCollapsed && <span>Quick Add</span>}
           </button>
         </div>
 
@@ -2966,7 +3077,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
           </button>
         </div>
 
-        <div className="max-w-6xl mx-auto px-0 md:px-6 lg:px-10 py-2 md:py-8 pb-28 md:pb-10">
+        <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-8 xl:px-12 py-4 lg:py-8 pb-28 md:pb-10">
           <div key={screen} className="animate-view-fade">
           {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
           {screen === "fitness" && (
@@ -3017,6 +3128,15 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               onSaveSleepLog={handleSaveSleepLog}
               dailyReflections={dailyReflections}
               onSaveReflection={handleSaveReflection}
+              bodyProfile={bodyProfile}
+              onChangeBodyProfile={handleUpdateBodyProfile}
+              alcoholLogs={alcoholLogs}
+              onSaveAlcoholLog={handleSaveAlcoholLog}
+              onDeleteAlcoholLog={handleDeleteAlcoholLog}
+              budgetCategories={budgetCategories}
+              monthlyBudgetCategories={monthlyBudgetCategories}
+              categories={categories}
+              budgetTransactions={budgetTransactions}
             />
           )}
           {screen === "calendar" && (
@@ -3121,6 +3241,9 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               onChangeBodyWeightLbs={setBodyWeightLbs}
               nutritionGoals={nutritionGoals}
               onUpdateNutritionGoals={setNutritionGoals}
+              bodyProfile={bodyProfile}
+              onChangeBodyProfile={handleUpdateBodyProfile}
+              weightLogs={weightLogs}
               fullBackupPayload={fullBackupPayload}
               budgetTransactions={budgetTransactions}
               categories={categories}

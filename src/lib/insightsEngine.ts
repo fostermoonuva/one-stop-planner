@@ -16,7 +16,12 @@ import type {
 } from "../components/BudgetView";
 import type { NutritionGoals } from "../data/commonFoods";
 import { eventOccursOnDate } from "./recurrence";
-import type { SleepLog } from "./healthTypes";
+import type { SleepLog, WeightLog } from "./healthTypes";
+import {
+  computeFoodBudgetStatus,
+  type AlcoholLog,
+  type BodyProfile,
+} from "./nutritionEngine";
 
 export interface DailyReflection {
   id: string;
@@ -210,7 +215,10 @@ export interface InsightsDataset {
   accounts?: Account[];
   nutritionGoals?: NutritionGoals;
   sleepLogs?: SleepLog[];
+  weightLogs?: WeightLog[];
   dailyReflections?: DailyReflection[];
+  alcoholLogs?: AlcoholLog[];
+  bodyProfile?: BodyProfile | null;
 }
 
 // ─── Internal Date & Format Helpers ───────────────────────────────────────────
@@ -1039,6 +1047,122 @@ export function detectCrossDomainTrends(
   // Flexible Weekly Goal schedule-aware nudges
   const flexNudges = buildFlexibleGoalNudges(dataset, referenceDate);
   trends.push(...flexNudges);
+
+  // ── Phase 1 Interconnected Health, Alcohol & Food Budget Rules ─────────────
+  const alcoholLogs = dataset.alcoholLogs ?? [];
+  const foodBudget = computeFoodBudgetStatus(
+    dataset.budgetCategories ?? [],
+    dataset.monthlyBudgetCategories ?? [],
+    dataset.categories ?? [],
+    dataset.budgetTransactions ?? [],
+    referenceDate
+  );
+
+  // (a) Food Budget vs. Protein
+  if (foodBudget.hasBudget && foodBudget.isOverPace) {
+    const proTarget = dataset.nutritionGoals?.protein ?? DEFAULT_PRO_TARGET;
+    const recentStart = toDateKey(shiftDate(today, -6));
+    const proByDay = new Map<string, number>();
+    for (const m of dataset.calMeals) {
+      if (m.date >= recentStart && m.date <= todayStr) {
+        proByDay.set(m.date, (proByDay.get(m.date) ?? 0) + (m.protein || 0));
+      }
+    }
+    const proDays = Array.from(proByDay.values());
+    if (proDays.length >= 2) {
+      const avgPro = avg(proDays);
+      if (avgPro < proTarget * 0.85) {
+        trends.push({
+          id: "trend-food-budget-protein",
+          category: "cross",
+          title: "Tight food budget & protein below target",
+          detail: `Food budget is at $${Math.max(0, foodBudget.dailyRemainingPace).toFixed(0)}/day left while protein averages ${Math.round(avgPro)}g vs ${proTarget}g target — try grocery meal prep.`,
+          metricBadge: `${Math.round(avgPro)}g / ${proTarget}g`,
+        });
+      }
+    }
+  }
+
+  // Group drinks by date for alcohol rules
+  const drinksByDate = new Map<string, { drinks: number; calories: number }>();
+  for (const al of alcoholLogs) {
+    const prev = drinksByDate.get(al.date) ?? { drinks: 0, calories: 0 };
+    drinksByDate.set(al.date, {
+      drinks: prev.drinks + (Number(al.drinks) || 0),
+      calories: prev.calories + (Number(al.estimatedCalories) || 0),
+    });
+  }
+
+  // (b) Alcohol vs. Sleep (2+ drinks vs. 0 drinks)
+  const sleepAll = dataset.sleepLogs ?? [];
+  if (sleepAll.length >= 4 && alcoholLogs.length > 0) {
+    const alcSleep = sleepAll.filter(s => (drinksByDate.get(s.date)?.drinks ?? 0) >= 2);
+    const soberSleep = sleepAll.filter(s => (drinksByDate.get(s.date)?.drinks ?? 0) === 0);
+    if (alcSleep.length >= 2 && soberSleep.length >= 3) {
+      const alcAvgQ = avg(alcSleep.map(s => s.quality));
+      const sobAvgQ = avg(soberSleep.map(s => s.quality));
+      const alcAvgH = avg(alcSleep.map(s => s.hours));
+      const sobAvgH = avg(soberSleep.map(s => s.hours));
+      if (Math.abs(sobAvgQ - alcAvgQ) >= 0.4 || Math.abs(sobAvgH - alcAvgH) >= 0.4) {
+        trends.push({
+          id: "trend-alcohol-sleep",
+          category: "cross",
+          title: alcAvgQ < sobAvgQ ? "2+ drink nights dip sleep quality" : "Alcohol nights & sleep trend",
+          detail: `Sleep averages ${alcAvgH.toFixed(1)}h (quality ${alcAvgQ.toFixed(1)}/5) after 2+ drinks vs ${sobAvgH.toFixed(1)}h (${sobAvgQ.toFixed(1)}/5) on 0-drink nights.`,
+          metricBadge: `${alcAvgH.toFixed(1)}h vs ${sobAvgH.toFixed(1)}h`,
+        });
+      }
+    }
+  }
+
+  // (c) Alcohol vs. Workouts & Deficit
+  const weekStartStr = toDateKey(shiftDate(today, -6));
+  const weekAlc = alcoholLogs.filter(a => a.date >= weekStartStr && a.date <= todayStr);
+  if (weekAlc.length > 0) {
+    const weekDrinks = weekAlc.reduce((s, a) => s + (Number(a.drinks) || 0), 0);
+    const weekAlcKcal = weekAlc.reduce((s, a) => s + (Number(a.estimatedCalories) || 0), 0);
+    const weeklyPaceAbs = Math.abs(dataset.bodyProfile?.weeklyPaceLbs ?? 0.5);
+    const weeklyDeficitKcal = Math.max(500, weeklyPaceAbs * 3500);
+    const pctOfDeficit = Math.round((weekAlcKcal / weeklyDeficitKcal) * 100);
+
+    const woDates = new Set(dataset.calWorkouts.map(w => w.date));
+    const drinkDates = Array.from(drinksByDate.entries())
+      .filter(([d, v]) => d >= lookbackStart && d < todayStr && v.drinks >= 1)
+      .map(([d]) => d);
+    let nextDayWoNote = "";
+    if (drinkDates.length >= 2) {
+      const nextDayHits = drinkDates.filter(d => {
+        const dt = parseDateKey(d);
+        dt.setDate(dt.getDate() + 1);
+        return woDates.has(toDateKey(dt));
+      }).length;
+      const rate = Math.round((nextDayHits / drinkDates.length) * 100);
+      nextDayWoNote = ` Next-day workout rate after drinking: ${rate}%.`;
+    }
+
+    trends.push({
+      id: "trend-alcohol-deficit",
+      category: "fitness",
+      title: `Alcohol is ${pctOfDeficit}% of your weekly deficit`,
+      detail: `${weekDrinks.toFixed(1).replace(/\.0$/, "")} drinks (${Math.round(weekAlcKcal)} kcal) logged in the last 7 days.${nextDayWoNote}`,
+      metricBadge: `${Math.round(weekAlcKcal)} kcal`,
+    });
+  }
+
+  // (d) Alcohol Health + Cost (monthly drinks vs alcohol/bar/dining spend)
+  const monthPrefix = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+  const monthDrinks = alcoholLogs
+    .filter(a => a.date.startsWith(monthPrefix))
+    .reduce((s, a) => s + (Number(a.drinks) || 0), 0);
+  if (monthDrinks > 0 || foodBudget.alcoholSpentThisMonth > 0) {
+    trends.push({
+      id: "trend-alcohol-cost",
+      category: "budget",
+      title: "Monthly alcohol health & spend",
+      detail: `${monthDrinks.toFixed(1).replace(/\.0$/, "")} drinks logged this month alongside $${foodBudget.alcoholSpentThisMonth.toFixed(0)} in alcohol/bar spend.`,
+      metricBadge: `$${foodBudget.alcoholSpentThisMonth.toFixed(0)}`,
+    });
+  }
 
   return trends;
 }

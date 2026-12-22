@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { 
   Wallet, Plus, TrendingUp, TrendingDown, MoreHorizontal, 
-  ChevronLeft, ChevronRight, ChevronDown, ChevronUp, AlertTriangle, CheckCircle, XCircle, 
+  ChevronLeft, ChevronRight, ChevronDown, ChevronUp, AlertTriangle, 
   Settings, X, CreditCard,
   Target, ArrowRight, Clock, Shield, Sliders, Repeat
 } from "lucide-react";
@@ -480,15 +480,7 @@ export default function BudgetView({
       .sort((a, b) => b.over - a.over);
   }, [currentMonthCategories, transactions, currentMonthKey]);
 
-  const paceStatus = useMemo(() => {
-    const { projected, totalBudget } = spendingAnalytics;
-    if (totalBudget === 0) return { status: "no-budget", label: "No Budget Set", color: "#78716C" };
-    
-    const ratio = projected / totalBudget;
-    if (ratio > 1) return { status: "over", label: "Over Budget", color: "#EF4444" };
-    if (ratio > 0.9) return { status: "near", label: "Near Limit", color: "#EAB308" };
-    return { status: "on-track", label: "On Track", color: "#10B981" };
-  }, [spendingAnalytics]);
+  // paceStatus superseded by overallFlexPace in the Hero Summary Strip
 
   // Credit card utilization alerts
   const creditCardAlerts = useMemo(() => {
@@ -1291,188 +1283,160 @@ export default function BudgetView({
           </div>
         )}
 
-        {/* ─── MONTHLY COMMAND STRIP: EXPECTED VS ACTUAL PILLARS ─────────────── */}
-        <div className="py-6 border-b border-[var(--divider)] space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-              Expected vs. Actual · Cash-Flow Pillars
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              {prevMonthActualSurplus > 0 && (
-                <button
-                  type="button"
-                  onClick={() => updateMonthPlanMeta({ includePrevSurplus: !monthPlanTargets.includePrevSurplus })}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                    monthPlanTargets.includePrevSurplus
-                      ? "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]"
-                      : "bg-[#F7F3EC] dark:bg-[#26303D] border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
-                  }`}
-                >
-                  <ArrowRight size={11} />
-                  Include prev. surplus (+${prevMonthActualSurplus.toFixed(0)})
-                </button>
-              )}
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
-                {paceStatus.status === "on-track" && <CheckCircle size={13} className="text-[#76ABAE]" />}
-                {paceStatus.status === "near" && <AlertTriangle size={13} className="text-[#D99B43]" />}
-                {paceStatus.status === "over" && <XCircle size={13} className="text-[#FF5722]" />}
-                <span className="text-xs font-semibold" style={{
-                  color: paceStatus.status === "on-track" ? "#76ABAE" : paceStatus.status === "near" ? "#D99B43" : paceStatus.status === "over" ? "#FF5722" : "var(--text-secondary)"
-                }}>{paceStatus.label}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* 5-Pillar Expected vs Actual Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-            {/* 1. Income */}
-            <div className="p-3.5 rounded-2xl bg-[#F7F3EC]/70 dark:bg-[#26303D]/60 border border-[var(--divider)] space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                <TrendingUp size={13} className="text-[#76ABAE]" /> Income
-              </div>
-              <p className="text-lg font-bold tabular-nums text-[#76ABAE]">${pillars.actualIncome.toFixed(0)}</p>
-              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
-                Exp. ${pillars.expectedIncome.toFixed(0)}
-                {pillars.rollover > 0 ? ` (+$${pillars.rollover.toFixed(0)} roll)` : ""}
-              </p>
-            </div>
-
-            {/* 2. Fixed Expenses */}
-            <div className="p-3.5 rounded-2xl bg-[#F7F3EC]/70 dark:bg-[#26303D]/60 border border-[var(--divider)] space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                <Shield size={13} className="text-[#4D6D82]" /> Fixed Bills
-              </div>
-              <p className="text-lg font-bold tabular-nums text-[#4D6D82] dark:text-[#EFE8DD]">${pillars.actualFixed.toFixed(0)}</p>
-              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
-                Exp. ${pillars.expectedFixed.toFixed(0)}
-              </p>
-            </div>
-
-            {/* 3. Discretionary Spend */}
-            <div className="p-3.5 rounded-2xl bg-[#F7F3EC]/70 dark:bg-[#26303D]/60 border border-[var(--divider)] space-y-1.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                <TrendingDown size={13} className="text-[#FF5722]" /> Discretionary
-              </div>
-              <p className="text-lg font-bold tabular-nums text-[#FF5722]">${pillars.actualFlexible.toFixed(0)}</p>
-              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
-                Exp. ${pillars.expectedFlexible.toFixed(0)}
-              </p>
-            </div>
-
-            {/* 4. Taxes & Investments */}
-            <button
-              type="button"
-              onClick={() => setShowPlanTargets(true)}
-              className="p-3.5 rounded-2xl bg-[#F7F3EC]/70 dark:bg-[#26303D]/60 border border-[var(--divider)] hover:border-[#76ABAE] transition-colors text-left space-y-1.5"
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                  <Target size={13} className="text-[#7B6D8D]" /> Tax & Invest
-                </span>
-                <span className="text-[10px] font-semibold text-[#76ABAE]">Edit</span>
-              </div>
-              <p className="text-lg font-bold tabular-nums text-[#7B6D8D]">
-                ${(pillars.actualTax + pillars.actualInvest).toFixed(0)}
-              </p>
-              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
-                T ${pillars.actualTax.toFixed(0)}/{pillars.expectedTax.toFixed(0)} · I ${pillars.actualInvest.toFixed(0)}/{pillars.expectedInvest.toFixed(0)}
-              </p>
-            </button>
-
-            {/* 5. Monthly Net (Highlighted) */}
-            <div className="p-3.5 rounded-2xl border border-[#76ABAE]/40 bg-[#76ABAE]/12 space-y-1.5">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#303841] dark:text-[#EFE8DD]">
+        {/* ─── CALM HERO SUMMARY STRIP ───────────────────────────────────────── */}
+        <div className="py-6 border-b border-[var(--divider)] space-y-6">
+          {/* Top Row: 2-part editorial split */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
+            {/* Left: Hero Monthly Net */}
+            <div className="lg:col-span-5 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                   Monthly Net
-                </span>
+                </p>
                 <span
-                  className="text-[10px] font-bold px-2 py-0.5 rounded-full tabular-nums"
+                  className="text-[11px] font-bold px-2.5 py-0.5 rounded-full tabular-nums privacy-blur"
                   style={{
-                    backgroundColor: pillars.netDelta >= 0 ? "rgba(118,171,174,0.22)" : "rgba(230,126,90,0.22)",
+                    backgroundColor: pillars.netDelta >= 0 ? "rgba(118,171,174,0.18)" : "rgba(230,126,90,0.20)",
                     color: pillars.netDelta >= 0 ? "#76ABAE" : "#E67E5A",
                   }}
                 >
                   {pillars.netDelta >= 0 ? `+$${pillars.netDelta.toFixed(0)} ahead` : `-$${Math.abs(pillars.netDelta).toFixed(0)} behind`}
                 </span>
+                {prevMonthActualSurplus > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => updateMonthPlanMeta({ includePrevSurplus: !monthPlanTargets.includePrevSurplus })}
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                      monthPlanTargets.includePrevSurplus
+                        ? "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]"
+                        : "bg-[#F7F3EC] dark:bg-[#26303D] border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                    }`}
+                  >
+                    <ArrowRight size={10} />
+                    + Prev. surplus (${prevMonthActualSurplus.toFixed(0)})
+                  </button>
+                )}
               </div>
-              <p className="text-lg font-bold tabular-nums" style={{ color: pillars.actualNet >= 0 ? "#76ABAE" : "#FF5722" }}>
-                {pillars.actualNet >= 0 ? "" : "-"}${Math.abs(pillars.actualNet).toFixed(0)}
-              </p>
-              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
-                Exp. Net {pillars.expectedNet >= 0 ? "" : "-"}${Math.abs(pillars.expectedNet).toFixed(0)}
-              </p>
-            </div>
-          </div>
-
-          {/* ─── Overall Discretionary Pace Bar ─── */}
-          <div className="pt-3 border-t border-[var(--divider)] space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                  Overall Discretionary Pace
-                </span>
-                <span
-                  className="px-2.5 py-0.5 rounded-full text-[11px] font-bold"
-                  style={{ backgroundColor: `${overallFlexPace.color}1E`, color: overallFlexPace.color }}
+              <div className="flex flex-wrap items-baseline gap-3">
+                <p
+                  className="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums privacy-blur"
+                  style={{ color: pillars.actualNet >= 0 ? "#76ABAE" : "#FF5722" }}
                 >
-                  {overallFlexPace.label}
+                  {pillars.actualNet >= 0 ? "" : "-"}${Math.abs(pillars.actualNet).toFixed(0)}
+                </p>
+                <span className="text-xs tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
+                  Expected {pillars.expectedNet >= 0 ? "" : "-"}${Math.abs(pillars.expectedNet).toFixed(0)}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-4 text-xs tabular-nums">
-                <span className="text-[#5B6570] dark:text-[#9AA5B1]">
-                  Remaining:{" "}
+            </div>
+
+            {/* Right: Safe to Spend + Integrated Discretionary Pace Bar */}
+            <div className="lg:col-span-7 space-y-2.5">
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                      Safe to Spend
+                    </p>
+                    <span
+                      className="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                      style={{ backgroundColor: `${overallFlexPace.color}1E`, color: overallFlexPace.color }}
+                    >
+                      {overallFlexPace.label}
+                    </span>
+                  </div>
+                  <p className="text-2xl font-bold tracking-tight tabular-nums text-[#303841] dark:text-[#EFE8DD] privacy-blur">
+                    ${safeToSpendPerDay.toFixed(0)}
+                    <span className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1] ml-1">/day</span>
+                  </p>
+                </div>
+                <div className="text-right text-xs tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
+                  <span>Remaining </span>
                   <strong style={{ color: overallFlexRemaining >= 0 ? "#76ABAE" : "#FF5722" }}>
                     {overallFlexRemaining >= 0 ? `$${overallFlexRemaining.toFixed(0)}` : `-$${Math.abs(overallFlexRemaining).toFixed(0)}`}
                   </strong>
+                </div>
+              </div>
+
+              <div className="relative h-2.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-visible">
+                <div
+                  className="h-full rounded-full transition-all duration-500"
+                  style={{
+                    width: `${pillars.expectedFlexible > 0 ? Math.min(100, (pillars.actualFlexible / pillars.expectedFlexible) * 100) : 0}%`,
+                    backgroundColor: overallFlexPace.color,
+                  }}
+                />
+                {monthElapsedInfo.elapsedPct > 0 && monthElapsedInfo.elapsedPct < 100 && (
+                  <div
+                    className="absolute -top-1 -bottom-1 w-0.5 bg-[#303841] dark:bg-[#EFE8DD] rounded-full"
+                    style={{ left: `${monthElapsedInfo.elapsedPct}%` }}
+                    title={`Day ${monthElapsedInfo.dayOfMonth} of ${monthElapsedInfo.daysInMonth} — ${Math.round(monthElapsedInfo.elapsedPct)}% through month`}
+                  />
+                )}
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
+                <span className="privacy-blur">
+                  ${pillars.actualFlexible.toFixed(0)} spent / ${pillars.expectedFlexible.toFixed(0)} budgeted
                 </span>
-                <span className="text-[#5B6570] dark:text-[#9AA5B1]">
-                  Safe / Day:{" "}
-                  <strong className="text-[#303841] dark:text-[#EFE8DD]">${safeToSpendPerDay.toFixed(0)}/day</strong>
+                <span>
+                  Day {monthElapsedInfo.dayOfMonth} of {monthElapsedInfo.daysInMonth} ({Math.round(monthElapsedInfo.elapsedPct)}%)
                 </span>
               </div>
             </div>
-
-            <div className="relative h-3 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-visible">
-              <div
-                className="h-full rounded-full transition-all duration-500"
-                style={{
-                  width: `${pillars.expectedFlexible > 0 ? Math.min(100, (pillars.actualFlexible / pillars.expectedFlexible) * 100) : 0}%`,
-                  backgroundColor: overallFlexPace.color,
-                }}
-              />
-              {monthElapsedInfo.elapsedPct > 0 && monthElapsedInfo.elapsedPct < 100 && (
-                <div
-                  className="absolute -top-1 -bottom-1 w-0.5 bg-[#303841] dark:bg-[#EFE8DD] rounded-full"
-                  style={{ left: `${monthElapsedInfo.elapsedPct}%` }}
-                  title={`Day ${monthElapsedInfo.dayOfMonth} of ${monthElapsedInfo.daysInMonth} — ${Math.round(monthElapsedInfo.elapsedPct)}% through month`}
-                />
-              )}
-            </div>
-
-            <div className="flex items-center justify-between text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
-              <span>
-                ${pillars.actualFlexible.toFixed(0)} spent / ${pillars.expectedFlexible.toFixed(0)} budgeted
-              </span>
-              <span>
-                Day {monthElapsedInfo.dayOfMonth} of {monthElapsedInfo.daysInMonth} ({Math.round(monthElapsedInfo.elapsedPct)}% through month)
-              </span>
-            </div>
           </div>
 
-          {/* Daily Rate Footer */}
-          <div className="pt-3 border-t border-[var(--divider)] flex flex-wrap items-center justify-between gap-4 text-xs tabular-nums">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Cash Net</span>
-              <span className={`font-bold text-sm ${netBalance >= 0 ? "text-[#76ABAE]" : "text-[#FF5722]"}`}>${netBalance.toFixed(2)}</span>
+          {/* Bottom Row: 4-Column Hairline-Divided Metric Strip */}
+          <div className="pt-5 border-t border-[var(--divider)] grid grid-cols-2 lg:grid-cols-4 gap-y-4 gap-x-6 lg:divide-x divide-[var(--divider)]">
+            <div className="space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                <TrendingUp size={13} className="text-[#76ABAE]" /> Income
+              </div>
+              <p className="text-lg font-bold tabular-nums text-[#76ABAE] privacy-blur">${pillars.actualIncome.toFixed(0)}</p>
+              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
+                Exp. ${pillars.expectedIncome.toFixed(0)}
+                {pillars.rollover > 0 ? ` (+$${pillars.rollover.toFixed(0)} roll)` : ""}
+              </p>
             </div>
-            <div className="flex items-center gap-6">
-              <span className="text-[#5B6570] dark:text-[#9AA5B1]">
-                Daily Rate: <strong className="text-[#303841] dark:text-[#EFE8DD]">${spendingAnalytics.current.toFixed(2)}/day</strong>
-              </span>
-              <span className="text-[#5B6570] dark:text-[#9AA5B1]">
-                Projected: <strong className={spendingAnalytics.projected > spendingAnalytics.totalBudget && spendingAnalytics.totalBudget > 0 ? "text-[#FF5722]" : "text-[#76ABAE]"}>${spendingAnalytics.projected.toFixed(2)}</strong>
-              </span>
+
+            <div className="space-y-1 lg:pl-6">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                <Shield size={13} className="text-[#4D6D82]" /> Fixed Bills
+              </div>
+              <p className="text-lg font-bold tabular-nums text-[#4D6D82] dark:text-[#EFE8DD] privacy-blur">${pillars.actualFixed.toFixed(0)}</p>
+              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
+                Exp. ${pillars.expectedFixed.toFixed(0)}
+              </p>
             </div>
+
+            <div className="space-y-1 lg:pl-6">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                <TrendingDown size={13} className="text-[#FF5722]" /> Discretionary
+              </div>
+              <p className="text-lg font-bold tabular-nums text-[#FF5722] privacy-blur">${pillars.actualFlexible.toFixed(0)}</p>
+              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
+                Exp. ${pillars.expectedFlexible.toFixed(0)}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowPlanTargets(true)}
+              className="space-y-1 lg:pl-6 text-left group"
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  <Target size={13} className="text-[#7B6D8D]" /> Tax &amp; Invest
+                </span>
+                <span className="text-[10px] font-semibold text-[#76ABAE] group-hover:underline">Edit</span>
+              </div>
+              <p className="text-lg font-bold tabular-nums text-[#7B6D8D] privacy-blur">
+                ${(pillars.actualTax + pillars.actualInvest).toFixed(0)}
+              </p>
+              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
+                T ${pillars.actualTax.toFixed(0)}/{pillars.expectedTax.toFixed(0)} · I ${pillars.actualInvest.toFixed(0)}/{pillars.expectedInvest.toFixed(0)}
+              </p>
+            </button>
           </div>
         </div>
 
@@ -1508,91 +1472,120 @@ export default function BudgetView({
           </div>
         )}
 
-        {/* ─── ACCOUNTS & CATEGORY BUDGETS (2-COLUMN HAIRLINE DIVIDED) ───────── */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[var(--divider)] border-b border-[var(--divider)]">
+        {/* ─── FLUID 2-COLUMN WORKSPACE (CATEGORY BUDGETS + LEDGER | ACCOUNTS) ── */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
 
-          {/* Accounts */}
-          <div className="py-6 lg:pr-8">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <Wallet size={16} className="text-[#76ABAE]" />
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Accounts</p>
-              </div>
-              <button onClick={() => setShowAccounts(true)} className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.98] transition-all">
-                <Plus size={12} className="text-[#76ABAE]" /> Manage
-              </button>
-            </div>
-
-            {/* Liquid Assets & Credit Used */}
-            <div className="grid grid-cols-2 gap-4 pb-4 border-b border-[var(--divider)]">
-              <div>
-                <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">Liquid Assets</p>
-                <p className="font-bold tabular-nums text-base text-[#76ABAE] mt-0.5">${liquidAssetsTotal.toFixed(2)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">Credit Used</p>
-                <p className="font-bold tabular-nums text-base text-[#FF5722] mt-0.5">${creditUsedTotal.toFixed(2)}</p>
-              </div>
-            </div>
-
-            {accounts.length === 0 ? (
-              <div className="py-6 flex flex-col items-start gap-2.5">
-                <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">No accounts added yet.</p>
-                <button onClick={() => setShowAccounts(true)} className="px-4 py-1.5 rounded-full font-semibold text-xs bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.98] transition-all">
-                  + Add Account
+          {/* ── Right Sticky Side Rail: Accounts + Cash Flow Pace (order-2 on desktop) ── */}
+          <aside className="lg:col-span-5 xl:col-span-4 lg:order-2 lg:sticky lg:top-6 self-start lg:border-l lg:border-[var(--divider)] lg:pl-8 py-6 space-y-6">
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <Wallet size={16} className="text-[#76ABAE]" />
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Accounts</p>
+                </div>
+                <button onClick={() => setShowAccounts(true)} className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.98] transition-all">
+                  <Plus size={12} className="text-[#76ABAE]" /> Manage
                 </button>
               </div>
-            ) : (
-              <div className="divide-y divide-[var(--divider)]">
-                {accountBalances.slice(0, 4).map(account => {
-                  const isNegative = account.type !== "credit" && account.currentBalance < 0;
-                  return (
-                    <div
-                      key={account.id}
-                      onClick={() => setSelectedAccountId(account.id)}
-                      className="flex items-center justify-between gap-3 py-3 cursor-pointer group"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{
-                          backgroundColor: account.type === "credit" ? "#FF5722" :
-                                         account.type === "investment" ? "#7B6D8D" :
-                                         account.type === "hysa" ? "#76ABAE" :
-                                         account.type === "savings" ? "#4D6D82" : "#76ABAE"
-                        }} />
-                        <span className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium group-hover:text-[#76ABAE] transition-colors truncate">{account.name}</span>
-                        <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] capitalize">{account.type}</span>
-                        {isNegative && <AlertTriangle size={12} className="text-[#FF5722]" />}
-                      </div>
-                      <div className="flex items-center gap-2.5 flex-shrink-0">
-                        <span className="text-sm font-bold tabular-nums" style={{ color: account.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
-                          ${account.currentBalance.toFixed(2)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openEditAccount(account.id);
-                          }}
-                          aria-label={`Edit ${account.name}`}
-                          className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#76ABAE] transition-colors"
-                        >
-                          <MoreHorizontal size={12} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-                {accounts.length > 4 && (
-                  <button onClick={() => setShowAccounts(true)} className="w-full py-2.5 text-xs font-semibold text-[#76ABAE] text-left hover:underline">
-                    +{accounts.length - 4} more accounts
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
 
+              {/* Liquid Assets & Credit Used */}
+              <div className="grid grid-cols-2 gap-4 pb-4 border-b border-[var(--divider)]">
+                <div>
+                  <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">Liquid Assets</p>
+                  <p className="font-bold tabular-nums text-base text-[#76ABAE] mt-0.5 privacy-blur">${liquidAssetsTotal.toFixed(2)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">Credit Used</p>
+                  <p className="font-bold tabular-nums text-base text-[#FF5722] mt-0.5 privacy-blur">${creditUsedTotal.toFixed(2)}</p>
+                </div>
+              </div>
+
+              {accounts.length === 0 ? (
+                <div className="py-6 flex flex-col items-start gap-2.5">
+                  <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">No accounts added yet.</p>
+                  <button onClick={() => setShowAccounts(true)} className="px-4 py-1.5 rounded-full font-semibold text-xs bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.98] transition-all">
+                    + Add Account
+                  </button>
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--divider)]">
+                  {accountBalances.slice(0, 6).map(account => {
+                    const isNegative = account.type !== "credit" && account.currentBalance < 0;
+                    return (
+                      <div
+                        key={account.id}
+                        onClick={() => setSelectedAccountId(account.id)}
+                        className="flex items-center justify-between gap-3 py-3 cursor-pointer group"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{
+                            backgroundColor: account.type === "credit" ? "#FF5722" :
+                                           account.type === "investment" ? "#7B6D8D" :
+                                           account.type === "hysa" ? "#76ABAE" :
+                                           account.type === "savings" ? "#4D6D82" : "#76ABAE"
+                          }} />
+                          <span className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium group-hover:text-[#76ABAE] transition-colors truncate">{account.name}</span>
+                          <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] capitalize">{account.type}</span>
+                          {isNegative && <AlertTriangle size={12} className="text-[#FF5722]" />}
+                        </div>
+                        <div className="flex items-center gap-2.5 flex-shrink-0">
+                          <span className="text-sm font-bold tabular-nums privacy-blur" style={{ color: account.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
+                            ${account.currentBalance.toFixed(2)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditAccount(account.id);
+                            }}
+                            aria-label={`Edit ${account.name}`}
+                            className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#76ABAE] transition-colors"
+                          >
+                            <MoreHorizontal size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {accounts.length > 6 && (
+                    <button onClick={() => setShowAccounts(true)} className="w-full py-2.5 text-xs font-semibold text-[#76ABAE] text-left hover:underline">
+                      +{accounts.length - 6} more accounts
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Compact Cash Flow Pace Readout */}
+            <div className="pt-5 border-t border-[var(--divider)] space-y-2.5 text-xs tabular-nums">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Cash Flow Pace
+              </p>
+              <div className="flex items-center justify-between">
+                <span className="text-[#5B6570] dark:text-[#9AA5B1]">Cash Net</span>
+                <span className={`font-bold privacy-blur ${netBalance >= 0 ? "text-[#76ABAE]" : "text-[#FF5722]"}`}>
+                  ${netBalance.toFixed(2)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#5B6570] dark:text-[#9AA5B1]">Daily Rate</span>
+                <span className="font-bold text-[#303841] dark:text-[#EFE8DD] privacy-blur">
+                  ${spendingAnalytics.current.toFixed(2)}/day
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#5B6570] dark:text-[#9AA5B1]">Projected Spend</span>
+                <span className={`font-bold privacy-blur ${spendingAnalytics.projected > spendingAnalytics.totalBudget && spendingAnalytics.totalBudget > 0 ? "text-[#FF5722]" : "text-[#76ABAE]"}`}>
+                  ${spendingAnalytics.projected.toFixed(2)}
+                </span>
+              </div>
+            </div>
+          </aside>
+
+          {/* ── Left Primary Pane: Category Budgets + Transactions Ledger ── */}
+          <div className="lg:col-span-7 xl:col-span-8 lg:order-1 divide-y divide-[var(--divider)]">
           {/* Category Budgets */}
-          <div className="py-6 lg:pl-8">
+          <div className="py-6">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
                 <Target size={16} className="text-[#7B6D8D]" />
@@ -1813,7 +1806,6 @@ export default function BudgetView({
               </div>
             )}
           </div>
-        </div>
 
         {/* ─── UNIFIED TRANSACTIONS LIST ────────────────────────────────────── */}
         <div className="py-6">
@@ -1943,6 +1935,8 @@ export default function BudgetView({
             </div>
           )}
         </div>
+          </div>{/* /Left Primary Pane */}
+        </div>{/* /2-Column Workspace */}
         </>
         )}
       </div>
