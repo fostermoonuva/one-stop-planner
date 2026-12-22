@@ -24,31 +24,42 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: 'Method not allowed. Use POST.' });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return res.status(500).json({
       error: 'GEMINI_API_KEY is not configured in environment variables.',
     });
   }
 
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
   const body = (req.body ?? {}) as CoachRequestBody;
   const messages = Array.isArray(body.messages) ? body.messages : [];
   const snapshot = body.snapshot ?? {};
 
-  if (messages.length === 0) {
-    return res.status(400).json({ error: 'At least one user message is required.' });
-  }
-
-  const contents = messages
-    .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+  // Strictly map roles and drop empty turns
+  const mapped = messages
+    .filter(
+      m =>
+        m &&
+        (m.role === 'user' || m.role === 'assistant') &&
+        typeof m.content === 'string' &&
+        m.content.trim().length > 0
+    )
     .slice(-16)
     .map(m => ({
       role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content.slice(0, 4000) }],
+      parts: [{ text: m.content.trim().slice(0, 4000) }],
     }));
 
-  const systemText = `${SYSTEM_INSTRUCTION_BASE}\n\nAnonymized 30-Day Life Snapshot (JSON):\n${JSON.stringify(snapshot, null, 2)}`;
+  // Gemini requires `contents` to start with a "user" turn
+  const firstUserIdx = mapped.findIndex(turn => turn.role === 'user');
+  const contents = firstUserIdx >= 0 ? mapped.slice(firstUserIdx) : [];
+
+  if (contents.length === 0) {
+    return res.status(400).json({ error: 'At least one non-empty user message is required.' });
+  }
+
+  const systemPrompt = `${SYSTEM_INSTRUCTION_BASE}\n\nAnonymized 30-Day Life Snapshot (JSON):\n${JSON.stringify(snapshot, null, 2)}`;
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
@@ -58,7 +69,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         systemInstruction: {
-          parts: [{ text: systemText }],
+          parts: [{ text: systemPrompt }],
         },
         contents,
         generationConfig: {
@@ -75,11 +86,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (!response.ok) {
-      const errText = await response.text().catch(() => '');
-      console.error('Gemini API error:', response.status, errText);
-      return res.status(response.status).json({
-        error: `AI Coach request failed (${response.status}). Check GEMINI_API_KEY and model settings.`,
-      });
+      const errJson = (await response.json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+      const errMsg = errJson?.error?.message || `Gemini API error (${response.status})`;
+      console.error('Gemini API error:', response.status, errMsg);
+      return res.status(response.status).json({ error: errMsg });
     }
 
     const data = (await response.json()) as {
