@@ -34,6 +34,7 @@ import { estimateWorkoutCalories, resolveWorkoutCalories } from "../lib/calorieE
 import type { SleepLog, WeightLog, HydrationLog } from "../lib/healthTypes";
 import { QuickCaptureModal } from "../components/QuickCaptureModal";
 import { MobileQuickLogSheet } from "../components/MobileQuickLogSheet";
+import { AppTutorialModal } from "../components/AppTutorialModal";
 import type { ParsedQuickCapture } from "../lib/quickCaptureParser";
 import {
   fetchExternalCalendarFeed,
@@ -283,6 +284,9 @@ export interface ActiveWO {
   sport?: SportSessionData;
   caloriesBurned?: number;
   caloriesManual?: boolean;
+  restEndTimestamp?: number | null;
+  restTotalSeconds?: number;
+  restDefaultSeconds?: number;
 }
 export interface TLItem     { id: string; title: string; startMin: number; endMin: number; type: string; color: string; subtitle?: string; done?: boolean; subtaskDone?: number; subtaskTotal?: number; }
 export interface LayItem extends TLItem { col: number; totalCols: number; }
@@ -2264,6 +2268,27 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [mobileQuickLogOpen, setMobileQuickLogOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+
+  const tutorialStorageKey = `osp_tutorial_completed_${userId || "default"}`;
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(tutorialStorageKey) === "true") return;
+    } catch {
+      return;
+    }
+    const timer = window.setTimeout(() => setTutorialOpen(true), 450);
+    return () => window.clearTimeout(timer);
+  }, [tutorialStorageKey]);
+
+  const markTutorialCompleted = () => {
+    try {
+      localStorage.setItem(tutorialStorageKey, "true");
+    } catch {
+      /* ignore */
+    }
+  };
   const [foodModalInitialQuery, setFoodModalInitialQuery] = useState<string | undefined>(undefined);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -3361,6 +3386,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               calMeals={calMeals}
               externalFeedCount={externalCalendarFeeds.length}
               onResetDismissedInsights={handleResetDismissedInsights}
+              onReplayTutorial={() => setTutorialOpen(true)}
               onNavigate={setScreen}
               onSignOut={onSignOut}
             />
@@ -3403,6 +3429,10 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             onCreateCustomStretch={entry => setCustomStretches(prev => [entry, ...prev])}
             onSaveTemplate={handleSaveWorkoutTemplate}
             bodyWeightLbs={bodyWeightLbs ?? undefined}
+            restNotificationsEnabled={appPreferences.restTimerNotifications ?? true}
+            onToggleRestNotifications={next =>
+              handleUpdateAppPreferences({ ...appPreferences, restTimerNotifications: next })
+            }
             onComplete={completeWorkout}
             onCancel={cancelWorkout}
           />
@@ -3446,6 +3476,12 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             categories={categories}
             onConfirm={handleQuickCaptureConfirm}
             onClose={() => setQuickCaptureOpen(false)}
+          />
+        )}
+        {tutorialOpen && (
+          <AppTutorialModal
+            onComplete={markTutorialCompleted}
+            onClose={() => setTutorialOpen(false)}
           />
         )}
         {focusTarget && (

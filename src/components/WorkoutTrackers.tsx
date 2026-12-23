@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   Dumbbell,
   Activity,
@@ -16,6 +16,8 @@ import {
   X,
   Lock,
   Calendar,
+  Bell,
+  BellOff,
 } from "lucide-react";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
 import { CustomTimePicker } from "./ui/CustomTimePicker";
@@ -153,6 +155,67 @@ export function WorkoutTypeSelector({
 
 // ─── 1. Lift Tracker (Shared by Active & Past Modes) ──────────────────────────
 
+const REST_TIMER_STORAGE_KEY = "osp_active_rest_timer";
+
+function playRestCompleteChime(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const playTone = (freq: number, startOffset: number, dur: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      gain.gain.setValueAtTime(0.001, now + startOffset);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + startOffset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + dur + 0.02);
+    };
+    playTone(587.33, 0, 0.22);
+    playTone(880, 0.16, 0.35);
+  } catch {
+    /* ignore audio context errors */
+  }
+}
+
+function fireRestCompleteNotification(): void {
+  try {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const title = "Rest Timer Up";
+    const opts: NotificationOptions = {
+      body: "Time for your next set!",
+      icon: "/Logo.jpeg?v=3",
+      tag: "rest-timer",
+    };
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.ready
+        .then(reg =>
+          reg.showNotification(title, {
+            ...opts,
+            renotify: true,
+          } as NotificationOptions)
+        )
+        .catch(() => {
+          try {
+            new Notification(title, opts);
+          } catch {
+            /* ignore */
+          }
+        });
+    } else {
+      new Notification(title, opts);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 function LiftTracker({
   exercises,
   onChange,
@@ -161,6 +224,7 @@ function LiftTracker({
   onCreateCustomExercise,
   isLive,
   darkSurface = false,
+  onStartRestTimer,
 }: {
   exercises: WExercise[];
   onChange: (next: WExercise[]) => void;
@@ -169,6 +233,7 @@ function LiftTracker({
   onCreateCustomExercise: (entry: LibraryExercise) => void;
   isLive: boolean;
   darkSurface?: boolean;
+  onStartRestTimer?: () => void;
 }) {
   const [pickerOpen, setPickerOpen] = useState(exercises.length === 0);
   const [search, setSearch] = useState("");
@@ -176,18 +241,6 @@ function LiftTracker({
   const [selectedEquipment, setSelectedEquipment] = useState<LiftEquipment>("Barbell");
   const [selectedLaterality, setSelectedLaterality] = useState<LiftLaterality>("both");
   const [newMuscleGroup, setNewMuscleGroup] = useState<MuscleGroup>("Chest");
-
-  // Rest timer (Live Mode)
-  const [restRemaining, setRestRemaining] = useState<number>(0);
-  const [restDuration, setRestDuration] = useState<number>(90);
-
-  useEffect(() => {
-    if (!isLive || restRemaining <= 0) return;
-    const id = window.setInterval(() => {
-      setRestRemaining(prev => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [isLive, restRemaining]);
 
   const combinedLibrary = useMemo(
     () => [...customExercises, ...SEED_LIFT_EXERCISES],
@@ -277,7 +330,7 @@ function LiftTracker({
       )
     );
     if (isLive && isNowDone) {
-      setRestRemaining(restDuration);
+      onStartRestTimer?.();
     }
   };
 
@@ -328,46 +381,6 @@ function LiftTracker({
 
   return (
     <div className="space-y-4">
-      {/* Live Rest Timer Bar */}
-      {isLive && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[#26303D] border border-[var(--divider)]">
-          <div className="flex items-center gap-2">
-            <Timer size={14} className={restRemaining > 0 ? "text-[#FF5722]" : "text-[#76ABAE]"} />
-            <span className="text-xs font-semibold text-[#EFE8DD] tabular-nums">
-              {restRemaining > 0 ? `Rest ${fmtT(restRemaining)}` : "Rest Timer"}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {[60, 90, 120].map(sec => (
-              <button
-                key={sec}
-                type="button"
-                onClick={() => {
-                  setRestDuration(sec);
-                  setRestRemaining(sec);
-                }}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums transition-all ${
-                  restDuration === sec
-                    ? "bg-[#76ABAE]/25 text-[#76ABAE]"
-                    : "bg-[#1B222C] text-[#9AA5B1] hover:text-[#EFE8DD]"
-                }`}
-              >
-                {sec}s
-              </button>
-            ))}
-            {restRemaining > 0 && (
-              <button
-                type="button"
-                onClick={() => setRestRemaining(0)}
-                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[#FF5722]/20 text-[#FF5722]"
-              >
-                Skip
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* Added Lift Exercises */}
       <div className="divide-y divide-[var(--divider)]">
         {exercises.map((ex, exIdx) => {
@@ -1433,6 +1446,8 @@ export function ActiveWorkoutOverlay({
   onCreateCustomStretch,
   onSaveTemplate,
   bodyWeightLbs,
+  restNotificationsEnabled = true,
+  onToggleRestNotifications,
   onComplete,
   onCancel,
 }: {
@@ -1445,28 +1460,182 @@ export function ActiveWorkoutOverlay({
   onCreateCustomStretch: (s: LibraryStretch) => void;
   onSaveTemplate?: (tpl: WorkoutTemplate) => void;
   bodyWeightLbs?: number;
+  restNotificationsEnabled?: boolean;
+  onToggleRestNotifications?: (enabled: boolean) => void;
   onComplete: () => void;
   onCancel: () => void;
 }) {
-  const [, setTick] = useState(0);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [savingTplOpen, setSavingTplOpen] = useState(false);
   const [tplNameDraft, setTplNameDraft] = useState("");
   const [tplSavedToast, setTplSavedToast] = useState(false);
+  const [restPresetMenuOpen, setRestPresetMenuOpen] = useState(false);
+  const [restDoneBanner, setRestDoneBanner] = useState(false);
+  const restNotifiedForRef = useRef<number | null>(null);
+  const restBannerTimerRef = useRef<number | null>(null);
+
+  const [restState, setRestState] = useState<{
+    endTs: number | null;
+    totalSec: number;
+    defaultSec: number;
+  }>(() => {
+    if (activeWorkout.restEndTimestamp) {
+      return {
+        endTs: activeWorkout.restEndTimestamp,
+        totalSec: activeWorkout.restTotalSeconds ?? 90,
+        defaultSec: activeWorkout.restDefaultSeconds ?? 90,
+      };
+    }
+    try {
+      const raw = localStorage.getItem(REST_TIMER_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { endTs?: number | null; totalSec?: number; defaultSec?: number };
+        return {
+          endTs: parsed.endTs ?? null,
+          totalSec: parsed.totalSec ?? 90,
+          defaultSec: parsed.defaultSec ?? 90,
+        };
+      }
+    } catch {
+      /* ignore */
+    }
+    return {
+      endTs: null,
+      totalSec: activeWorkout.restTotalSeconds ?? 90,
+      defaultSec: activeWorkout.restDefaultSeconds ?? 90,
+    };
+  });
+
+  const persistRestState = useCallback(
+    (next: { endTs: number | null; totalSec: number; defaultSec: number }) => {
+      setRestState(next);
+      try {
+        localStorage.setItem(REST_TIMER_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      setActiveWorkout({
+        ...activeWorkout,
+        restEndTimestamp: next.endTs,
+        restTotalSeconds: next.totalSec,
+        restDefaultSeconds: next.defaultSec,
+      });
+    },
+    [activeWorkout, setActiveWorkout]
+  );
+
+  const startRestTimer = useCallback(
+    (durationSec?: number) => {
+      const sec = durationSec ?? restState.defaultSec ?? 90;
+      const endTs = Date.now() + sec * 1000;
+      restNotifiedForRef.current = null;
+      setRestDoneBanner(false);
+      setRestPresetMenuOpen(false);
+      setNowMs(Date.now());
+      persistRestState({ endTs, totalSec: sec, defaultSec: sec });
+    },
+    [restState.defaultSec, persistRestState]
+  );
+
+  const extendRestTimer = useCallback(
+    (extraSec: number) => {
+      if (!restState.endTs) return;
+      const baseEnd = Math.max(Date.now(), restState.endTs);
+      const nextEnd = baseEnd + extraSec * 1000;
+      restNotifiedForRef.current = null;
+      setNowMs(Date.now());
+      persistRestState({
+        endTs: nextEnd,
+        totalSec: restState.totalSec + extraSec,
+        defaultSec: restState.defaultSec,
+      });
+    },
+    [restState, persistRestState]
+  );
+
+  const skipRestTimer = useCallback(() => {
+    restNotifiedForRef.current = null;
+    setRestDoneBanner(false);
+    persistRestState({
+      endTs: null,
+      totalSec: restState.totalSec,
+      defaultSec: restState.defaultSec,
+    });
+  }, [restState, persistRestState]);
 
   const isPaused = Boolean(activeWorkout.pausedAt);
+  const hasActiveRest = restState.endTs !== null;
 
   useEffect(() => {
-    if (isPaused) return;
-    const id = window.setInterval(() => setTick(t => t + 1), 1000);
-    return () => window.clearInterval(id);
-  }, [isPaused]);
+    if (isPaused && !hasActiveRest) return;
+    const intervalMs = hasActiveRest ? 250 : 1000;
+    const id = window.setInterval(() => setNowMs(Date.now()), intervalMs);
+    const snap = () => setNowMs(Date.now());
+    document.addEventListener("visibilitychange", snap);
+    window.addEventListener("focus", snap);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", snap);
+      window.removeEventListener("focus", snap);
+    };
+  }, [isPaused, hasActiveRest]);
+
+  const restRemainingSec =
+    restState.endTs !== null ? Math.max(0, Math.ceil((restState.endTs - nowMs) / 1000)) : 0;
+  const restProgressPct =
+    restState.endTs !== null && restState.totalSec > 0
+      ? Math.max(0, Math.min(100, (restRemainingSec / restState.totalSec) * 100))
+      : 0;
+
+  useEffect(() => {
+    if (restState.endTs === null) return;
+    if (nowMs < restState.endTs) return;
+    if (restNotifiedForRef.current === restState.endTs) return;
+    restNotifiedForRef.current = restState.endTs;
+
+    if (restNotificationsEnabled) {
+      playRestCompleteChime();
+      try {
+        navigator.vibrate?.([150, 80, 150]);
+      } catch {
+        /* ignore */
+      }
+      fireRestCompleteNotification();
+    }
+
+    setRestDoneBanner(true);
+    if (restBannerTimerRef.current) window.clearTimeout(restBannerTimerRef.current);
+    restBannerTimerRef.current = window.setTimeout(() => setRestDoneBanner(false), 4000);
+
+    try {
+      localStorage.setItem(
+        REST_TIMER_STORAGE_KEY,
+        JSON.stringify({ endTs: null, totalSec: restState.totalSec, defaultSec: restState.defaultSec })
+      );
+    } catch {
+      /* ignore */
+    }
+    setRestState(prev => ({ ...prev, endTs: null }));
+    setActiveWorkout({
+      ...activeWorkout,
+      restEndTimestamp: null,
+      restTotalSeconds: restState.totalSec,
+      restDefaultSeconds: restState.defaultSec,
+    });
+  }, [nowMs, restState, restNotificationsEnabled, activeWorkout, setActiveWorkout]);
+
+  useEffect(() => {
+    return () => {
+      if (restBannerTimerRef.current) window.clearTimeout(restBannerTimerRef.current);
+    };
+  }, []);
 
   const startedMs = new Date(activeWorkout.startedAt).getTime();
   const pausedOffsetMs = activeWorkout.accumulatedPausedMs ?? 0;
   const effectiveNowMs = activeWorkout.pausedAt
     ? new Date(activeWorkout.pausedAt).getTime()
-    : Date.now();
+    : nowMs;
   const elapsedSecs = Math.max(0, Math.floor((effectiveNowMs - startedMs - pausedOffsetMs) / 1000));
   const durationMin = Math.max(1, Math.round(elapsedSecs / 60));
 
@@ -1524,9 +1693,9 @@ export function ActiveWorkoutOverlay({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#151B23] text-[#EFE8DD]">
-      {/* Header: Locked Date & Start Time + Ticking Elapsed Clock + Pause/Resume */}
-      <div className="px-5 pt-8 pb-4 flex-shrink-0 border-b border-[var(--divider)]">
-        <div className="flex items-start justify-between gap-3">
+      {/* Sticky Top Header: Total Workout Time + Rest Timer Side-by-Side */}
+      <div className="sticky top-0 z-30 bg-[#151B23]/92 backdrop-blur-md px-4 sm:px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 flex-shrink-0 border-b border-[var(--divider)]">
+        <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-1">
               <span
@@ -1545,33 +1714,130 @@ export function ActiveWorkoutOverlay({
             <input
               value={activeWorkout.name}
               onChange={e => setActiveWorkout({ ...activeWorkout, name: e.target.value })}
-              className="bg-transparent text-[#EFE8DD] font-bold tracking-tight leading-tight outline-none w-full text-xl"
+              className="bg-transparent text-[#EFE8DD] font-bold tracking-tight leading-tight outline-none w-full text-lg sm:text-xl"
             />
-            <div className="inline-flex items-center gap-1.5 mt-1.5 text-xs text-[#9AA5B1] tabular-nums">
+            <div className="inline-flex items-center gap-1.5 mt-1 text-[11px] text-[#9AA5B1] tabular-nums">
               <Lock size={11} className="text-[#76ABAE]" />
               <span>
-                Started {MF[startDateObj.getMonth()].slice(0, 3)} {startDateObj.getDate()} · {m2d(t2m(startHHMM))} (locked)
+                Started {MF[startDateObj.getMonth()].slice(0, 3)} {startDateObj.getDate()} · {m2d(t2m(startHHMM))}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            {onToggleRestNotifications && (
+              <button
+                type="button"
+                onClick={() => onToggleRestNotifications(!restNotificationsEnabled)}
+                aria-label={restNotificationsEnabled ? "Mute rest timer alerts" : "Unmute rest timer alerts"}
+                title={restNotificationsEnabled ? "Rest alerts on" : "Rest alerts muted"}
+                className={`w-9 h-9 rounded-xl flex items-center justify-center border transition-all active:scale-95 ${
+                  restNotificationsEnabled
+                    ? "bg-[#26303D] border-[var(--divider)] text-[#76ABAE]"
+                    : "bg-[#26303D]/60 border-[var(--divider)] text-[#9AA5B1]"
+                }`}
+              >
+                {restNotificationsEnabled ? <Bell size={15} /> : <BellOff size={15} />}
+              </button>
+            )}
             <button
               type="button"
               onClick={togglePause}
-              className="w-10 h-10 rounded-2xl flex items-center justify-center bg-[#26303D] border border-[var(--divider)] text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.96] transition-all"
+              className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#26303D] border border-[var(--divider)] text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.96] transition-all"
               aria-label={isPaused ? "Resume timer" : "Pause timer"}
             >
-              {isPaused ? <Play size={16} className="text-[#76ABAE]" /> : <Pause size={16} />}
+              {isPaused ? <Play size={15} className="text-[#76ABAE]" /> : <Pause size={15} />}
             </button>
-            <div className="rounded-2xl px-3.5 py-2 text-center bg-[#26303D] border border-[var(--divider)]">
-              <p className="font-mono font-bold leading-none tabular-nums text-[#FF5722] text-lg">
-                {fmtT(elapsedSecs)}
-              </p>
-              <p className="text-[10px] font-semibold text-[#9AA5B1] mt-1">elapsed</p>
-            </div>
           </div>
         </div>
+
+        {/* Total Workout Time + Rest Timer Bar (Single Source of Truth) */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#26303D] border border-[var(--divider)]">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#9AA5B1]">Total</span>
+            <span className="font-mono font-bold text-sm leading-none tabular-nums text-[#EFE8DD]">
+              {fmtT(elapsedSecs)}
+            </span>
+          </div>
+
+          {restState.endTs !== null ? (
+            <div className="flex items-center gap-1.5">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FF5722]/20 border border-[#FF5722]/45 text-[#FF5722]">
+                <Timer size={13} />
+                <span className="font-mono font-bold text-sm leading-none tabular-nums">
+                  Rest {fmtT(restRemainingSec)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => extendRestTimer(30)}
+                className="px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-[#26303D] border border-[var(--divider)] text-[#EFE8DD] active:scale-95 transition-transform tabular-nums"
+              >
+                +30s
+              </button>
+              <button
+                type="button"
+                onClick={skipRestTimer}
+                className="px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-[#FF5722]/15 text-[#FF5722] active:scale-95 transition-transform"
+              >
+                Skip
+              </button>
+            </div>
+          ) : restDoneBanner ? (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#76ABAE]/25 border border-[#76ABAE]/50 text-[#76ABAE] text-xs font-bold animate-pulse">
+              <Check size={13} />
+              Rest complete — next set!
+            </div>
+          ) : (
+            <div className="relative flex items-center gap-1.5">
+              {restPresetMenuOpen ? (
+                <div className="flex items-center gap-1">
+                  {[60, 90, 120].map(sec => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => startRestTimer(sec)}
+                      className={`px-2.5 py-1.5 rounded-full text-[11px] font-bold tabular-nums border transition-all active:scale-95 ${
+                        restState.defaultSec === sec
+                          ? "bg-[#76ABAE]/25 border-[#76ABAE]/50 text-[#76ABAE]"
+                          : "bg-[#26303D] border-[var(--divider)] text-[#EFE8DD]"
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setRestPresetMenuOpen(false)}
+                    className="w-7 h-7 rounded-full flex items-center justify-center bg-[#26303D] text-[#9AA5B1]"
+                    aria-label="Close rest presets"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setRestPresetMenuOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#26303D] border border-[var(--divider)] text-xs font-semibold text-[#76ABAE] hover:border-[#76ABAE] active:scale-95 transition-all tabular-nums"
+                >
+                  <Timer size={13} />
+                  Rest {restState.defaultSec}s
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Thin Rest Countdown Progress Bar Along Bottom Edge of Sticky Header */}
+        {restState.endTs !== null && (
+          <div className="absolute left-0 right-0 bottom-0 h-[3px] bg-[#26303D]">
+            <div
+              className="h-full bg-[#FF5722] transition-[width] duration-200 ease-linear"
+              style={{ width: `${restProgressPct}%` }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Scrollable Modality Body */}
@@ -1585,6 +1851,7 @@ export function ActiveWorkoutOverlay({
             onCreateCustomExercise={onCreateCustomExercise}
             isLive={true}
             darkSurface={true}
+            onStartRestTimer={() => startRestTimer()}
           />
         )}
 

@@ -20,6 +20,7 @@ export interface AppPreferences {
   quietHoursEnabled: boolean;
   quietHoursStart: string;
   quietHoursEnd: string;
+  restTimerNotifications: boolean;
 }
 
 export const APP_PREFERENCES_KEY = "osp_app_preferences";
@@ -37,6 +38,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   quietHoursEnabled: false,
   quietHoursStart: "22:00",
   quietHoursEnd: "07:00",
+  restTimerNotifications: true,
 };
 
 export const CURRENCY_META: Record<CurrencyPref, { symbol: string; label: string }> = {

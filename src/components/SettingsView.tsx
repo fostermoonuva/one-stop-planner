@@ -93,6 +93,7 @@ export interface SettingsViewProps {
   calMeals?: CalMeal[];
   externalFeedCount?: number;
   onResetDismissedInsights?: () => void;
+  onReplayTutorial?: () => void;
   onNavigate?: (s: Screen) => void;
   onSignOut: () => void;
 }
@@ -187,6 +188,7 @@ export function SettingsView({
   calMeals = [],
   externalFeedCount = 0,
   onResetDismissedInsights,
+  onReplayTutorial,
   onNavigate,
   onSignOut,
 }: SettingsViewProps) {
@@ -207,6 +209,7 @@ export function SettingsView({
     quietHoursEnabled: false,
     quietHoursStart: "22:00",
     quietHoursEnd: "07:00",
+    restTimerNotifications: true,
   };
   const updatePref = (patch: Partial<AppPreferences>) => {
     if (onUpdateAppPreferences) {
@@ -1462,6 +1465,23 @@ export function SettingsView({
                 </p>
               )}
 
+              {/* Rest Timer Notifications */}
+              <div className="pt-4 border-t border-[var(--divider)] flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                    Rest Timer Notifications
+                  </p>
+                  <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">
+                    Notify me when my active workout rest timer finishes
+                  </p>
+                </div>
+                <ToggleSwitch
+                  checked={prefs.restTimerNotifications ?? true}
+                  onChange={next => updatePref({ restTimerNotifications: next })}
+                  label="Rest Timer Notifications"
+                />
+              </div>
+
               {/* Quiet Hours */}
               <div className="pt-4 border-t border-[var(--divider)] space-y-3">
                 <div className="flex items-center justify-between gap-4">
@@ -1691,6 +1711,24 @@ export function SettingsView({
                   className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE]"
                 >
                   <Download size={13} className="text-[#E67E5A]" /> Nutrition Log (.csv)
+                </button>
+              </div>
+
+              <div className="pt-5 border-t border-[var(--divider)] flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold text-[#303841] dark:text-[#EFE8DD]">
+                    App Tutorial / Feature Tour
+                  </p>
+                  <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] mt-0.5">
+                    Replay the guided Web or Mobile walkthrough anytime without affecting your data
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onReplayTutorial?.()}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-xs bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.98] transition-all"
+                >
+                  Replay Tutorial
                 </button>
               </div>
 
