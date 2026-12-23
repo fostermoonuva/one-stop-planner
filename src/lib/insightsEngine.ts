@@ -59,6 +59,7 @@ export interface TimeWindow {
   endMin: number;
   durationMin: number;
   label: string;
+  reason?: string;
 }
 
 export interface DailyWindowsResult {
@@ -70,6 +71,8 @@ export interface DailyWindowsResult {
   bestLunchWindow: TimeWindow | null;
   firstEventStartMin: number | null;
   firstEventTitle: string | null;
+  workoutLoggedToday?: boolean;
+  preferredWorkoutStartMin?: number | null;
 }
 
 export interface CrossDomainTrend {
@@ -125,6 +128,7 @@ export interface DailyBriefResult {
   subline: string;
   loadRating: LoadRating;
   workoutWindow: TimeWindow | null;
+  workoutLoggedToday: boolean;
   lunchWindow: TimeWindow | null;
   // Morning specific
   workoutStreakDays: number;
@@ -503,13 +507,83 @@ function avg(nums: number[]): number {
   return nums.reduce((a, b) => a + b, 0) / nums.length;
 }
 
-// ─── A. Schedule Gap-Finder ───────────────────────────────────────────────────
+// ─── A. Schedule Gap-Finder & Habit-Aware Workout Recommender ─────────────────
 
-export function findDailyWindows(calEvents: CalEvent[], dateStr: string): DailyWindowsResult {
-  const DAY_START = 7 * 60;  // 07:00
-  const DAY_END = 20 * 60;   // 20:00
-  const LUNCH_START = 11 * 60 + 30; // 11:30
-  const LUNCH_END = 14 * 60;        // 14:00
+function ceilToNext15Min(mins: number): number {
+  return Math.ceil(mins / 15) * 15;
+}
+
+function roundToNearest15Min(mins: number): number {
+  return Math.round(mins / 15) * 15;
+}
+
+function computeWeightedMedian(entries: { value: number; weight: number }[]): number | null {
+  if (entries.length === 0) return null;
+  const sorted = [...entries].sort((a, b) => a.value - b.value);
+  const totalWeight = sorted.reduce((s, e) => s + e.weight, 0);
+  const half = totalWeight / 2;
+  let acc = 0;
+  for (const e of sorted) {
+    acc += e.weight;
+    if (acc >= half) return e.value;
+  }
+  return sorted[sorted.length - 1].value;
+}
+
+export function getPreferredWorkoutStartMinutes(
+  calWorkouts: CalWorkout[],
+  refDate = new Date(),
+  lookbackDays = 60
+): { preferredStartMin: number | null; sampleCount: number } {
+  const refDay = new Date(refDate);
+  refDay.setHours(0, 0, 0, 0);
+  const refStr = toDateKey(refDay);
+  const cutoffStr = toDateKey(shiftDate(refDay, -lookbackDays));
+  const targetDow = refDay.getDay();
+
+  const entries: { value: number; weight: number }[] = [];
+  for (const w of calWorkouts) {
+    if (!w.date || !w.startTime || !w.startTime.includes(":")) continue;
+    if (w.date < cutoffStr || w.date > refStr) continue;
+    const mins = timeToMinutes(w.startTime);
+    if (mins < 4 * 60 || mins > 23 * 60) continue;
+    const wDow = parseDateKey(w.date).getDay();
+    entries.push({ value: mins, weight: wDow === targetDow ? 2 : 1 });
+  }
+
+  if (entries.length < 3) {
+    return { preferredStartMin: null, sampleCount: entries.length };
+  }
+
+  const median = computeWeightedMedian(entries);
+  return {
+    preferredStartMin: median !== null ? roundToNearest15Min(median) : null,
+    sampleCount: entries.length,
+  };
+}
+
+export function findDailyWindows(
+  calEvents: CalEvent[],
+  dateStr: string,
+  options: {
+    now?: Date;
+    calTasks?: CalTask[];
+    calWorkouts?: CalWorkout[];
+  } = {}
+): DailyWindowsResult {
+  const DEFAULT_DAY_START = 7 * 60;  // 07:00
+  const DAY_END = 21 * 60;           // 21:00 (9:00 PM)
+  const LUNCH_START = 11 * 60 + 30;  // 11:30
+  const LUNCH_END = 14 * 60;         // 14:00
+  const TARGET_WORKOUT_MIN = 120;    // 2-hour block (workout + cleanup)
+  const MIN_FALLBACK_MIN = 60;       // Fallback if no 2-hour gap remains
+
+  const now = options.now ?? new Date();
+  const isTodayTarget = dateStr === toDateKey(now);
+  const nowTotalMin = now.getHours() * 60 + now.getMinutes();
+  const DAY_START = isTodayTarget
+    ? Math.max(DEFAULT_DAY_START, ceilToNext15Min(nowTotalMin))
+    : DEFAULT_DAY_START;
 
   const d = parseDateKey(dateStr);
   const dow = d.getDay();
@@ -517,20 +591,31 @@ export function findDailyWindows(calEvents: CalEvent[], dateStr: string): DailyW
     e => !(e as { isHoliday?: boolean }).isHoliday && eventAppliesOnDate(e, dateStr, dow)
   );
 
-  const timedBlocks = eventsOnDay
+  const eventBlocks = eventsOnDay
     .filter(e => !e.allDay && Boolean(e.startTime))
     .map(e => {
       const start = timeToMinutes(e.startTime);
       const rawEnd = e.endTime ? timeToMinutes(e.endTime) : start + 60;
       const end = rawEnd > start ? rawEnd : start + 60;
       return { title: e.title, start, end };
-    })
-    .sort((a, b) => a.start - b.start);
+    });
 
-  const firstTimed = timedBlocks[0] ?? null;
+  // Include time-blocked (timed, unfinished) tasks as busy blocks for gap scanning only
+  const taskBlocks = (options.calTasks ?? [])
+    .filter(t => !t.done && Boolean(t.dueTime) && taskAppliesOnDate(t, dateStr, dow))
+    .map(t => {
+      const start = timeToMinutes(t.dueTime);
+      const dur = Math.max(15, t.durationMinutes ?? 30);
+      return { title: t.title, start, end: start + dur };
+    });
 
-  // Merge busy blocks within [07:00, 20:00]
-  const clamped = timedBlocks
+  const timedEventSorted = [...eventBlocks].sort((a, b) => a.start - b.start);
+  const firstTimed = timedEventSorted[0] ?? null;
+
+  const allBusyBlocks = [...eventBlocks, ...taskBlocks].sort((a, b) => a.start - b.start);
+
+  // Merge busy blocks within [DAY_START, DAY_END]
+  const clamped = allBusyBlocks
     .map(b => ({
       start: Math.max(DAY_START, b.start),
       end: Math.min(DAY_END, b.end),
@@ -559,8 +644,67 @@ export function findDailyWindows(calEvents: CalEvent[], dateStr: string): DailyW
     openGaps.push(formatWindow(cursor, DAY_END));
   }
 
-  // Best Workout Window: First open gap >= 60 minutes
-  const bestWorkoutWindow = openGaps.find(g => g.durationMin >= 60) ?? null;
+  const calWorkouts = options.calWorkouts ?? [];
+  const workoutLoggedToday = calWorkouts.some(w => w.date === dateStr);
+  const { preferredStartMin } = getPreferredWorkoutStartMinutes(calWorkouts, d);
+
+  // Best Workout Window: Habit-aware 2-hour block (fallback >= 60m)
+  let bestWorkoutWindow: TimeWindow | null = null;
+  if (!workoutLoggedToday) {
+    const twoHourGaps = openGaps.filter(g => g.durationMin >= TARGET_WORKOUT_MIN);
+    const candidateGaps =
+      twoHourGaps.length > 0
+        ? twoHourGaps
+        : openGaps.filter(g => g.durationMin >= MIN_FALLBACK_MIN);
+
+    if (candidateGaps.length > 0) {
+      if (preferredStartMin !== null) {
+        const preferredLabel = formatMinutes(preferredStartMin);
+        const scored = candidateGaps.map(gap => {
+          const blockLen = Math.min(TARGET_WORKOUT_MIN, gap.durationMin);
+          let start: number;
+          let exactMatch = false;
+          if (preferredStartMin >= gap.startMin && preferredStartMin <= gap.endMin - blockLen) {
+            // Gap comfortably covers usual start time
+            start = preferredStartMin;
+            exactMatch = true;
+          } else if (gap.endMin - blockLen < preferredStartMin) {
+            // Gap is earlier than usual time → anchor block to end of gap
+            start = gap.endMin - blockLen;
+          } else {
+            // Gap is later than usual time → anchor block to start of gap
+            start = gap.startMin;
+          }
+          const end = start + blockLen;
+          const dist = Math.abs(start - preferredStartMin);
+          const isExactish = exactMatch || dist <= 30;
+          const reason = isExactish
+            ? `Matches your usual ~${preferredLabel} routine`
+            : blockLen >= TARGET_WORKOUT_MIN
+            ? `Closest 2-hr slot to your usual ~${preferredLabel} routine`
+            : `Closest open slot to your usual ~${preferredLabel} routine`;
+          return { start, end, dist, reason };
+        });
+
+        scored.sort((a, b) => a.dist - b.dist || a.start - b.start);
+        const best = scored[0];
+        bestWorkoutWindow = {
+          ...formatWindow(best.start, best.end),
+          reason: best.reason,
+        };
+      } else {
+        const firstGap = candidateGaps[0];
+        const blockLen = Math.min(TARGET_WORKOUT_MIN, firstGap.durationMin);
+        bestWorkoutWindow = {
+          ...formatWindow(firstGap.startMin, firstGap.startMin + blockLen),
+          reason:
+            blockLen >= TARGET_WORKOUT_MIN
+              ? "Next 2-hr open slot today"
+              : "Next open slot today",
+        };
+      }
+    }
+  }
 
   // Best Lunch Window: >= 30m overlap with 11:30–14:00
   let bestLunchWindow: TimeWindow | null = null;
@@ -582,6 +726,8 @@ export function findDailyWindows(calEvents: CalEvent[], dateStr: string): DailyW
     bestLunchWindow,
     firstEventStartMin: firstTimed ? firstTimed.start : null,
     firstEventTitle: firstTimed ? firstTimed.title : null,
+    workoutLoggedToday,
+    preferredWorkoutStartMin: preferredStartMin,
   };
 }
 
@@ -1192,8 +1338,16 @@ export function getDailyBrief(
   const tomorrow = shiftDate(today, 1);
   const tomorrowStr = toDateKey(tomorrow);
 
-  const todayWindows = findDailyWindows(dataset.calEvents, todayStr);
-  const tomorrowWindows = findDailyWindows(dataset.calEvents, tomorrowStr);
+  const todayWindows = findDailyWindows(dataset.calEvents, todayStr, {
+    now,
+    calTasks: dataset.calTasks,
+    calWorkouts: dataset.calWorkouts,
+  });
+  const tomorrowWindows = findDailyWindows(dataset.calEvents, tomorrowStr, {
+    now,
+    calTasks: dataset.calTasks,
+    calWorkouts: dataset.calWorkouts,
+  });
 
   // Fitness cadence
   const { streak: workoutStreakDays, daysSinceLast: daysSinceLastWorkout } =
@@ -1257,12 +1411,7 @@ export function getDailyBrief(
     .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
 
   const nextRemainingEvent = remainingEventsToday[0] ?? null;
-  const remainingOpenWorkoutWindow =
-    !workoutToday &&
-    todayWindows.bestWorkoutWindow &&
-    todayWindows.bestWorkoutWindow.endMin > totalMins + 30
-      ? todayWindows.bestWorkoutWindow
-      : null;
+  const remainingOpenWorkoutWindow = !workoutToday ? todayWindows.bestWorkoutWindow : null;
 
   // Tasks, habits & spend today
   const todaysTasks = dataset.calTasks.filter(t => taskAppliesOnDate(t, todayStr, todayDow));
@@ -1304,12 +1453,12 @@ export function getDailyBrief(
       dismissible: false,
     });
   }
-  if (!workoutToday && todayWindows.bestWorkoutWindow && todayWindows.bestWorkoutWindow.endMin > totalMins + 45) {
+  if (!workoutToday && todayWindows.bestWorkoutWindow) {
     middayItems.push({
       id: "midday-workout-window",
       kind: "workout",
-      title: `Open training slot: ${todayWindows.bestWorkoutWindow.label}`,
-      detail: `${todayWindows.bestWorkoutWindow.durationMin}m gap available on a ${todayWindows.loadRating.toLowerCase()} schedule.`,
+      title: `Workout window: ${todayWindows.bestWorkoutWindow.label}`,
+      detail: todayWindows.bestWorkoutWindow.reason ?? `${todayWindows.bestWorkoutWindow.durationMin}m gap available on a ${todayWindows.loadRating.toLowerCase()} schedule.`,
       metricBadge: `${todayWindows.bestWorkoutWindow.durationMin}m open`,
       dismissible: false,
     });
@@ -1338,9 +1487,11 @@ export function getDailyBrief(
       : daysSinceLastWorkout !== null
       ? `${daysSinceLastWorkout}d since last workout`
       : "Ready for a fresh workout block";
-    const windowPart = todayWindows.bestWorkoutWindow
+    const windowPart = workoutToday
+      ? "Workout logged today"
+      : todayWindows.bestWorkoutWindow
       ? `Workout window ${todayWindows.bestWorkoutWindow.label}`
-      : "Schedule packed";
+      : "Schedule packed for the rest of today";
     const flexHint = flexGoalNudges[0]?.title ?? null;
     headline = `Morning Brief · ${todayWindows.loadRating} Day (${todayWindows.eventCount} event${todayWindows.eventCount === 1 ? "" : "s"})`;
     subline = [
@@ -1377,6 +1528,7 @@ export function getDailyBrief(
     subline,
     loadRating: todayWindows.loadRating,
     workoutWindow: todayWindows.bestWorkoutWindow,
+    workoutLoggedToday: workoutToday,
     lunchWindow: todayWindows.bestLunchWindow,
     workoutStreakDays,
     daysSinceLastWorkout,

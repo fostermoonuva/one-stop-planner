@@ -652,9 +652,27 @@ export default function ExecutiveCommandCenter({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Workout Window</p>
-                  <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums mt-0.5">
-                    {dailyBrief.workoutWindow ? dailyBrief.workoutWindow.label : "Schedule full"}
-                  </p>
+                  {dailyBrief.workoutLoggedToday ? (
+                    <p className="text-xs font-semibold text-[#76ABAE] mt-0.5 flex items-center gap-1">
+                      <Check size={12} className="flex-shrink-0" />
+                      Workout logged today
+                    </p>
+                  ) : dailyBrief.workoutWindow ? (
+                    <>
+                      <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums mt-0.5">
+                        {dailyBrief.workoutWindow.label}
+                      </p>
+                      {dailyBrief.workoutWindow.reason && (
+                        <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] mt-0.5 truncate" title={dailyBrief.workoutWindow.reason}>
+                          {dailyBrief.workoutWindow.reason}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] mt-0.5">
+                      Schedule packed today
+                    </p>
+                  )}
                 </div>
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Lunch Window</p>
@@ -713,13 +731,29 @@ export default function ExecutiveCommandCenter({
                     <p className="truncate">
                       {dailyBrief.middaySummary.remaining.tasksOpen} open task{dailyBrief.middaySummary.remaining.tasksOpen === 1 ? "" : "s"} · {dailyBrief.middaySummary.remaining.habitsLeft} habit{dailyBrief.middaySummary.remaining.habitsLeft === 1 ? "" : "s"} · {dailyBrief.middaySummary.remaining.proteinLeft}g protein / {dailyBrief.middaySummary.remaining.caloriesLeft} cal left
                     </p>
-                    <p className="truncate text-[#303841] dark:text-[#EFE8DD] font-medium">
-                      {dailyBrief.middaySummary.remaining.openWorkoutWindow
-                        ? `Open workout slot: ${dailyBrief.middaySummary.remaining.openWorkoutWindow.label}`
-                        : dailyBrief.middaySummary.remaining.nextEventLabel
-                        ? `Next: ${dailyBrief.middaySummary.remaining.nextEventLabel}`
-                        : "Clear schedule ahead"}
-                    </p>
+                    {dailyBrief.workoutLoggedToday ? (
+                      <p className="flex items-center gap-1.5 text-[#76ABAE] font-medium">
+                        <Check size={12} className="flex-shrink-0" />
+                        Workout logged today
+                      </p>
+                    ) : dailyBrief.middaySummary.remaining.openWorkoutWindow ? (
+                      <div className="space-y-0.5">
+                        <p className="truncate text-[#303841] dark:text-[#EFE8DD] font-medium">
+                          Workout window: {dailyBrief.middaySummary.remaining.openWorkoutWindow.label}
+                        </p>
+                        {dailyBrief.middaySummary.remaining.openWorkoutWindow.reason && (
+                          <p className="truncate text-[10px] text-[#5B6570] dark:text-[#9AA5B1]">
+                            {dailyBrief.middaySummary.remaining.openWorkoutWindow.reason}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="truncate text-[#303841] dark:text-[#EFE8DD] font-medium">
+                        {dailyBrief.middaySummary.remaining.nextEventLabel
+                          ? `Next: ${dailyBrief.middaySummary.remaining.nextEventLabel}`
+                          : "Schedule packed for the rest of today"}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
