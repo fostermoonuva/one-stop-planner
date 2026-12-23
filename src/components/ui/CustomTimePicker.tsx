@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { Clock } from "lucide-react";
+import { Clock, ChevronDown } from "lucide-react";
+import { loadAppPreferences } from "../../lib/appPreferences";
 
 export interface CustomTimePickerProps {
   value: string; // HH:mm (24-hour) or ""
@@ -13,378 +14,283 @@ export interface CustomTimePickerProps {
   className?: string;
 }
 
-const HOURS_12 = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-const MINUTES_STEP_5 = Array.from({ length: 12 }, (_, i) => i * 5);
-
-function parseTime24(str: string): { hour12: number; minute: number; period: "AM" | "PM" } {
-  if (!str || !/^\d{1,2}:\d{2}$/.test(str)) {
-    return { hour12: 12, minute: 0, period: "PM" };
+function getTimeFormat(): "12h" | "24h" {
+  try {
+    return loadAppPreferences().timeFormat;
+  } catch {
+    return "12h";
   }
-  const [hRaw, mRaw] = str.split(":").map(Number);
-  const h24 = Math.max(0, Math.min(23, isNaN(hRaw) ? 12 : hRaw));
-  const minute = Math.max(0, Math.min(59, isNaN(mRaw) ? 0 : mRaw));
-  const period: "AM" | "PM" = h24 >= 12 ? "PM" : "AM";
-  const hour12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return { hour12, minute, period };
 }
 
-function toTime24(hour12: number, minute: number, period: "AM" | "PM"): string {
-  const clampedH = Math.max(1, Math.min(12, hour12));
-  const clampedM = Math.max(0, Math.min(59, minute));
-  let h24 = clampedH % 12;
-  if (period === "PM") h24 += 12;
-  return `${String(h24).padStart(2, "0")}:${String(clampedM).padStart(2, "0")}`;
-}
-
-function formatReadableTime(str: string): string {
+function formatTime24(str: string, fmt: "12h" | "24h"): string {
   if (!str || !/^\d{1,2}:\d{2}$/.test(str)) return "";
-  const { hour12, minute, period } = parseTime24(str);
-  return `${hour12}:${String(minute).padStart(2, "0")} ${period}`;
+  const [hRaw, mRaw] = str.split(":").map(Number);
+  const h24 = Math.max(0, Math.min(23, isNaN(hRaw) ? 0 : hRaw));
+  const m = Math.max(0, Math.min(59, isNaN(mRaw) ? 0 : mRaw));
+  if (fmt === "24h") {
+    return `${String(h24).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+  const period = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+/**
+ * Flexible parser for typed times:
+ * "6:30 pm", "630pm", "18:30", "7:15 AM", "9am", "12", "1730"
+ * Returns normalized "HH:mm" (24-hour) or null if invalid.
+ */
+function parseFlexibleTime(input: string): string | null {
+  const raw = input.trim().toLowerCase().replace(/\s+/g, "");
+  if (!raw) return "";
+
+  const ampmMatch = raw.match(/(am|pm|a|p)$/);
+  const period = ampmMatch
+    ? ampmMatch[1].startsWith("p")
+      ? "pm"
+      : "am"
+    : null;
+  const numPart = ampmMatch ? raw.slice(0, -ampmMatch[0].length) : raw;
+
+  let h = 0;
+  let m = 0;
+
+  if (numPart.includes(":")) {
+    const [hStr, mStr] = numPart.split(":");
+    if (!/^\d{1,2}$/.test(hStr) || !/^\d{1,2}$/.test(mStr)) return null;
+    h = Number(hStr);
+    m = Number(mStr);
+  } else if (/^\d{3,4}$/.test(numPart)) {
+    const padded = numPart.padStart(4, "0");
+    h = Number(padded.slice(0, 2));
+    m = Number(padded.slice(2, 4));
+  } else if (/^\d{1,2}$/.test(numPart)) {
+    h = Number(numPart);
+    m = 0;
+  } else {
+    return null;
+  }
+
+  if (m < 0 || m > 59) return null;
+
+  if (period) {
+    if (h < 1 || h > 12) return null;
+    if (period === "am") h = h === 12 ? 0 : h;
+    else h = h === 12 ? 12 : h + 12;
+  } else if (h < 0 || h > 23) {
+    return null;
+  }
+
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
 export function CustomTimePicker({
   value,
   onChange,
   label,
-  placeholder = "Select time",
+  placeholder = "e.g. 6:30 PM",
   disabled = false,
   clearable = false,
   compact = false,
   className = "",
 }: CustomTimePickerProps) {
+  const timeFmt = useMemo(() => getTimeFormat(), []);
   const [open, setOpen] = useState(false);
-  const initial = parseTime24(value);
-  const [hour12, setHour12] = useState<number>(initial.hour12);
-  const [minute, setMinute] = useState<number>(initial.minute);
-  const [period, setPeriod] = useState<"AM" | "PM">(initial.period);
-  const [exactMinInput, setExactMinInput] = useState<string>(
-    String(initial.minute).padStart(2, "0")
-  );
-  const [coords, setCoords] = useState<{
-    top: number;
-    left: number;
-    isMobile: boolean;
-  }>({ top: 0, left: 0, isMobile: false });
+  const [draft, setDraft] = useState<string>(() => formatTime24(value, timeFmt));
+  const [coords, setCoords] = useState<{ top: number; left: number; width: number }>({
+    top: 0,
+    left: 0,
+    width: 180,
+  });
 
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (value) {
-      const parsed = parseTime24(value);
-      setHour12(parsed.hour12);
-      setMinute(parsed.minute);
-      setPeriod(parsed.period);
-      setExactMinInput(String(parsed.minute).padStart(2, "0"));
+    setDraft(formatTime24(value, timeFmt));
+  }, [value, timeFmt]);
+
+  // 30-minute time slots across full 24h day
+  const timeSlots = useMemo(() => {
+    const slots: { value: string; label: string }[] = [];
+    for (let h = 0; h < 24; h++) {
+      for (const m of [0, 30]) {
+        const val = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+        slots.push({ value: val, label: formatTime24(val, timeFmt) });
+      }
     }
-  }, [value]);
+    return slots;
+  }, [timeFmt]);
 
   const updatePosition = useCallback(() => {
-    if (typeof window === "undefined") return;
-    const isMobile = window.innerWidth < 640;
-    if (isMobile || !triggerRef.current) {
-      setCoords({ top: 0, left: 0, isMobile });
-      return;
-    }
-
-    const rect = triggerRef.current.getBoundingClientRect();
-    const popW = 280;
-    const popH = 310;
+    if (!containerRef.current || typeof window === "undefined") return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const popH = 240;
+    const width = Math.max(170, Math.min(240, rect.width));
     const spaceBelow = window.innerHeight - rect.bottom;
-    const spaceAbove = rect.top;
-
-    let top = rect.bottom + 6;
-    if (spaceBelow < popH && spaceAbove > spaceBelow) {
-      top = Math.max(12, rect.top - popH - 6);
-    } else if (top + popH > window.innerHeight - 12) {
-      top = Math.max(12, window.innerHeight - popH - 12);
+    let top = rect.bottom + 4;
+    if (spaceBelow < popH && rect.top > spaceBelow) {
+      top = Math.max(8, rect.top - popH - 4);
     }
-
     let left = rect.left;
-    if (left + popW > window.innerWidth - 12) {
-      left = Math.max(12, window.innerWidth - popW - 12);
+    if (left + width > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - width - 8);
     }
-    if (left < 12) left = 12;
-
-    setCoords({ top, left, isMobile: false });
+    setCoords({ top, left, width });
   }, []);
 
   useEffect(() => {
     if (!open) return;
     updatePosition();
-
-    const onKeyDown = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    const onResizeOrScroll = () => updatePosition();
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
         popoverRef.current &&
         !popoverRef.current.contains(target) &&
-        triggerRef.current &&
-        !triggerRef.current.contains(target)
+        containerRef.current &&
+        !containerRef.current.contains(target)
       ) {
         setOpen(false);
       }
     };
-
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("resize", onResizeOrScroll);
-    window.addEventListener("scroll", onResizeOrScroll, true);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
     document.addEventListener("mousedown", onMouseDown);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("resize", onResizeOrScroll);
-      window.removeEventListener("scroll", onResizeOrScroll, true);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
       document.removeEventListener("mousedown", onMouseDown);
     };
   }, [open, updatePosition]);
 
-  const applyTime = (nextH: number, nextM: number, nextP: "AM" | "PM") => {
-    setHour12(nextH);
-    setMinute(nextM);
-    setPeriod(nextP);
-    setExactMinInput(String(nextM).padStart(2, "0"));
-    onChange(toTime24(nextH, nextM, nextP));
+  const commitDraft = () => {
+    if (!draft.trim()) {
+      if (clearable) onChange("");
+      else setDraft(formatTime24(value, timeFmt));
+      return;
+    }
+    const parsed = parseFlexibleTime(draft);
+    if (parsed !== null) {
+      onChange(parsed);
+      setDraft(formatTime24(parsed, timeFmt));
+    } else {
+      // Revert to last valid value
+      setDraft(formatTime24(value, timeFmt));
+    }
   };
 
-  const handleSetNow = () => {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, "0");
-    const mm = String(now.getMinutes()).padStart(2, "0");
-    const str = `${hh}:${mm}`;
-    const parsed = parseTime24(str);
-    setHour12(parsed.hour12);
-    setMinute(parsed.minute);
-    setPeriod(parsed.period);
-    setExactMinInput(mm);
-    onChange(str);
-  };
-
-  const formatted = formatReadableTime(value);
-
-  const popoverNode = open ? (
-    <div
-      className={
-        coords.isMobile
-          ? "fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]"
-          : "fixed inset-0 z-[120] pointer-events-none"
-      }
-      onClick={() => {
-        if (coords.isMobile) setOpen(false);
-      }}
-    >
-      <div
-        ref={popoverRef}
-        onClick={e => e.stopPropagation()}
-        style={
-          coords.isMobile
-            ? undefined
-            : { position: "fixed", top: coords.top, left: coords.left, width: 280 }
-        }
-        className={[
-          "pointer-events-auto rounded-2xl border border-[var(--divider)] shadow-2xl p-4 select-none",
-          "bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]",
-          coords.isMobile ? "w-full max-w-[300px] animate-modal-pop" : "animate-modal-pop",
-        ].join(" ")}
-      >
-        {/* Header Preview */}
-        <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[var(--divider)]">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-            Select Time
-          </span>
-          <span className="text-sm font-bold tabular-nums text-[#303841] dark:text-[#EFE8DD]">
-            {hour12}:{String(minute).padStart(2, "0")} {period}
-          </span>
-        </div>
-
-        {/* 3-Column Selector: Hour | Minute | AM/PM */}
-        <div className="grid grid-cols-3 gap-2">
-          {/* Hours */}
-          <div className="space-y-1">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-center text-[#5B6570] dark:text-[#9AA5B1]">
-              Hour
-            </p>
-            <div
-              className="h-44 overflow-y-auto space-y-1 pr-0.5"
-              style={{ scrollbarWidth: "none" }}
-            >
-              {HOURS_12.map(h => {
-                const active = hour12 === h && Boolean(value || open);
+  const popoverNode =
+    open && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            ref={popoverRef}
+            style={{
+              position: "fixed",
+              top: coords.top,
+              left: coords.left,
+              width: coords.width,
+              zIndex: 140,
+            }}
+            className="rounded-xl border border-[#D6CEC2] dark:border-white/15 bg-white dark:bg-[#141A22] shadow-xl overflow-hidden"
+          >
+            <div className="max-h-56 overflow-y-auto py-1 divide-y divide-black/5 dark:divide-white/5">
+              {timeSlots.map(slot => {
+                const selected = slot.value === value;
                 return (
                   <button
-                    key={h}
+                    key={slot.value}
                     type="button"
-                    onClick={() => applyTime(h, minute, period)}
-                    className={[
-                      "w-full py-1.5 rounded-full text-xs font-semibold tabular-nums transition-colors",
-                      active
-                        ? "bg-[#76ABAE] text-white"
-                        : "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD] hover:bg-[#E5DDD0] dark:hover:bg-[#303841]",
-                    ].join(" ")}
+                    onMouseDown={e => {
+                      e.preventDefault();
+                      onChange(slot.value);
+                      setDraft(slot.label);
+                      setOpen(false);
+                    }}
+                    className={`w-full text-left px-3 py-1.5 text-xs font-medium tabular-nums transition-colors ${
+                      selected
+                        ? "bg-[#76ABAE]/20 text-[#76ABAE] font-bold"
+                        : "text-[#1C2421] dark:text-[#F3F4F6] hover:bg-[#EFE8DD] dark:hover:bg-[#26303D]"
+                    }`}
                   >
-                    {h}
+                    {slot.label}
                   </button>
                 );
               })}
             </div>
-          </div>
-
-          {/* Minutes */}
-          <div className="space-y-1">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-center text-[#5B6570] dark:text-[#9AA5B1]">
-              Min
-            </p>
-            <div
-              className="h-36 overflow-y-auto space-y-1 pr-0.5"
-              style={{ scrollbarWidth: "none" }}
-            >
-              {MINUTES_STEP_5.map(m => {
-                const active = minute === m;
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => applyTime(hour12, m, period)}
-                    className={[
-                      "w-full py-1.5 rounded-full text-xs font-semibold tabular-nums transition-colors",
-                      active
-                        ? "bg-[#76ABAE] text-white"
-                        : "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD] hover:bg-[#E5DDD0] dark:hover:bg-[#303841]",
-                    ].join(" ")}
-                  >
-                    :{String(m).padStart(2, "0")}
-                  </button>
-                );
-              })}
-            </div>
-            {/* Direct numeric minute input for exact :07 / :42 */}
-            <input
-              type="number"
-              min={0}
-              max={59}
-              aria-label="Exact minute"
-              value={exactMinInput}
-              onChange={e => {
-                const raw = e.target.value;
-                setExactMinInput(raw);
-                const parsed = Number(raw);
-                if (raw !== "" && !isNaN(parsed) && parsed >= 0 && parsed <= 59) {
-                  setMinute(parsed);
-                  onChange(toTime24(hour12, parsed, period));
-                }
-              }}
-              onBlur={() => setExactMinInput(String(minute).padStart(2, "0"))}
-              placeholder=":00"
-              className="w-full rounded-full px-2 py-1 text-center text-[11px] font-semibold tabular-nums bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] outline-none focus:border-[#76ABAE]"
-            />
-          </div>
-
-          {/* Period AM / PM */}
-          <div className="space-y-1">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-center text-[#5B6570] dark:text-[#9AA5B1]">
-              Period
-            </p>
-            <div className="space-y-1.5 pt-1">
-              {(["AM", "PM"] as const).map(p => {
-                const active = period === p;
-                return (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => applyTime(hour12, minute, p)}
-                    className={[
-                      "w-full py-2.5 rounded-full text-xs font-bold transition-colors border",
-                      active
-                        ? "bg-[#FF5722] border-[#FF5722] text-white"
-                        : "bg-[#F7F3EC] dark:bg-[#26303D] border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]",
-                    ].join(" ")}
-                  >
-                    {p}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="mt-3 pt-2.5 border-t border-[var(--divider)] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleSetNow}
-              className="px-3 py-1 rounded-full text-xs font-semibold bg-[#76ABAE]/18 text-[#76ABAE] hover:bg-[#76ABAE]/28 transition-colors"
-            >
-              Now
-            </button>
             {clearable && value && (
               <button
                 type="button"
-                onClick={() => {
+                onMouseDown={e => {
+                  e.preventDefault();
                   onChange("");
+                  setDraft("");
                   setOpen(false);
                 }}
-                className="px-2.5 py-1 rounded-full text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722] transition-colors"
+                className="w-full py-1.5 text-[11px] font-semibold text-[#FF5722] border-t border-[#D6CEC2] dark:border-white/15 hover:bg-[#FF5722]/10"
               >
                 Clear
               </button>
             )}
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (!value) onChange(toTime24(hour12, minute, period));
-              setOpen(false);
-            }}
-            className="px-4 py-1 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white transition-colors"
-          >
-            Done
-          </button>
-        </div>
-      </div>
-    </div>
-  ) : null;
+          </div>,
+          document.body
+        )
+      : null;
 
   return (
     <div className={className}>
       {label && (
-        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+        <label className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] block mb-1">
           {label}
-        </p>
+        </label>
       )}
-      <button
-        ref={triggerRef}
-        type="button"
-        disabled={disabled}
-        onClick={() => {
-          if (!disabled) setOpen(o => !o);
-        }}
-        className={[
-          "w-full flex items-center justify-between gap-2 text-left border border-[var(--divider)] transition-all duration-150 outline-none",
-          "bg-[#F7F3EC] dark:bg-[#26303D] hover:border-[#76ABAE]/70 focus:border-[#76ABAE]",
-          compact ? "rounded-full px-3 py-1.5 text-xs font-semibold" : "rounded-xl px-3.5 py-2.5 text-sm",
-          disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer",
-        ].join(" ")}
+      <div
+        ref={containerRef}
+        className={`flex items-center rounded-lg border transition-colors bg-white text-[#1C2421] border-[#D6CEC2] focus-within:border-[#76ABAE] dark:bg-[#141A22] dark:text-[#F3F4F6] dark:border-white/15 dark:focus-within:border-[#76ABAE] ${
+          disabled ? "opacity-50 pointer-events-none" : ""
+        }`}
       >
-        <span
-          className={[
-            "truncate tabular-nums",
-            formatted
-              ? "text-[#303841] dark:text-[#EFE8DD]"
-              : "text-[#5B6570]/70 dark:text-[#9AA5B1]/70",
-          ].join(" ")}
-        >
-          {formatted || placeholder}
-        </span>
-        <Clock
-          size={compact ? 12 : 14}
-          className="text-[#5B6570] dark:text-[#9AA5B1] flex-shrink-0"
+        <Clock size={compact ? 12 : 14} className="ml-2.5 text-[#5B6570] dark:text-[#9AA5B1] flex-shrink-0" />
+        <input
+          type="text"
+          value={draft}
+          disabled={disabled}
+          placeholder={placeholder}
+          onChange={e => setDraft(e.target.value)}
+          onFocus={() => setOpen(true)}
+          onBlur={commitDraft}
+          onKeyDown={e => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitDraft();
+              setOpen(false);
+            } else if (e.key === "Escape") {
+              setOpen(false);
+            }
+          }}
+          className={`flex-1 min-w-0 bg-transparent outline-none tabular-nums font-medium caret-[#FF5722] text-[#1C2421] dark:text-[#F3F4F6] placeholder:text-[#5B6570]/60 dark:placeholder:text-[#9AA5B1]/60 ${
+            compact ? "px-2 py-1.5 text-xs" : "px-2.5 py-2 text-sm"
+          }`}
         />
-      </button>
-
-      {typeof document !== "undefined" && popoverNode ? createPortal(popoverNode, document.body) : popoverNode}
+        <button
+          type="button"
+          tabIndex={-1}
+          disabled={disabled}
+          onMouseDown={e => {
+            e.preventDefault();
+            setOpen(o => !o);
+          }}
+          aria-label="Toggle time options"
+          className="px-2 py-2 text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] flex-shrink-0"
+        >
+          <ChevronDown size={compact ? 12 : 14} />
+        </button>
+      </div>
+      {popoverNode}
     </div>
   );
 }

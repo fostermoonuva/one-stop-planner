@@ -2014,17 +2014,60 @@ export function PastWorkoutModal({
             </div>
           </div>
 
-          <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-[#EFE8DD]/70 dark:bg-[#1B222C] border border-[var(--divider)]">
-            <span className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1]">
-              Calculated Duration
-            </span>
-            <span
-              className={`text-xs font-bold tabular-nums ${
-                isValidDuration ? "text-[#76ABAE]" : "text-[#FF5722]"
-              }`}
-            >
-              {isValidDuration ? `${calculatedDuration} min` : "End time must be after start time"}
-            </span>
+          {/* Hybrid Type-or-Select Duration */}
+          <div className="p-3.5 rounded-xl bg-[#EFE8DD]/70 dark:bg-[#1B222C] border border-[var(--divider)] space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Duration (min)
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={600}
+                  value={calculatedDuration > 0 ? calculatedDuration : ""}
+                  onChange={e => {
+                    const mins = Math.max(1, Math.min(600, Math.round(Number(e.target.value) || 0)));
+                    if (mins > 0) {
+                      const nextEnd = Math.min(23 * 60 + 59, startMin + mins);
+                      const hh = String(Math.floor(nextEnd / 60)).padStart(2, "0");
+                      const mm = String(nextEnd % 60).padStart(2, "0");
+                      setEndTime(`${hh}:${mm}`);
+                    }
+                  }}
+                  placeholder="45"
+                  className="w-20 rounded-lg px-2.5 py-1.5 text-sm font-bold text-center tabular-nums outline-none border bg-white text-[#1C2421] border-[#D6CEC2] focus:border-[#76ABAE] dark:bg-[#141A22] dark:text-[#F3F4F6] dark:border-white/15 caret-[#FF5722] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                />
+                <span className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1]">min</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[15, 30, 45, 60, 75, 90].map(preset => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    const nextEnd = Math.min(23 * 60 + 59, startMin + preset);
+                    const hh = String(Math.floor(nextEnd / 60)).padStart(2, "0");
+                    const mm = String(nextEnd % 60).padStart(2, "0");
+                    setEndTime(`${hh}:${mm}`);
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums border transition-colors ${
+                    calculatedDuration === preset
+                      ? "bg-[#76ABAE]/20 border-[#76ABAE] text-[#76ABAE]"
+                      : "bg-white dark:bg-[#141A22] border-[#D6CEC2] dark:border-white/15 text-[#5B6570] dark:text-[#9AA5B1] hover:border-[#76ABAE]"
+                  }`}
+                >
+                  {preset}m
+                </button>
+              ))}
+            </div>
+            {!isValidDuration && (
+              <p className="text-[11px] font-semibold text-[#FF5722]">
+                End time must be after start time
+              </p>
+            )}
           </div>
 
           {/* Load from Template (when logging a new past workout) */}

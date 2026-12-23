@@ -46,11 +46,11 @@ export const DEFAULT_BODY_PROFILE: BodyProfile = {
 export const DEFAULT_KCAL_PER_DRINK = 120;
 
 export const ACTIVITY_META: Record<ActivityLevel, { label: string; multiplier: number; hint: string }> = {
-  sedentary:   { label: "Sedentary",   multiplier: 1.2,   hint: "Desk job, little exercise" },
-  light:       { label: "Light",       multiplier: 1.375, hint: "1–3 workouts/week" },
-  moderate:    { label: "Moderate",    multiplier: 1.55,  hint: "3–5 workouts/week" },
-  active:      { label: "Active",      multiplier: 1.725, hint: "6–7 workouts/week" },
-  very_active: { label: "Very Active", multiplier: 1.9,   hint: "Hard training / physical job" },
+  sedentary:   { label: "Sedentary",         multiplier: 1.2,   hint: "Desk job, little exercise" },
+  light:       { label: "Light (1–3d/wk)",   multiplier: 1.375, hint: "1–3 workouts/week" },
+  moderate:    { label: "Moderate (3–5d/wk)",multiplier: 1.55,  hint: "3–5 workouts/week" },
+  active:      { label: "Active (6–7d/wk)",  multiplier: 1.725, hint: "6–7 workouts/week" },
+  very_active: { label: "Very Active",       multiplier: 1.9,   hint: "Hard training / physical job" },
 };
 
 export const ALCOHOL_KEYWORDS = [
