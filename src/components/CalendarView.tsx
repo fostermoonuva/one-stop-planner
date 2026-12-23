@@ -14,15 +14,22 @@ import {
   Upload,
   Trash2,
   Timer,
+  CreditCard,
+  Target,
+  PanelRightClose,
+  PanelRightOpen,
 } from "lucide-react";
 import type { ExternalCalendarFeed } from "../lib/icsParser";
 import { TimeBlockPopover } from "./TimeBlockPopover";
 import type { FocusSessionTarget } from "./FocusTimerBar";
+import type { Account, BudgetTransaction } from "./BudgetView";
 import type {
   CalEvent,
+  CalGoal,
   CalTask,
   CalWorkout,
   DetailKind,
+  GoalLog,
   Group,
   ModalKind,
 } from "../app/App";
@@ -33,6 +40,8 @@ import {
   DS,
   gColor,
   gName,
+  goalApplies,
+  isFlexibleWeeklyGoal,
   isToday,
   m2d,
   MF,
@@ -74,6 +83,12 @@ export interface CalendarViewProps {
   onToggleUSHolidays?: (next: boolean) => void;
   includeHolidayObservances?: boolean;
   onToggleHolidayObservances?: (next: boolean) => void;
+  calGoals?: CalGoal[];
+  goalLogs?: GoalLog[];
+  onToggleGoalLog?: (goalId: string, date: Date) => void;
+  accounts?: Account[];
+  budgetTransactions?: BudgetTransaction[];
+  onOpenBudget?: () => void;
 }
 
 type WorkloadLevel = "light" | "moderate" | "busy" | null;
@@ -246,8 +261,58 @@ export function CalendarView({
   onToggleUSHolidays,
   includeHolidayObservances = true,
   onToggleHolidayObservances,
+  calGoals = [],
+  goalLogs = [],
+  onToggleGoalLog,
+  accounts = [],
+  budgetTransactions = [],
+  onOpenBudget,
 }: CalendarViewProps) {
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
+  const [layerFilter, setLayerFilter] = useState<"all" | "events" | "goals" | "workouts" | "bills">("all");
+  const [upcomingOpen, setUpcomingOpen] = useState(true);
+  const showEventsLayer = layerFilter === "all" || layerFilter === "events";
+  const showGoalsLayer = layerFilter === "all" || layerFilter === "goals";
+  const showWorkoutsLayer = layerFilter === "all" || layerFilter === "workouts";
+  const showBillsLayer = layerFilter === "all" || layerFilter === "bills";
+
+  const getGoalsForDate = (d: Date, key: string) => {
+    const items: { goal: CalGoal; done: boolean; isMissed: boolean; isFlex: boolean }[] = [];
+    const pastDay = key < dKey(todayDate());
+    for (const g of calGoals) {
+      if ((g.goalType ?? "habit") !== "habit") continue;
+      const done = goalLogs.some(l => l.goalId === g.id && l.date === key);
+      const isFlex = isFlexibleWeeklyGoal(g);
+      if (isFlex) {
+        // Flexible weekly goals ONLY appear on dates where actually completed
+        if (done) items.push({ goal: g, done: true, isMissed: false, isFlex: true });
+      } else if (goalApplies(g, d)) {
+        items.push({ goal: g, done, isMissed: !done && pastDay, isFlex: false });
+      }
+    }
+    return items;
+  };
+
+  const getBillsForDate = (d: Date) => {
+    const y = d.getFullYear();
+    const m = d.getMonth();
+    const maxD = new Date(y, m + 1, 0).getDate();
+    const monthPrefix = `${y}-${String(m + 1).padStart(2, "0")}`;
+    const bills: { account: Account; paid: boolean }[] = [];
+    for (const acc of accounts) {
+      if (acc.type !== "credit" || !acc.paymentDueDay) continue;
+      const clamped = Math.max(1, Math.min(maxD, acc.paymentDueDay));
+      if (d.getDate() !== clamped) continue;
+      const paid = budgetTransactions.some(
+        t =>
+          t.type === "credit_payment" &&
+          t.date.startsWith(monthPrefix) &&
+          (t.toAccountId === acc.id || t.accountId === acc.id)
+      );
+      bills.push({ account: acc, paid });
+    }
+    return bills;
+  };
   const [timeBlockTaskTarget, setTimeBlockTaskTarget] = useState<CalTask | null>(null);
   const [extLabel, setExtLabel] = useState("");
   const [extUrl, setExtUrl] = useState("");
@@ -897,6 +962,48 @@ export function CalendarView({
         </div>
       </div>
 
+      {/* ═══ UNIFIED LAYER FILTER CHIPS ═══ */}
+      <div className="px-4 md:px-2 pb-2.5 flex-shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--divider)]">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ["all", "All"],
+              ["events", "Events & Tasks"],
+              ["goals", "Goals"],
+              ["workouts", "Workouts"],
+              ["bills", "Bills"],
+            ] as const
+          ).map(([id, lbl]) => {
+            const active = layerFilter === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setLayerFilter(id)}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                  active
+                    ? "bg-[#76ABAE]/20 border-[#76ABAE] text-[#76ABAE]"
+                    : "bg-[#F7F3EC] dark:bg-[#26303D] border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+                }`}
+              >
+                {lbl}
+              </button>
+            );
+          })}
+        </div>
+
+        {viewMode === "month" && (
+          <button
+            type="button"
+            onClick={() => setUpcomingOpen(o => !o)}
+            className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+          >
+            {upcomingOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
+            {upcomingOpen ? "Hide Upcoming" : "Show Upcoming"}
+          </button>
+        )}
+      </div>
+
       {/* ═══ MAIN VIEW BODY ═══ */}
       <div
         key={viewMode}
@@ -905,8 +1012,8 @@ export function CalendarView({
       >
         {/* ─── MONTH VIEW ─── */}
         {viewMode === "month" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--divider)]">
-            <div className="lg:col-span-8 py-5 lg:pr-7">
+          <div className={`grid grid-cols-1 ${upcomingOpen ? "lg:grid-cols-12 lg:divide-x divide-[var(--divider)]" : ""} divide-y lg:divide-y-0`}>
+            <div className={`${upcomingOpen ? "lg:col-span-9 lg:pr-6" : "w-full"} py-5`}>
               <div className="grid grid-cols-7 pb-2 border-b border-[var(--divider)]">
                 {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, i) => (
                   <div
@@ -923,18 +1030,21 @@ export function CalendarView({
                     return (
                       <div
                         key={i}
-                        className="min-h-[68px] md:min-h-[82px] border-r border-b border-[var(--divider)]"
+                        className="min-h-[82px] md:min-h-[108px] lg:min-h-[126px] border-r border-b border-[var(--divider)]"
                       />
                     );
                   }
                   const d = new Date(year, month, day);
                   const dayKey = dKey(d);
-                  const dayEvList = monthEventsByDay.get(dayKey) ?? [];
+                  const dayEvList = showEventsLayer ? (monthEventsByDay.get(dayKey) ?? []) : [];
                   const dayAllDayEv = dayEvList.filter(ev => ev.allDay || !ev.startTime);
                   const dayTimedCount = dayEvList.length - dayAllDayEv.length;
+                  const dayWorkoutsList = showWorkoutsLayer ? calWorkouts.filter(w => w.date === dayKey) : [];
+                  const dayGoalsList = showGoalsLayer ? getGoalsForDate(d, dayKey) : [];
+                  const dayBillsList = showBillsLayer ? getBillsForDate(d) : [];
                   const isSel = dayKey === dKey(selectedDate);
                   const isTod = isToday(d);
-                  const info = getDayWorkload(d, calEvents, calTasks, dayEvList);
+                  const info = getDayWorkload(d, calEvents, calTasks, monthEventsByDay.get(dayKey) ?? []);
                   const isPast = dayKey < todayStr;
                   return (
                     <button
@@ -942,64 +1052,108 @@ export function CalendarView({
                       type="button"
                       onClick={() => openDayViewFor(d)}
                       className={[
-                        "relative min-h-[68px] md:min-h-[82px] p-1.5 flex flex-col items-center justify-center border-r border-b border-[var(--divider)] transition-all duration-150 active:scale-[0.97] hover:bg-[#F7F3EC] dark:hover:bg-[#26303D]",
+                        "relative min-h-[82px] md:min-h-[108px] lg:min-h-[126px] p-1.5 flex flex-col items-stretch justify-start border-r border-b border-[var(--divider)] transition-all duration-150 active:scale-[0.98] hover:bg-[#F7F3EC] dark:hover:bg-[#26303D] text-left",
                         isTod ? "bg-[#76ABAE]/12" : "",
                         isSel && !isTod ? "ring-1 ring-inset ring-[#FF5722]/75" : "",
                         isSel && isTod ? "ring-1 ring-inset ring-[#76ABAE]" : "",
                       ].join(" ")}
                     >
-                      <span
-                        className={[
-                          "absolute top-1.5 right-1.5 leading-none text-xs tabular-nums",
-                          isTod
-                            ? "px-1.5 py-0.5 rounded-full bg-[#76ABAE] text-white font-bold"
-                            : isSel
-                            ? "font-bold text-[#FF5722]"
-                            : isPast
-                            ? "text-[#5B6570]/55 dark:text-[#9AA5B1]/55"
-                            : "font-medium text-[#303841] dark:text-[#EFE8DD]",
-                        ].join(" ")}
-                      >
-                        {day}
-                      </span>
+                      <div className="flex items-center justify-between w-full mb-1">
+                        {info.color ? (
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: info.color }}
+                            title={info.label ? `${info.label} (${info.totalHours.toFixed(1)}h)` : undefined}
+                          />
+                        ) : <span />}
+                        <span
+                          className={[
+                            "leading-none text-xs tabular-nums",
+                            isTod
+                              ? "px-1.5 py-0.5 rounded-full bg-[#76ABAE] text-white font-bold"
+                              : isSel
+                              ? "font-bold text-[#FF5722]"
+                              : isPast
+                              ? "text-[#5B6570]/55 dark:text-[#9AA5B1]/55"
+                              : "font-medium text-[#303841] dark:text-[#EFE8DD]",
+                          ].join(" ")}
+                        >
+                          {day}
+                        </span>
+                      </div>
 
-                      <div className="flex flex-col items-center justify-center gap-1 mt-4 w-full max-w-full overflow-hidden">
+                      <div className="flex flex-col gap-0.5 w-full overflow-hidden">
                         {dayAllDayEv.slice(0, 2).map(ev => {
-                          const c = gColor(groups, ev.groupId);
+                          const c = ev.isHoliday ? (ev.holidayCategory === "federal" ? "#D99B43" : "#76ABAE") : gColor(groups, ev.groupId);
                           return (
                             <span
                               key={`ad-${ev.id}-${dayKey}`}
-                              className="w-full text-[9px] font-semibold px-1.5 py-0.5 rounded-full leading-tight truncate text-center"
+                              className="w-full text-[9px] font-semibold px-1.5 py-0.5 rounded leading-tight truncate"
                               style={{ backgroundColor: `${c}22`, color: c }}
                             >
                               {ev.title}
                             </span>
                           );
                         })}
-                        {dayAllDayEv.length > 2 && (
-                          <span className="text-[9px] font-semibold text-[#5B6570] dark:text-[#9AA5B1]">
-                            +{dayAllDayEv.length - 2} more
+                        {dayBillsList.slice(0, 1).map(({ account, paid }) => (
+                          <span
+                            key={`bill-${account.id}-${dayKey}`}
+                            onClick={e => {
+                              e.stopPropagation();
+                              onOpenBudget?.();
+                            }}
+                            className="w-full inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded leading-tight truncate"
+                            style={{
+                              backgroundColor: paid ? "rgba(118,171,174,0.18)" : "rgba(217,155,67,0.20)",
+                              color: paid ? "#76ABAE" : "#D99B43",
+                            }}
+                          >
+                            <CreditCard size={8} className="flex-shrink-0" />
+                            <span className="truncate">Due: {account.name}</span>
                           </span>
-                        )}
+                        ))}
+                        {dayWorkoutsList.slice(0, 1).map(w => (
+                          <span
+                            key={`wo-${w.id}`}
+                            onClick={e => {
+                              e.stopPropagation();
+                              onOpenDetail("workout", w.id);
+                            }}
+                            className="w-full inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded leading-tight truncate bg-[#FF5722]/15 text-[#FF5722]"
+                          >
+                            <Dumbbell size={8} className="flex-shrink-0" />
+                            <span className="truncate">{w.name}</span>
+                          </span>
+                        ))}
+                        {dayGoalsList.slice(0, 1).map(({ goal, done, isMissed }) => (
+                          <span
+                            key={`gl-${goal.id}-${dayKey}`}
+                            onClick={e => {
+                              if (onToggleGoalLog) {
+                                e.stopPropagation();
+                                onToggleGoalLog(goal.id, d);
+                              }
+                            }}
+                            className="w-full inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded leading-tight truncate"
+                            style={{
+                              backgroundColor: done
+                                ? "rgba(123,109,141,0.22)"
+                                : isMissed
+                                ? "rgba(230,126,90,0.16)"
+                                : "rgba(123,109,141,0.10)",
+                              color: done ? "#7B6D8D" : isMissed ? "#E67E5A" : "#7B6D8D",
+                            }}
+                          >
+                            <Target size={8} className="flex-shrink-0" />
+                            <span className="truncate">{goal.title}</span>
+                          </span>
+                        ))}
                         {dayTimedCount > 0 && (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full leading-tight bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] tabular-nums truncate max-w-full">
-                            {dayTimedCount} Event{dayTimedCount !== 1 ? "s" : ""}
+                          <span className="text-[9px] font-semibold text-[#5B6570] dark:text-[#9AA5B1] tabular-nums px-1">
+                            {dayTimedCount} event{dayTimedCount !== 1 ? "s" : ""}
+                            {info.totalTasks > 0 ? ` · ${info.totalTasks}t` : ""}
                           </span>
                         )}
-                        <div className="flex items-center gap-1">
-                          {info.color && (
-                            <span
-                              className="w-2 h-2 rounded-full"
-                              style={{ backgroundColor: info.color }}
-                              title={info.label ? `${info.label} (${info.totalHours.toFixed(1)}h)` : undefined}
-                            />
-                          )}
-                          {info.totalTasks > 0 && (
-                            <span className="text-[10px] font-medium text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
-                              {info.totalTasks}t
-                            </span>
-                          )}
-                        </div>
                       </div>
                     </button>
                   );
@@ -1007,8 +1161,9 @@ export function CalendarView({
               </div>
             </div>
 
-            {/* Upcoming Events & Tasks Agenda */}
-            <div className="lg:col-span-4 py-5 lg:pl-7">
+            {/* Collapsible Upcoming Events & Tasks Rail */}
+            {upcomingOpen && (
+            <div className="lg:col-span-3 py-5 lg:pl-6">
               <p className="mb-4 text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 Upcoming Events & Tasks
               </p>
@@ -1052,6 +1207,7 @@ export function CalendarView({
                 </div>
               )}
             </div>
+            )}
           </div>
         )}
 

@@ -3162,6 +3162,12 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               onToggleUSHolidays={setShowUSHolidays}
               includeHolidayObservances={includeHolidayObservances}
               onToggleHolidayObservances={setIncludeHolidayObservances}
+              calGoals={calGoals}
+              goalLogs={goalLogs}
+              onToggleGoalLog={toggleGoalLog}
+              accounts={accounts}
+              budgetTransactions={budgetTransactions}
+              onOpenBudget={() => setScreen("budget")}
             />
           )}
           {screen === "goals" && (

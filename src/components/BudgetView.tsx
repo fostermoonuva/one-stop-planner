@@ -23,6 +23,7 @@ export interface Account {
   currentBalance: number;
   creditLimit?: number;
   creditUtilizationAlertThreshold?: number;
+  paymentDueDay?: number; // 1–31
 }
 
 export interface Category {
@@ -99,6 +100,7 @@ export interface BudgetMetadata {
   expectedTaxByMonth?: Record<string, number>;
   expectedInvestByMonth?: Record<string, number>;
   includePreviousSurplusByMonth?: Record<string, boolean>;
+  includePreviousDeficitByMonth?: Record<string, boolean>;
 }
 
 export interface SurplusCarryover {
@@ -465,6 +467,7 @@ export default function BudgetView({
     type: Account["type"];
     balanceInput: string;
     creditLimitInput: string;
+    paymentDueDayInput: string;
     creditUtilizationAlertThreshold?: number;
   } | null>(null);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
@@ -491,6 +494,7 @@ export default function BudgetView({
   const [newAccountType, setNewAccountType] = useState<Account["type"]>("checking");
   const [newAccountBalance, setNewAccountBalance] = useState("");
   const [newAccountCreditLimit, setNewAccountCreditLimit] = useState("");
+  const [newAccountPaymentDueDay, setNewAccountPaymentDueDay] = useState("");
 
   // Add Transaction Step Navigation
   const [newTransactionStep, setNewTransactionStep] = useState<1 | 2>(1);
@@ -709,6 +713,7 @@ export default function BudgetView({
       expectedTax: budgetMetadata?.expectedTaxByMonth?.[currentMonthKey] ?? 0,
       expectedInvest: budgetMetadata?.expectedInvestByMonth?.[currentMonthKey] ?? 0,
       includePrevSurplus: Boolean(budgetMetadata?.includePreviousSurplusByMonth?.[currentMonthKey]),
+      includePrevDeficit: Boolean(budgetMetadata?.includePreviousDeficitByMonth?.[currentMonthKey]),
     };
   }, [budgetMetadata, currentMonthKey]);
 
@@ -717,6 +722,7 @@ export default function BudgetView({
     expectedTax: number;
     expectedInvest: number;
     includePrevSurplus: boolean;
+    includePrevDeficit: boolean;
   }>) => {
     const base: BudgetMetadata = budgetMetadata ?? {
       lastUpdatedByMonth: {},
@@ -741,21 +747,38 @@ export default function BudgetView({
         ...(base.includePreviousSurplusByMonth ?? {}),
         ...(patch.includePrevSurplus !== undefined ? { [currentMonthKey]: patch.includePrevSurplus } : {}),
       },
+      includePreviousDeficitByMonth: {
+        ...(base.includePreviousDeficitByMonth ?? {}),
+        ...(patch.includePrevDeficit !== undefined ? { [currentMonthKey]: patch.includePrevDeficit } : {}),
+      },
     };
     onUpdateBudgetMetadata(next);
   };
 
-  // Previous month actual net surplus for optional rollover toggle
-  const prevMonthActualSurplus = useMemo(() => {
+  // Previous month actual net surplus or deficit for optional rollover toggles
+  const { prevMonthActualSurplus, prevMonthActualDeficit } = useMemo(() => {
     const prevDate = new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1);
     const prevKey = getMonthKey(prevDate);
     const prevTxs = getMonthTransactions(transactions, prevKey);
     const pInc = prevTxs.filter(t => t.type === "income").reduce((s, t) => s + t.amount, 0);
     const pExp = prevTxs.filter(t => t.type === "expense").reduce((s, t) => s + t.amount, 0);
-    const pInv = prevTxs
-      .filter(t => t.type === "transfer" && t.toAccountId && accounts.find(a => a.id === t.toAccountId)?.type === "investment")
+    const pTax = prevTxs
+      .filter(t => t.type === "transfer" && t.transferSubtype === "tax_withholding")
       .reduce((s, t) => s + t.amount, 0);
-    return Math.max(0, pInc - pExp - pInv);
+    const pInv = prevTxs
+      .filter(
+        t =>
+          t.type === "transfer" &&
+          (t.transferSubtype === "investment_tba" ||
+            t.transferSubtype === "investment_other" ||
+            (!t.transferSubtype && t.toAccountId && accounts.find(a => a.id === t.toAccountId)?.type === "investment"))
+      )
+      .reduce((s, t) => s + t.amount, 0);
+    const net = pInc - pExp - pTax - pInv;
+    return {
+      prevMonthActualSurplus: net > 0 ? net : 0,
+      prevMonthActualDeficit: net < 0 ? Math.abs(net) : 0,
+    };
   }, [currentMonth, transactions, accounts]);
 
   const pillars = useMemo(() => {
@@ -811,7 +834,9 @@ export default function BudgetView({
       }
     }
 
-    const rollover = monthPlanTargets.includePrevSurplus ? prevMonthActualSurplus : 0;
+    const rollover =
+      (monthPlanTargets.includePrevSurplus ? prevMonthActualSurplus : 0) -
+      (monthPlanTargets.includePrevDeficit ? prevMonthActualDeficit : 0);
 
     const baseExpectedIncome =
       monthPlanTargets.expectedIncome > 0 ? monthPlanTargets.expectedIncome : rawIncome;
@@ -888,9 +913,10 @@ export default function BudgetView({
     });
   }, [recurringTransactions, currentMonthKey, isViewingCurrentMonth, skippedRecurringIds]);
 
+  const deficitCarryover = monthPlanTargets.includePrevDeficit ? prevMonthActualDeficit : 0;
   const safeToSpendPerDay =
     monthElapsedInfo.daysLeft > 0
-      ? Math.max(0, (overallFlexRemaining - upcomingUnconfirmedBillsTotal) / monthElapsedInfo.daysLeft)
+      ? Math.max(0, (overallFlexRemaining - deficitCarryover - upcomingUnconfirmedBillsTotal) / monthElapsedInfo.daysLeft)
       : 0;
 
   const handleConfirmRecurring = (rec: RecurringTransaction) => {
@@ -1190,10 +1216,15 @@ export default function BudgetView({
       type: newAccountType,
       currentBalance: Number(newAccountBalance),
       creditLimit: newAccountType === "credit" ? Number(newAccountCreditLimit) || undefined : undefined,
+      paymentDueDay:
+        newAccountType === "credit" && newAccountPaymentDueDay
+          ? Math.max(1, Math.min(31, Number(newAccountPaymentDueDay)))
+          : undefined,
     });
     setNewAccountName("");
     setNewAccountBalance("");
     setNewAccountCreditLimit("");
+    setNewAccountPaymentDueDay("");
     setShowAccounts(false);
   };
 
@@ -1255,6 +1286,7 @@ export default function BudgetView({
       type: liveAcc.type,
       balanceInput: String(Number(liveAcc.currentBalance.toFixed(2))),
       creditLimitInput: liveAcc.creditLimit !== undefined ? String(liveAcc.creditLimit) : "",
+      paymentDueDayInput: liveAcc.paymentDueDay !== undefined ? String(liveAcc.paymentDueDay) : "",
       creditUtilizationAlertThreshold: liveAcc.creditUtilizationAlertThreshold,
     });
   };
@@ -1283,6 +1315,10 @@ export default function BudgetView({
       creditLimit:
         editingAccount.type === "credit" && editingAccount.creditLimitInput.trim() !== "" && Number.isFinite(parsedLimit)
           ? parsedLimit
+          : undefined,
+      paymentDueDay:
+        editingAccount.type === "credit" && editingAccount.paymentDueDayInput.trim() !== ""
+          ? Math.max(1, Math.min(31, Number(editingAccount.paymentDueDayInput) || 1))
           : undefined,
       creditUtilizationAlertThreshold: editingAccount.creditUtilizationAlertThreshold,
     });
@@ -1534,6 +1570,20 @@ export default function BudgetView({
                     + Prev. surplus (${prevMonthActualSurplus.toFixed(0)})
                   </button>
                 )}
+                {prevMonthActualDeficit > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => updateMonthPlanMeta({ includePrevDeficit: !monthPlanTargets.includePrevDeficit })}
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
+                      monthPlanTargets.includePrevDeficit
+                        ? "bg-[#E67E5A]/20 border-[#E67E5A] text-[#E67E5A]"
+                        : "bg-[#F7F3EC] dark:bg-[#26303D] border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                    }`}
+                  >
+                    <AlertTriangle size={10} />
+                    Apply prev. deficit (-${prevMonthActualDeficit.toFixed(0)})
+                  </button>
+                )}
               </div>
               <div className="flex flex-wrap items-baseline gap-3">
                 <p
@@ -1748,22 +1798,51 @@ export default function BudgetView({
                 <div className="divide-y divide-[var(--divider)]">
                   {accountBalances.slice(0, 6).map(account => {
                     const isNegative = account.type !== "credit" && account.currentBalance < 0;
+                    const dueDayBadge = (() => {
+                      if (account.type !== "credit" || !account.paymentDueDay) return null;
+                      const maxD = daysInYearMonth(currentMonth.getFullYear(), currentMonth.getMonth() + 1);
+                      const clampedDay = Math.max(1, Math.min(maxD, account.paymentDueDay));
+                      const paidThisMonth = monthTransactions.some(
+                        t => t.type === "credit_payment" && (t.toAccountId === account.id || t.accountId === account.id)
+                      );
+                      const today = new Date();
+                      today.setHours(0, 0, 0, 0);
+                      const dueDateObj = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), clampedDay);
+                      const diffDays = Math.ceil((dueDateObj.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+                      if (paidThisMonth) {
+                        return { label: `Due ${ordinal(clampedDay)} · Paid`, color: "#76ABAE" };
+                      }
+                      if (diffDays === 0) return { label: `Due today`, color: "#FF5722" };
+                      if (diffDays > 0 && diffDays <= 5) return { label: `Due in ${diffDays}d`, color: "#E67E5A" };
+                      if (diffDays < 0) return { label: `Due ${ordinal(clampedDay)} · Past`, color: "#FF5722" };
+                      return { label: `Due ${ordinal(clampedDay)}`, color: "#D99B43" };
+                    })();
                     return (
                       <div
                         key={account.id}
                         onClick={() => setSelectedAccountId(account.id)}
                         className="flex items-center justify-between gap-3 py-3 cursor-pointer group"
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{
-                            backgroundColor: account.type === "credit" ? "#FF5722" :
-                                           account.type === "investment" ? "#7B6D8D" :
-                                           account.type === "hysa" ? "#76ABAE" :
-                                           account.type === "savings" ? "#4D6D82" : "#76ABAE"
-                          }} />
-                          <span className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium group-hover:text-[#76ABAE] transition-colors truncate">{account.name}</span>
-                          <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] capitalize">{account.type}</span>
-                          {isNegative && <AlertTriangle size={12} className="text-[#FF5722]" />}
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{
+                              backgroundColor: account.type === "credit" ? "#FF5722" :
+                                             account.type === "investment" ? "#7B6D8D" :
+                                             account.type === "hysa" ? "#76ABAE" :
+                                             account.type === "savings" ? "#4D6D82" : "#76ABAE"
+                            }} />
+                            <span className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium group-hover:text-[#76ABAE] transition-colors truncate">{account.name}</span>
+                            <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] capitalize">{account.type}</span>
+                            {isNegative && <AlertTriangle size={12} className="text-[#FF5722]" />}
+                          </div>
+                          {dueDayBadge && (
+                            <span
+                              className="inline-block ml-4.5 px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums"
+                              style={{ backgroundColor: `${dueDayBadge.color}1F`, color: dueDayBadge.color }}
+                            >
+                              {dueDayBadge.label}
+                            </span>
+                          )}
                         </div>
                         <div className="flex items-center gap-2.5 flex-shrink-0">
                           <span className="text-sm font-bold tabular-nums privacy-blur" style={{ color: account.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
@@ -3208,7 +3287,20 @@ export default function BudgetView({
               </div>
               <input type="number" className={`${modalInputCls} mb-2`} placeholder="Current balance ($)" value={newAccountBalance} onChange={e => setNewAccountBalance(e.target.value)} />
               {newAccountType === "credit" && (
-                <input type="number" className={`${modalInputCls} mb-3`} placeholder="Credit limit ($)" value={newAccountCreditLimit} onChange={e => setNewAccountCreditLimit(e.target.value)} />
+                <div className="grid grid-cols-2 gap-2 mb-3">
+                  <input type="number" className={modalInputCls} placeholder="Credit limit ($)" value={newAccountCreditLimit} onChange={e => setNewAccountCreditLimit(e.target.value)} />
+                  <select
+                    className={modalInputCls}
+                    value={newAccountPaymentDueDay}
+                    onChange={e => setNewAccountPaymentDueDay(e.target.value)}
+                    aria-label="Payment due day"
+                  >
+                    <option value="">Due day (optional)</option>
+                    {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
+                      <option key={day} value={day}>Due {ordinal(day)}</option>
+                    ))}
+                  </select>
+                </div>
               )}
               <button onClick={handleAddAccount} className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19] transition-all duration-200 active:scale-[0.98]">Add Account</button>
             </div>
@@ -3429,6 +3521,19 @@ export default function BudgetView({
                     value={editingAccount.creditLimitInput}
                     onChange={e => setEditingAccount({ ...editingAccount, creditLimitInput: e.target.value })}
                   />
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] mt-3 mb-1">
+                    Payment Due Day
+                  </label>
+                  <select
+                    className={modalInputCls}
+                    value={editingAccount.paymentDueDayInput}
+                    onChange={e => setEditingAccount({ ...editingAccount, paymentDueDayInput: e.target.value })}
+                  >
+                    <option value="">No due date set</option>
+                    {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
+                      <option key={day} value={day}>Due {ordinal(day)} of every month</option>
+                    ))}
+                  </select>
                 </div>
               )}
             </div>
