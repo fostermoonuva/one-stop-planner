@@ -316,22 +316,77 @@ export default function ExecutiveCommandCenter({
   const CARB_TARGET = nutritionGoals.carbs || 250;
   const FAT_TARGET = nutritionGoals.fat || 70;
 
-  // ── Budget Calculations ──────────────────────────────────────────────────────
+  // ── Budget Calculations (synced with BudgetView active month resolution) ────
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const monthBudgetTransactions = budgetTransactions.filter(t => t.date.startsWith(currentMonth));
-  
-  const categorySpending = budgetCategories.map(cat => {
-    const spent = monthBudgetTransactions
-      .filter(t => t.categoryId === cat.id && t.type === "expense")
-      .reduce((sum, t) => sum + t.amount, 0);
-    const remaining = Math.max(0, cat.monthlyCap - spent);
-    const percent = cat.monthlyCap > 0 ? Math.min((spent / cat.monthlyCap) * 100, 100) : 0;
-    return { ...cat, spent, remaining, percent };
-  });
 
-  const totalBudget = budgetCategories.reduce((sum, cat) => sum + cat.monthlyCap, 0);
+  const formatUsdWhole = (val: number) => {
+    const rounded = Math.round(val);
+    const abs = Math.abs(rounded).toLocaleString("en-US");
+    return rounded < 0 ? `-$${abs}` : `$${abs}`;
+  };
+
+  const isTaxExpense = (t: BudgetTransaction): boolean => {
+    if (t.transferSubtype === "tax_withholding") return true;
+    const desc = (t.description || "").toLowerCase();
+    const catName = t.categoryId
+      ? (categories.find(c => c.id === t.categoryId)?.name || "").toLowerCase()
+      : "";
+    return (
+      desc.includes("tax") ||
+      desc.includes("withhold") ||
+      desc.includes("irs") ||
+      catName.includes("tax") ||
+      catName.includes("withhold")
+    );
+  };
+
+  const monthAllocatedCategories = monthlyBudgetCategories
+    .filter(mc => mc.monthKey === currentMonth)
+    .map(mc => {
+      const cat = categories.find(c => c.id === mc.categoryId);
+      if (!cat) return null;
+      return {
+        id: cat.id,
+        name: cat.name,
+        color: cat.color,
+        type: cat.type,
+        monthlyCap: mc.allocatedAmount,
+      };
+    })
+    .filter((cat): cat is { id: string; name: string; color: string; type: "expense" | "income"; monthlyCap: number } => cat !== null);
+
+  const activeBudgetCategories =
+    monthAllocatedCategories.length > 0
+      ? monthAllocatedCategories.filter(cat => cat.type === "expense")
+      : budgetCategories;
+
+  const categorySpending = activeBudgetCategories
+    .map(cat => {
+      const spent = monthBudgetTransactions
+        .filter(t => t.categoryId === cat.id && t.type === "expense" && !isTaxExpense(t))
+        .reduce((sum, t) => sum + t.amount, 0);
+      const remaining = Math.max(0, cat.monthlyCap - spent);
+      const percent =
+        cat.monthlyCap > 0
+          ? Math.min((spent / cat.monthlyCap) * 100, 100)
+          : spent > 0
+          ? 100
+          : 0;
+      const isOver = spent > cat.monthlyCap;
+      return { ...cat, spent, remaining, percent, isOver };
+    })
+    .sort((a, b) => {
+      if (a.isOver !== b.isOver) return a.isOver ? -1 : 1;
+      if (b.spent !== a.spent) return b.spent - a.spent;
+      return b.monthlyCap - a.monthlyCap;
+    });
+
+  const topCategories = categorySpending.slice(0, 4);
+
+  const totalBudget = activeBudgetCategories.reduce((sum, cat) => sum + cat.monthlyCap, 0);
   const totalSpent = monthBudgetTransactions
-    .filter(t => t.type === "expense")
+    .filter(t => t.type === "expense" && !isTaxExpense(t))
     .reduce((sum, t) => sum + t.amount, 0);
   const totalRemaining = totalBudget - totalSpent;
 
@@ -1266,22 +1321,22 @@ export default function ExecutiveCommandCenter({
               <div className="grid grid-cols-3 gap-3 pb-4 border-b border-[var(--divider)]">
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Budget</p>
-                  <p className="font-bold tabular-nums text-[#76ABAE] text-base mt-0.5 privacy-blur">${totalBudget.toFixed(0)}</p>
+                  <p className="font-bold tabular-nums text-[#76ABAE] text-base mt-0.5 privacy-blur">{formatUsdWhole(totalBudget)}</p>
                 </div>
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Spent</p>
-                  <p className="font-bold tabular-nums text-[#FF5722] text-base mt-0.5 privacy-blur">${totalSpent.toFixed(0)}</p>
+                  <p className="font-bold tabular-nums text-[#FF5722] text-base mt-0.5 privacy-blur">{formatUsdWhole(totalSpent)}</p>
                 </div>
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Left</p>
                   <p className={`font-bold tabular-nums text-base mt-0.5 privacy-blur ${totalRemaining >= 0 ? "text-[#4D6D82] dark:text-[#76ABAE]" : "text-[#FF5722]"}`}>
-                    ${totalRemaining.toFixed(0)}
+                    {formatUsdWhole(totalRemaining)}
                   </p>
                 </div>
               </div>
 
               {/* Category Breakdown */}
-              {budgetCategories.length === 0 || totalBudget === 0 ? (
+              {activeBudgetCategories.length === 0 ? (
                 <div className="pt-4 flex flex-col items-start gap-3">
                   <p className="text-sm text-[#5B6570] dark:text-[#9AA5B1]">No budget categories configured yet.</p>
                   <button
@@ -1293,16 +1348,27 @@ export default function ExecutiveCommandCenter({
                   </button>
                 </div>
               ) : (
-                <div className="divide-y divide-[var(--divider)]">
-                  {categorySpending.map(cat => (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onNavigate?.("budget")}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onNavigate?.("budget");
+                    }
+                  }}
+                  className="divide-y divide-[var(--divider)] cursor-pointer group"
+                >
+                  {topCategories.map(cat => (
                     <div key={cat.id} className="py-3">
-                      <div className="flex items-center justify-between mb-1.5">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }} />
                           <span className="text-[#303841] dark:text-[#EFE8DD] text-xs font-semibold truncate">{cat.name}</span>
                         </div>
-                        <span className="text-[#5B6570] dark:text-[#9AA5B1] text-xs font-semibold tabular-nums flex-shrink-0">
-                          ${cat.spent.toFixed(0)} / ${cat.monthlyCap.toFixed(0)}
+                        <span className={`text-xs font-semibold tabular-nums flex-shrink-0 privacy-blur ${cat.isOver ? "text-[#FF5722]" : "text-[#5B6570] dark:text-[#9AA5B1]"}`}>
+                          {formatUsdWhole(cat.spent)} / {formatUsdWhole(cat.monthlyCap)}
                         </span>
                       </div>
                       <div className="w-full h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden">
@@ -1310,13 +1376,21 @@ export default function ExecutiveCommandCenter({
                           className="h-1.5 rounded-full"
                           style={{
                             width: animateReady ? `${cat.percent}%` : "0%",
-                            backgroundColor: cat.spent > cat.monthlyCap ? "#FF5722" : cat.color,
+                            backgroundColor: cat.isOver ? "#FF5722" : cat.color,
                             transition: "width 750ms cubic-bezier(0.22, 1, 0.36, 1)",
                           }}
                         />
                       </div>
                     </div>
                   ))}
+                  {categorySpending.length > topCategories.length && (
+                    <div className="pt-2.5 flex items-center justify-between text-[11px] font-medium text-[#5B6570] dark:text-[#9AA5B1] group-hover:text-[#76ABAE] transition-colors">
+                      <span>+{categorySpending.length - topCategories.length} more categories</span>
+                      <span className="inline-flex items-center gap-1">
+                        View all <ArrowRight size={11} />
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
