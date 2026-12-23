@@ -1,11 +1,13 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { X, Search, Plus, Clock, Utensils, BookmarkCheck, Globe, Loader2, Camera } from "lucide-react";
+import { X, Search, Plus, Clock, Utensils, BookmarkCheck, Globe, Loader2, Camera, Sparkles, Check, Wine } from "lucide-react";
 import { BarcodeScannerModal } from "./BarcodeScannerModal";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
 import { CustomTimePicker } from "./ui/CustomTimePicker";
 import type { CalMeal, MealType } from "../app/App";
 import { dKey, nowHHMM, uid } from "../app/App";
+import { generateUuid } from "../lib/plannerStorage";
+import type { AlcoholLog } from "../lib/nutritionEngine";
 import {
   type FoodItem,
   type FoodCategory,
@@ -22,7 +24,21 @@ import {
   type ParsedFoodUnit,
 } from "../lib/foodSearch";
 
-type AddFoodTab = "common" | "online" | "recent" | "my_foods" | "saved_meals" | "custom";
+type AddFoodTab = "quick_describe" | "common" | "online" | "recent" | "my_foods" | "saved_meals" | "custom";
+
+interface QuickDescribeItem {
+  id: string;
+  name: string;
+  servingLabel: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  checked: boolean;
+  multiplier: number;
+  isAlcohol?: boolean;
+  standardDrinks?: number;
+}
 
 export interface AddFoodModalProps {
   selectedDate: Date;
@@ -32,6 +48,8 @@ export interface AddFoodModalProps {
   savedMeals: SavedMeal[];
   onAddUserFood: (food: FoodItem) => void;
   onAddMeals: (entries: CalMeal[]) => void;
+  onAddSavedMeal?: (meal: SavedMeal) => void;
+  onSaveAlcoholLog?: (log: AlcoholLog) => void;
   onClose: () => void;
   initialOnlineQuery?: string;
 }
@@ -46,10 +64,24 @@ export function AddFoodModal({
   savedMeals,
   onAddUserFood,
   onAddMeals,
+  onAddSavedMeal,
+  onSaveAlcoholLog,
   onClose,
   initialOnlineQuery,
 }: AddFoodModalProps) {
-  const [tab, setTab] = useState<AddFoodTab>(initialOnlineQuery ? "online" : "common");
+  const [tab, setTab] = useState<AddFoodTab>(initialOnlineQuery ? "online" : "quick_describe");
+  // Quick Describe state
+  const [qdDesc, setQdDesc] = useState("");
+  const [qdContext, setQdContext] = useState<"home" | "restaurant">("home");
+  const [qdPortion, setQdPortion] = useState<"light" | "normal" | "hearty">("normal");
+  const [qdLoading, setQdLoading] = useState(false);
+  const [qdError, setQdError] = useState<string | null>(null);
+  const [qdTitle, setQdTitle] = useState("");
+  const [qdAssumptions, setQdAssumptions] = useState("");
+  const [qdItems, setQdItems] = useState<QuickDescribeItem[]>([]);
+  const [qdLogMode, setQdLogMode] = useState<"individual" | "combined">("individual");
+  const [qdSaveMeal, setQdSaveMeal] = useState(false);
+  const [qdLogAlcohol, setQdLogAlcohol] = useState(true);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [mealType, setMealType] = useState<MealType>(initialMealType);
   const [date, setDate] = useState(dKey(selectedDate));
@@ -362,6 +394,7 @@ export function AddFoodModal({
           <div className="flex flex-wrap gap-1.5">
             {(
               [
+                { id: "quick_describe", label: "Quick Describe" },
                 { id: "common", label: "Common" },
                 { id: "online", label: "Search Online" },
                 { id: "recent", label: "Recent" },
@@ -492,6 +525,410 @@ export function AddFoodModal({
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-3" style={{ scrollbarWidth: "none" }}>
           {/* TAB 1: SEARCH / COMMON */}
+          {tab === "quick_describe" && (() => {
+            const handleEstimate = async () => {
+              const trimmed = qdDesc.trim();
+              if (trimmed.length < 2 || qdLoading) return;
+              setQdLoading(true);
+              setQdError(null);
+              try {
+                const resp = await fetch("/api/estimate-meal", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    description: trimmed,
+                    context: qdContext,
+                    portion: qdPortion,
+                  }),
+                });
+                const data = (await resp.json().catch(() => ({}))) as {
+                  error?: string;
+                  mealTitle?: string;
+                  assumptions?: string;
+                  items?: Array<{
+                    name: string;
+                    servingLabel: string;
+                    calories: number;
+                    protein: number;
+                    carbs: number;
+                    fat: number;
+                    isAlcohol?: boolean;
+                    standardDrinks?: number;
+                  }>;
+                };
+                if (!resp.ok) {
+                  setQdError(data.error || `Failed to estimate meal (${resp.status}).`);
+                  return;
+                }
+                const nextItems: QuickDescribeItem[] = (data.items ?? []).map(it => ({
+                  id: uid(),
+                  name: it.name,
+                  servingLabel: it.servingLabel,
+                  calories: it.calories,
+                  protein: it.protein,
+                  carbs: it.carbs,
+                  fat: it.fat,
+                  checked: true,
+                  multiplier: 1,
+                  isAlcohol: it.isAlcohol,
+                  standardDrinks: it.standardDrinks,
+                }));
+                setQdTitle(data.mealTitle || trimmed.slice(0, 48));
+                setQdAssumptions(data.assumptions || "");
+                setQdItems(nextItems);
+                setQdLogAlcohol(nextItems.some(i => i.isAlcohol && (i.standardDrinks ?? 0) > 0));
+              } catch (err: unknown) {
+                setQdError(
+                  err instanceof Error ? err.message : "Could not reach /api/estimate-meal."
+                );
+              } finally {
+                setQdLoading(false);
+              }
+            };
+
+            const checkedItems = qdItems.filter(i => i.checked);
+            const totals = checkedItems.reduce(
+              (acc, it) => ({
+                calories: acc.calories + Math.round(it.calories * it.multiplier),
+                protein: acc.protein + Math.round(it.protein * it.multiplier),
+                carbs: acc.carbs + Math.round(it.carbs * it.multiplier),
+                fat: acc.fat + Math.round(it.fat * it.multiplier),
+                drinks: acc.drinks + (it.isAlcohol ? (it.standardDrinks ?? 1) * it.multiplier : 0),
+                alcKcal: acc.alcKcal + (it.isAlcohol ? Math.round(it.calories * it.multiplier) : 0),
+              }),
+              { calories: 0, protein: 0, carbs: 0, fat: 0, drinks: 0, alcKcal: 0 }
+            );
+            const slotLabel = mealType.charAt(0).toUpperCase() + mealType.slice(1);
+
+            const handleLogEstimated = () => {
+              if (checkedItems.length === 0) return;
+              if (qdLogMode === "combined") {
+                onAddMeals([
+                  {
+                    id: uid(),
+                    name: qdTitle || qdDesc.trim().slice(0, 48) || "Estimated Meal",
+                    description: checkedItems.map(i => `${i.multiplier !== 1 ? `${i.multiplier}× ` : ""}${i.name}`).join(", "),
+                    mealType,
+                    date,
+                    time,
+                    calories: totals.calories,
+                    protein: totals.protein,
+                    carbs: totals.carbs,
+                    fat: totals.fat,
+                    servings: 1,
+                    servingUnit: "meal",
+                  },
+                ]);
+              } else {
+                const entries: CalMeal[] = checkedItems.map(it => ({
+                  id: uid(),
+                  name: it.name,
+                  description: `${it.multiplier !== 1 ? `${it.multiplier}× ` : ""}${it.servingLabel}`,
+                  mealType,
+                  date,
+                  time,
+                  calories: Math.round(it.calories * it.multiplier),
+                  protein: Math.round(it.protein * it.multiplier),
+                  carbs: Math.round(it.carbs * it.multiplier),
+                  fat: Math.round(it.fat * it.multiplier),
+                  servings: it.multiplier,
+                  servingUnit: it.servingLabel,
+                  baseCalories: it.calories,
+                  baseProtein: it.protein,
+                  baseCarbs: it.carbs,
+                  baseFat: it.fat,
+                }));
+                onAddMeals(entries);
+              }
+
+              if (qdSaveMeal && onAddSavedMeal) {
+                onAddSavedMeal({
+                  id: uid(),
+                  name: qdTitle || qdDesc.trim().slice(0, 40) || "Quick Described Meal",
+                  createdAt: new Date().toISOString(),
+                  items: checkedItems.map(it => ({
+                    foodId: uid(),
+                    name: it.name,
+                    servingUnit: it.servingLabel,
+                    servings: it.multiplier,
+                    baseCalories: it.calories,
+                    baseProtein: it.protein,
+                    baseCarbs: it.carbs,
+                    baseFat: it.fat,
+                  })),
+                });
+              }
+
+              if (qdLogAlcohol && onSaveAlcoholLog && totals.drinks > 0) {
+                const alcItem = checkedItems.find(i => i.isAlcohol);
+                onSaveAlcoholLog({
+                  id: generateUuid(),
+                  date,
+                  drinks: Math.round(totals.drinks * 2) / 2,
+                  estimatedCalories: totals.alcKcal,
+                  drinkType: alcItem?.name || "Estimated drink",
+                });
+              }
+
+              onClose();
+            };
+
+            return (
+              <div className="space-y-4">
+                <div className="space-y-2.5">
+                  <textarea
+                    rows={3}
+                    value={qdDesc}
+                    onChange={e => setQdDesc(e.target.value)}
+                    placeholder="e.g., Mom's beef taco bowl with rice, cheese, guac — or salmon, rice, broccoli"
+                    className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] focus:border-[#76ABAE] resize-none"
+                    autoFocus
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* Source Toggle */}
+                      <div className="inline-flex rounded-full p-0.5 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
+                        {(
+                          [
+                            ["home", "Home-Cooked"],
+                            ["restaurant", "Restaurant"],
+                          ] as const
+                        ).map(([val, label]) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => setQdContext(val)}
+                            className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                              qdContext === val
+                                ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                                : "text-[#5B6570] dark:text-[#9AA5B1]"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Portion Toggle */}
+                      <div className="inline-flex rounded-full p-0.5 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
+                        {(["light", "normal", "hearty"] as const).map(p => (
+                          <button
+                            key={p}
+                            type="button"
+                            onClick={() => setQdPortion(p)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold capitalize transition-colors ${
+                              qdPortion === p
+                                ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                                : "text-[#5B6570] dark:text-[#9AA5B1]"
+                            }`}
+                          >
+                            {p}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleEstimate()}
+                      disabled={qdLoading || qdDesc.trim().length < 2}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white disabled:opacity-45 active:scale-[0.97] transition-all"
+                    >
+                      {qdLoading ? (
+                        <>
+                          <Loader2 size={13} className="animate-spin" /> Estimating…
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles size={13} /> Estimate Macros
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {qdError && (
+                    <div className="rounded-xl p-3 bg-[#FF5722]/10 border border-[#FF5722]/30 text-xs text-[#FF5722]">
+                      {qdError}
+                    </div>
+                  )}
+                </div>
+
+                {/* Editable Results Preview */}
+                {qdItems.length > 0 && (
+                  <div className="space-y-3 pt-3 border-t border-[var(--divider)]">
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-bold text-[#303841] dark:text-[#EFE8DD]">
+                        {qdTitle}
+                      </p>
+                      {qdAssumptions && (
+                        <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] italic">
+                          {qdAssumptions}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="divide-y divide-[var(--divider)] border-y border-[var(--divider)]">
+                      {qdItems.map(item => (
+                        <div
+                          key={item.id}
+                          className={`py-2.5 flex flex-wrap items-center justify-between gap-2 transition-opacity ${
+                            item.checked ? "opacity-100" : "opacity-45"
+                          }`}
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setQdItems(prev =>
+                                  prev.map(x => (x.id === item.id ? { ...x, checked: !x.checked } : x))
+                                )
+                              }
+                              className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center border flex-shrink-0 transition-colors ${
+                                item.checked
+                                  ? "bg-[#76ABAE] border-[#76ABAE] text-white"
+                                  : "border-[var(--divider)]"
+                              }`}
+                              aria-label={`Toggle ${item.name}`}
+                            >
+                              {item.checked && <Check size={10} />}
+                            </button>
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] truncate">
+                                {item.name}
+                                {item.isAlcohol && (
+                                  <span className="ml-1.5 text-[10px] font-bold text-[#D99B43]">
+                                    ({Math.round((item.standardDrinks ?? 1) * item.multiplier * 2) / 2} drink)
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
+                                {item.servingLabel}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2.5 flex-shrink-0">
+                            <div className="inline-flex gap-0.5">
+                              {SERVING_PRESETS.map(mult => (
+                                <button
+                                  key={mult}
+                                  type="button"
+                                  onClick={() =>
+                                    setQdItems(prev =>
+                                      prev.map(x => (x.id === item.id ? { ...x, multiplier: mult } : x))
+                                    )
+                                  }
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums border ${
+                                    item.multiplier === mult
+                                      ? "bg-[#76ABAE]/20 border-[#76ABAE] text-[#76ABAE]"
+                                      : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                                  }`}
+                                >
+                                  {mult}×
+                                </button>
+                              ))}
+                            </div>
+                            <div className="text-right tabular-nums text-[11px] min-w-[110px]">
+                              <p className="font-bold text-[#303841] dark:text-[#EFE8DD]">
+                                {Math.round(item.calories * item.multiplier)} kcal
+                              </p>
+                              <p className="text-[#5B6570] dark:text-[#9AA5B1]">
+                                P {Math.round(item.protein * item.multiplier)} · C{" "}
+                                {Math.round(item.carbs * item.multiplier)} · F{" "}
+                                {Math.round(item.fat * item.multiplier)}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Live Total Strip */}
+                    <div className="grid grid-cols-4 gap-2 py-2.5 rounded-xl bg-[#EFE8DD]/70 dark:bg-[#1B222C]/70 px-3 tabular-nums text-center">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Calories</p>
+                        <p className="text-sm font-bold text-[#FF5722]">{totals.calories}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Protein</p>
+                        <p className="text-sm font-bold text-[#E67E5A]">{totals.protein}g</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Carbs</p>
+                        <p className="text-sm font-bold text-[#D99B43]">{totals.carbs}g</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Fat</p>
+                        <p className="text-sm font-bold text-[#76ABAE]">{totals.fat}g</p>
+                      </div>
+                    </div>
+
+                    {/* Options Row */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="inline-flex rounded-full p-0.5 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
+                        {(
+                          [
+                            ["individual", "Individual items"],
+                            ["combined", "Combined meal"],
+                          ] as const
+                        ).map(([mode, lbl]) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => setQdLogMode(mode)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                              qdLogMode === mode
+                                ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                                : "text-[#5B6570] dark:text-[#9AA5B1]"
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+
+                      {onAddSavedMeal && (
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#303841] dark:text-[#EFE8DD]">
+                          <input
+                            type="checkbox"
+                            checked={qdSaveMeal}
+                            onChange={e => setQdSaveMeal(e.target.checked)}
+                            className="accent-[#76ABAE]"
+                          />
+                          Also save to Saved Meals
+                        </label>
+                      )}
+                    </div>
+
+                    {onSaveAlcoholLog && totals.drinks > 0 && (
+                      <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#D99B43]/12 border border-[#D99B43]/30 cursor-pointer text-xs font-medium text-[#303841] dark:text-[#EFE8DD]">
+                        <input
+                          type="checkbox"
+                          checked={qdLogAlcohol}
+                          onChange={e => setQdLogAlcohol(e.target.checked)}
+                          className="accent-[#D99B43]"
+                        />
+                        <Wine size={13} className="text-[#D99B43]" />
+                        Also log {Math.round(totals.drinks * 2) / 2} drink
+                        {totals.drinks === 1 ? "" : "s"} to Alcohol tracker
+                      </label>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleLogEstimated}
+                      disabled={checkedItems.length === 0}
+                      className="w-full py-2.5 rounded-full text-sm font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white disabled:opacity-45 active:scale-[0.98] transition-all"
+                    >
+                      Log to {slotLabel} ({checkedItems.length} item{checkedItems.length === 1 ? "" : "s"})
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {tab === "common" && (
             <>
               <div className="relative">

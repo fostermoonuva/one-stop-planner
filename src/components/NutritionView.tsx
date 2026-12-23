@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
 import { DEFAULT_HYDRATION_GOAL_CUPS, type HydrationLog, type WeightLog } from "../lib/healthTypes";
+import type { AlcoholLog } from "../lib/nutritionEngine";
 import { CompassStarOutlineIcon } from "./CompassStarLogo";
 import type { CalEvent, CalMeal, CalTask, CalWorkout, MealType } from "../app/App";
 import { addDays, dKey, isToday, nowHHMM, uid, MF } from "../app/App";
@@ -63,6 +64,7 @@ export interface NutritionViewProps {
   onSaveWeightLog?: (log: WeightLog) => void;
   hydrationLogs?: HydrationLog[];
   onUpdateHydration?: (dateStr: string, cups: number, goalCups: number) => void;
+  onSaveAlcoholLog?: (log: AlcoholLog) => void;
   embedded?: boolean;
 }
 
@@ -97,6 +99,7 @@ export function NutritionView({
   onSaveWeightLog,
   hydrationLogs = [],
   onUpdateHydration,
+  onSaveAlcoholLog,
   embedded = false,
 }: NutritionViewProps) {
   const [weightModalOpen, setWeightModalOpen] = useState(false);
@@ -1130,6 +1133,8 @@ export function NutritionView({
           savedMeals={savedMeals}
           onAddUserFood={onAddUserFood}
           onAddMeals={onAddMeals}
+          onAddSavedMeal={onAddSavedMeal}
+          onSaveAlcoholLog={onSaveAlcoholLog}
           onClose={() => setAddModalSlot(null)}
         />
       )}
