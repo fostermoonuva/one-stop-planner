@@ -507,19 +507,24 @@ export function CalendarView({
         isRecurringInstance: false,
       }))
     : [];
-  const dayEvents = [
+  const rawDayEvents = [
     ...dayHolidayEvents,
     ...expandEventsForRange(calEvents, selectedDateStr, selectedDateStr),
   ];
+  const dayEvents = showEventsLayer ? rawDayEvents : [];
   const allDayEvents = dayEvents.filter(e => e.allDay || !e.startTime);
   const timedDayEvents = dayEvents
     .filter(e => !e.allDay && Boolean(e.startTime))
     .sort((a, b) => t2m(a.startTime) - t2m(b.startTime));
-  const dayTasks = calTasks.filter(t => taskApplies(t, selectedDate));
+  const dayTasks = showEventsLayer ? calTasks.filter(t => taskApplies(t, selectedDate)) : [];
   const untimedDayTasks = dayTasks.filter(t => !t.dueTime);
   const timedDayTasks = dayTasks.filter(t => !!t.dueTime);
-  const dayWorkouts = showWorkouts ? calWorkouts.filter(w => w.date === selectedDateStr) : [];
-  const dayWorkload = getDayWorkload(selectedDate, calEvents, calTasks, dayEvents);
+  const dayWorkoutsAll = showWorkouts && showWorkoutsLayer ? calWorkouts.filter(w => w.date === selectedDateStr) : [];
+  const dayWorkouts = dayWorkoutsAll.filter(w => Boolean(w.startTime));
+  const untimedDayWorkouts = dayWorkoutsAll.filter(w => !w.startTime);
+  const dayGoals = showGoalsLayer ? getGoalsForDate(selectedDate, selectedDateStr) : [];
+  const dayBills = showBillsLayer ? getBillsForDate(selectedDate) : [];
+  const dayWorkload = getDayWorkload(selectedDate, calEvents, calTasks, rawDayEvents);
 
   const timelineItems: TimelineEntry[] = [];
   timedDayEvents.forEach(e => {
@@ -1219,17 +1224,28 @@ export function CalendarView({
                 const key = dKey(day);
                 const isTod = key === todayStr;
                 const isSel = key === dKey(selectedDate);
-                const dayEvList = weekEventsByDay.get(key) ?? [];
-                const wl = getDayWorkload(day, calEvents, calTasks, dayEvList);
+                const rawWeekDayEvs = weekEventsByDay.get(key) ?? [];
+                const dayEvList = showEventsLayer ? rawWeekDayEvs : [];
+                const wl = getDayWorkload(day, calEvents, calTasks, rawWeekDayEvs);
                 const allDayEvs = dayEvList.filter(e => e.allDay || !e.startTime);
                 const timedEvs = dayEvList
                   .filter(e => !e.allDay && Boolean(e.startTime))
                   .sort((a, b) => t2m(a.startTime) - t2m(b.startTime));
-                const tasks = calTasks
-                  .filter(t => taskApplies(t, day))
-                  .sort((a, b) => Number(a.done) - Number(b.done) || t2m(a.dueTime) - t2m(b.dueTime));
-                const workouts = showWorkouts ? calWorkouts.filter(w => w.date === key) : [];
-                const totalCount = allDayEvs.length + timedEvs.length + tasks.length + workouts.length;
+                const tasks = showEventsLayer
+                  ? calTasks
+                      .filter(t => taskApplies(t, day))
+                      .sort((a, b) => Number(a.done) - Number(b.done) || t2m(a.dueTime) - t2m(b.dueTime))
+                  : [];
+                const workouts = showWorkouts && showWorkoutsLayer ? calWorkouts.filter(w => w.date === key) : [];
+                const weekDayGoals = showGoalsLayer ? getGoalsForDate(day, key) : [];
+                const weekDayBills = showBillsLayer ? getBillsForDate(day) : [];
+                const totalCount =
+                  allDayEvs.length +
+                  timedEvs.length +
+                  tasks.length +
+                  workouts.length +
+                  weekDayGoals.length +
+                  weekDayBills.length;
 
                 return (
                   <div
@@ -1281,6 +1297,63 @@ export function CalendarView({
                       </p>
                     ) : (
                       <div className="space-y-1.5 min-w-0">
+                        {/* Credit Card Bills Due */}
+                        {weekDayBills.map(({ account, paid }) => (
+                          <button
+                            key={`wk-bill-${account.id}-${key}`}
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              onOpenBudget?.();
+                            }}
+                            className="w-full text-left px-2.5 py-1 rounded-full border transition-colors min-w-0 flex items-center gap-1.5"
+                            style={{
+                              backgroundColor: paid ? "rgba(118,171,174,0.16)" : "rgba(217,155,67,0.18)",
+                              borderColor: paid ? "rgba(118,171,174,0.40)" : "rgba(217,155,67,0.45)",
+                              color: paid ? "#76ABAE" : "#D99B43",
+                            }}
+                          >
+                            <CreditCard size={10} className="flex-shrink-0" />
+                            <span className="text-[10px] font-semibold truncate">
+                              Due: {account.name}{paid ? " · Paid" : ""}
+                            </span>
+                          </button>
+                        ))}
+
+                        {/* Goals (Flexible completed + Specific-day status) */}
+                        {weekDayGoals.map(({ goal, done, isMissed }) => (
+                          <button
+                            key={`wk-goal-${goal.id}-${key}`}
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              if (onToggleGoalLog) onToggleGoalLog(goal.id, day);
+                              else onOpenDetail("goal", goal.id);
+                            }}
+                            className="w-full text-left px-2.5 py-1 rounded-full border transition-colors min-w-0 flex items-center gap-1.5"
+                            style={{
+                              backgroundColor: done
+                                ? "rgba(123,109,141,0.20)"
+                                : isMissed
+                                ? "rgba(230,126,90,0.14)"
+                                : "rgba(123,109,141,0.08)",
+                              borderColor: done
+                                ? "rgba(123,109,141,0.45)"
+                                : isMissed
+                                ? "rgba(230,126,90,0.40)"
+                                : "rgba(123,109,141,0.30)",
+                              color: done ? "#7B6D8D" : isMissed ? "#E67E5A" : "#7B6D8D",
+                            }}
+                          >
+                            {done ? (
+                              <Check size={10} className="flex-shrink-0" />
+                            ) : (
+                              <Target size={10} className="flex-shrink-0" />
+                            )}
+                            <span className="text-[10px] font-semibold truncate">{goal.title}</span>
+                          </button>
+                        ))}
+
                         {allDayEvs.map(ev => {
                           const c = gColor(groups, ev.groupId);
                           return (
@@ -1411,21 +1484,25 @@ export function CalendarView({
         {/* ─── DAY VIEW ─── */}
         {viewMode === "day" && (
           <div className="py-5 space-y-6">
-            {/* All-Day Events Strip (never in 12 AM slot) */}
-            {allDayEvents.length > 0 && (
+            {/* All-Day & Daily Items Strip (Events, Bills, Goals, Untimed Workouts — never in 12 AM slot) */}
+            {(allDayEvents.length > 0 || dayBills.length > 0 || dayGoals.length > 0 || untimedDayWorkouts.length > 0) && (
               <section className="space-y-2.5 pb-4 border-b border-[var(--divider)]">
                 <div className="flex items-center gap-2">
                   <CalendarIcon size={14} className="text-[#4D6D82]" />
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                    All Day
+                    All Day &amp; Daily Items
                   </p>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#4D6D82] tabular-nums">
-                    {allDayEvents.length}
+                    {allDayEvents.length + dayBills.length + dayGoals.length + untimedDayWorkouts.length}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {allDayEvents.map(ev => {
-                    const c = gColor(groups, ev.groupId);
+                    const c = ev.isHoliday
+                      ? ev.holidayCategory === "federal"
+                        ? "#D99B43"
+                        : "#76ABAE"
+                      : gColor(groups, ev.groupId);
                     return (
                       <button
                         key={`day-ad-${ev.id}`}
@@ -1454,6 +1531,69 @@ export function CalendarView({
                       </button>
                     );
                   })}
+
+                  {/* Credit Card Bills Due */}
+                  {dayBills.map(({ account, paid }) => (
+                    <button
+                      key={`day-bill-${account.id}`}
+                      type="button"
+                      onClick={() => onOpenBudget?.()}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-bold transition-all active:scale-[0.98]"
+                      style={{
+                        backgroundColor: paid ? "rgba(118,171,174,0.16)" : "rgba(217,155,67,0.18)",
+                        borderColor: paid ? "rgba(118,171,174,0.45)" : "rgba(217,155,67,0.45)",
+                        color: paid ? "#76ABAE" : "#D99B43",
+                      }}
+                    >
+                      <CreditCard size={12} />
+                      Due: {account.name} · {paid ? "Paid" : "Upcoming"}
+                    </button>
+                  ))}
+
+                  {/* Goals (interactive toggle) */}
+                  {dayGoals.map(({ goal, done, isMissed }) => (
+                    <button
+                      key={`day-goal-${goal.id}`}
+                      type="button"
+                      onClick={() => {
+                        if (onToggleGoalLog) onToggleGoalLog(goal.id, selectedDate);
+                        else onOpenDetail("goal", goal.id);
+                      }}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-bold transition-all active:scale-[0.98]"
+                      style={{
+                        backgroundColor: done
+                          ? "rgba(123,109,141,0.22)"
+                          : isMissed
+                          ? "rgba(230,126,90,0.14)"
+                          : "rgba(123,109,141,0.08)",
+                        borderColor: done
+                          ? "rgba(123,109,141,0.50)"
+                          : isMissed
+                          ? "rgba(230,126,90,0.40)"
+                          : "rgba(123,109,141,0.32)",
+                        color: done ? "#7B6D8D" : isMissed ? "#E67E5A" : "#7B6D8D",
+                      }}
+                    >
+                      {done ? <Check size={12} /> : <Target size={12} />}
+                      <span>{goal.title}</span>
+                      <span className="text-[10px] font-semibold opacity-80">
+                        {done ? "Done" : isMissed ? "Missed" : "Pending"}
+                      </span>
+                    </button>
+                  ))}
+
+                  {/* Untimed Workouts */}
+                  {untimedDayWorkouts.map(w => (
+                    <button
+                      key={`day-uwo-${w.id}`}
+                      type="button"
+                      onClick={() => onOpenDetail("workout", w.id)}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-bold bg-[#FF5722]/14 border-[#FF5722]/35 text-[#FF5722] transition-all active:scale-[0.98]"
+                    >
+                      <Dumbbell size={12} />
+                      {w.name}
+                    </button>
+                  ))}
                 </div>
               </section>
             )}
