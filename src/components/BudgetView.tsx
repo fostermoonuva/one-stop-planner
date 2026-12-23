@@ -765,43 +765,64 @@ export default function BudgetView({
     const expectedFixed = fixedCats.reduce((s, c) => s + c.monthlyCap, 0);
     const expectedFlexible = flexCats.reduce((s, c) => s + c.monthlyCap, 0);
 
-    const actualTax = monthTransactions
-      .filter(
-        t =>
-          (t.type === "expense" && isTaxTransaction(t)) ||
-          (t.type === "transfer" && t.transferSubtype === "tax_withholding")
-      )
-      .reduce((s, t) => s + t.amount, 0);
-
-    const nonTaxExpenses = monthTransactions.filter(t => t.type === "expense" && !isTaxTransaction(t));
-
     const fixedCatIds = new Set(fixedCats.map(c => c.id));
-    const actualFixed = nonTaxExpenses
-      .filter(t => t.categoryId && fixedCatIds.has(t.categoryId))
-      .reduce((s, t) => s + t.amount, 0);
-    const actualFlexible = nonTaxExpenses
-      .filter(t => !t.categoryId || !fixedCatIds.has(t.categoryId))
-      .reduce((s, t) => s + t.amount, 0);
+    const accountTypeById = new Map(accounts.map(a => [a.id, a.type]));
 
-    const subtypeInvest = monthTransactions
-      .filter(
-        t =>
-          t.type === "transfer" &&
-          (t.transferSubtype === "investment_tba" || t.transferSubtype === "investment_other")
-      )
-      .reduce((s, t) => s + t.amount, 0);
-    const actualInvest = Math.max(financialMetrics.invest, subtypeInvest);
+    // Strictly mutually exclusive single-pass classification (zero double-counting)
+    let rawIncome = 0;
+    let actualFixed = 0;
+    let actualFlexible = 0;
+    let actualTax = 0;
+    let actualInvest = 0;
+
+    for (const t of monthTransactions) {
+      const amt = Number(t.amount) || 0;
+      if (t.type === "income") {
+        rawIncome += amt;
+        continue;
+      }
+      if (t.type === "transfer") {
+        if (t.transferSubtype === "tax_withholding") {
+          actualTax += amt;
+        } else if (
+          t.transferSubtype === "investment_tba" ||
+          t.transferSubtype === "investment_other"
+        ) {
+          actualInvest += amt;
+        } else if (t.toAccountId && accountTypeById.get(t.toAccountId) === "investment") {
+          // Legacy transfer into an investment account without explicit transferSubtype
+          actualInvest += amt;
+        }
+        // Standard transfers excluded from spending/tax/investment totals
+        continue;
+      }
+      if (t.type === "credit_payment") {
+        // Excluded from spending/tax/investment totals
+        continue;
+      }
+      if (t.type === "expense") {
+        if (isTaxTransaction(t)) {
+          actualTax += amt;
+        } else if (t.categoryId && fixedCatIds.has(t.categoryId)) {
+          actualFixed += amt;
+        } else {
+          actualFlexible += amt;
+        }
+      }
+    }
+
     const rollover = monthPlanTargets.includePrevSurplus ? prevMonthActualSurplus : 0;
 
-    const baseExpectedIncome = monthPlanTargets.expectedIncome > 0 ? monthPlanTargets.expectedIncome : financialMetrics.income;
+    const baseExpectedIncome =
+      monthPlanTargets.expectedIncome > 0 ? monthPlanTargets.expectedIncome : rawIncome;
     const expectedIncome = baseExpectedIncome + rollover;
-    const actualIncome = financialMetrics.income + rollover;
+    const actualIncome = rawIncome + rollover;
 
     const expectedTax = monthPlanTargets.expectedTax;
     const expectedInvest = monthPlanTargets.expectedInvest;
 
-    const expectedNet = expectedIncome - (expectedFixed + expectedFlexible + expectedTax + expectedInvest);
-    const actualNet = actualIncome - (actualFixed + actualFlexible + actualTax + actualInvest);
+    const expectedNet = expectedIncome - expectedFixed - expectedFlexible - expectedTax - expectedInvest;
+    const actualNet = actualIncome - actualFixed - actualFlexible - actualTax - actualInvest;
     const netDelta = actualNet - expectedNet;
 
     return {
@@ -1583,8 +1604,8 @@ export default function BudgetView({
             </div>
           </div>
 
-          {/* Bottom Row: 4-Column Hairline-Divided Metric Strip */}
-          <div className="pt-5 border-t border-[var(--divider)] grid grid-cols-2 lg:grid-cols-4 gap-y-4 gap-x-6 lg:divide-x divide-[var(--divider)]">
+          {/* Bottom Row: 5-Column Hairline-Divided Metric Strip */}
+          <div className="pt-5 border-t border-[var(--divider)] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-y-4 gap-x-5 lg:divide-x divide-[var(--divider)]">
             <div className="space-y-1">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 <TrendingUp size={13} className="text-[#76ABAE]" /> Income
@@ -1596,7 +1617,7 @@ export default function BudgetView({
               </p>
             </div>
 
-            <div className="space-y-1 lg:pl-6">
+            <div className="space-y-1 lg:pl-5">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 <Shield size={13} className="text-[#4D6D82]" /> Fixed Bills
               </div>
@@ -1606,7 +1627,7 @@ export default function BudgetView({
               </p>
             </div>
 
-            <div className="space-y-1 lg:pl-6">
+            <div className="space-y-1 lg:pl-5">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 <TrendingDown size={13} className="text-[#FF5722]" /> Discretionary
               </div>
@@ -1619,19 +1640,38 @@ export default function BudgetView({
             <button
               type="button"
               onClick={() => setShowPlanTargets(true)}
-              className="space-y-1 lg:pl-6 text-left group"
+              className="space-y-1 lg:pl-5 text-left group"
             >
               <div className="flex items-center justify-between gap-1">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                  <Target size={13} className="text-[#7B6D8D]" /> Tax &amp; Invest
+                  <Shield size={13} className="text-[#D99B43]" /> Tax Withhold
                 </span>
-                <span className="text-[10px] font-semibold text-[#76ABAE] group-hover:underline">Edit</span>
+                <span className="text-[10px] font-semibold text-[#D99B43] opacity-0 group-hover:opacity-100 transition-opacity">Edit</span>
               </div>
-              <p className="text-lg font-bold tabular-nums text-[#7B6D8D] privacy-blur">
-                ${(pillars.actualTax + pillars.actualInvest).toFixed(0)}
+              <p className="text-lg font-bold tabular-nums text-[#D99B43] privacy-blur">
+                ${pillars.actualTax.toFixed(0)}
               </p>
               <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
-                T ${pillars.actualTax.toFixed(0)}/{pillars.expectedTax.toFixed(0)} · I ${pillars.actualInvest.toFixed(0)}/{pillars.expectedInvest.toFixed(0)}
+                Target ${pillars.expectedTax.toFixed(0)}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPlanTargets(true)}
+              className="space-y-1 lg:pl-5 text-left group"
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  <Target size={13} className="text-[#7B6D8D]" /> Investments
+                </span>
+                <span className="text-[10px] font-semibold text-[#7B6D8D] opacity-0 group-hover:opacity-100 transition-opacity">Edit</span>
+              </div>
+              <p className="text-lg font-bold tabular-nums text-[#7B6D8D] privacy-blur">
+                ${pillars.actualInvest.toFixed(0)}
+              </p>
+              <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
+                Target ${pillars.expectedInvest.toFixed(0)}
               </p>
             </button>
           </div>
@@ -2194,29 +2234,62 @@ export default function BudgetView({
               </div>
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#D99B43] mb-1">
-                  Expected Tax Withholdings ($)
+                  Tax Withholding Target ($)
                 </p>
                 <input
                   type="number"
                   min={0}
                   className={modalInputCls}
-                  placeholder="e.g. 600"
+                  placeholder="Monthly amount set aside for taxes (e.g. 600)"
                   value={monthPlanTargets.expectedTax || ""}
                   onChange={e => updateMonthPlanMeta({ expectedTax: Number(e.target.value) || 0 })}
                 />
               </div>
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7B6D8D] mb-1">
-                  Expected Investments ($)
+                  Investment Target ($)
                 </p>
                 <input
                   type="number"
                   min={0}
                   className={modalInputCls}
-                  placeholder="e.g. 500"
+                  placeholder="TBA / brokerage / retirement contributions (e.g. 500)"
                   value={monthPlanTargets.expectedInvest || ""}
                   onChange={e => updateMonthPlanMeta({ expectedInvest: Number(e.target.value) || 0 })}
                 />
+              </div>
+
+              {/* Live Expected Monthly Net Breakdown */}
+              <div className="pt-3 border-t border-[var(--divider)] space-y-1.5 text-xs tabular-nums">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] mb-1">
+                  Expected Monthly Net Preview
+                </p>
+                <div className="flex justify-between text-[#76ABAE]">
+                  <span>Expected Income</span>
+                  <span className="font-semibold">${pillars.expectedIncome.toFixed(0)}</span>
+                </div>
+                <div className="flex justify-between text-[#4D6D82] dark:text-[#9AA5B1]">
+                  <span>− Fixed Bills</span>
+                  <span>-${pillars.expectedFixed.toFixed(0)}</span>
+                </div>
+                <div className="flex justify-between text-[#FF5722]">
+                  <span>− Discretionary</span>
+                  <span>-${pillars.expectedFlexible.toFixed(0)}</span>
+                </div>
+                <div className="flex justify-between text-[#D99B43]">
+                  <span>− Tax Withholding</span>
+                  <span>-${pillars.expectedTax.toFixed(0)}</span>
+                </div>
+                <div className="flex justify-between text-[#7B6D8D]">
+                  <span>− Investments</span>
+                  <span>-${pillars.expectedInvest.toFixed(0)}</span>
+                </div>
+                <div className="flex justify-between pt-2 border-t border-[var(--divider)] text-sm font-bold text-[#303841] dark:text-[#EFE8DD]">
+                  <span>Expected Net</span>
+                  <span style={{ color: pillars.expectedNet >= 0 ? "#76ABAE" : "#FF5722" }}>
+                    {pillars.expectedNet >= 0 ? "" : "-"}${Math.abs(pillars.expectedNet).toFixed(0)}
+                  </span>
+                </div>
               </div>
             </div>
 
