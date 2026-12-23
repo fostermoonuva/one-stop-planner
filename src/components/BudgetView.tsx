@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { 
   Wallet, Plus, TrendingUp, TrendingDown, MoreHorizontal, 
   ChevronLeft, ChevronRight, ChevronDown, ChevronUp, AlertTriangle, 
@@ -47,6 +48,7 @@ export interface MonthlyBudgetCategory {
 export type PaymentMethod = "debit" | "credit" | "cash";
 export type FlowType = "spending" | "saving" | "investing" | "income";
 export type TransactionType = "expense" | "income" | "transfer" | "credit_payment";
+export type TransferSubtype = "standard" | "tax_withholding" | "investment_tba" | "investment_other";
 
 export interface BudgetTransaction {
   id: string;
@@ -61,6 +63,7 @@ export interface BudgetTransaction {
   paymentMethod: PaymentMethod;
   isCreditPaid: boolean;
   flowType: FlowType;
+  transferSubtype?: TransferSubtype;
 }
 
 export interface TransactionItem {
@@ -113,10 +116,148 @@ export interface RecurringTransaction {
   amount: number;
   accountId: string;
   categoryId?: string | null;
-  dayOfMonth: number; // 1–31
-  frequency: "monthly" | "biweekly" | "weekly";
+  dayOfMonth: number; // 1–31, or -1 for Last day of month
+  dayOfWeek?: number; // 0 = Sun .. 6 = Sat
+  startDate?: string; // YYYY-MM-DD anchor for biweekly / yearly
+  frequency: "monthly" | "biweekly" | "weekly" | "yearly";
   active: boolean;
   lastConfirmedMonth?: string; // YYYY-MM
+}
+
+const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAY_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const WEEKDAY_PILLS = ["S", "M", "T", "W", "T", "F", "S"];
+const MONTH_NAMES_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function ordinal(n: number): string {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+}
+
+function daysInYearMonth(year: number, month1: number): number {
+  return new Date(year, month1, 0).getDate();
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function toLocalDateKey(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function fmtShortDate(dateKey: string): string {
+  if (!dateKey || dateKey.length < 10) return dateKey;
+  const [y, m, d] = dateKey.slice(0, 10).split("-").map(Number);
+  return `${MONTH_NAMES_SHORT[(m || 1) - 1]} ${d}, ${y}`;
+}
+
+function computeRecurringDateForMonth(rec: RecurringTransaction, monthKey: string): string {
+  const [y, m] = monthKey.split("-").map(Number);
+  const maxDay = daysInYearMonth(y, m);
+
+  if (rec.frequency === "monthly") {
+    const rawDay = rec.dayOfMonth ?? 1;
+    const clamped = rawDay === -1 ? maxDay : Math.max(1, Math.min(maxDay, rawDay));
+    return `${y}-${pad2(m)}-${pad2(clamped)}`;
+  }
+
+  if (rec.frequency === "yearly" && rec.startDate && /^\d{4}-\d{2}-\d{2}$/.test(rec.startDate)) {
+    const [, sm, sd] = rec.startDate.split("-").map(Number);
+    const clamped = Math.max(1, Math.min(daysInYearMonth(y, sm), sd));
+    return `${y}-${pad2(sm)}-${pad2(clamped)}`;
+  }
+
+  const targetDow = rec.dayOfWeek ?? 5; // default Fri
+  const firstOfMonth = new Date(y, m - 1, 1);
+  const diff = (targetDow - firstOfMonth.getDay() + 7) % 7;
+  const firstMatch = 1 + diff;
+  return `${y}-${pad2(m)}-${pad2(Math.min(maxDay, firstMatch))}`;
+}
+
+function computeNextDueDate(rec: RecurringTransaction, ref = new Date()): string {
+  const today = new Date(ref);
+  today.setHours(0, 0, 0, 0);
+  const y = today.getFullYear();
+  const m = today.getMonth() + 1;
+
+  if (rec.frequency === "monthly") {
+    const maxCurr = daysInYearMonth(y, m);
+    const dayCurr = rec.dayOfMonth === -1 ? maxCurr : Math.max(1, Math.min(maxCurr, rec.dayOfMonth || 1));
+    const cand = new Date(y, m - 1, dayCurr);
+    if (cand >= today) return toLocalDateKey(cand);
+    const nm = m === 12 ? 1 : m + 1;
+    const ny = m === 12 ? y + 1 : y;
+    const maxNext = daysInYearMonth(ny, nm);
+    const dayNext = rec.dayOfMonth === -1 ? maxNext : Math.max(1, Math.min(maxNext, rec.dayOfMonth || 1));
+    return toLocalDateKey(new Date(ny, nm - 1, dayNext));
+  }
+
+  if (rec.frequency === "weekly") {
+    const dow = rec.dayOfWeek ?? 5;
+    const delta = (dow - today.getDay() + 7) % 7;
+    const next = new Date(today);
+    next.setDate(today.getDate() + delta);
+    return toLocalDateKey(next);
+  }
+
+  if (rec.frequency === "biweekly") {
+    const anchor = rec.startDate ? new Date(rec.startDate + "T00:00:00") : new Date(today);
+    if (!Number.isFinite(anchor.getTime())) return toLocalDateKey(today);
+    const next = new Date(anchor);
+    if (next < today) {
+      const diffDays = Math.ceil((today.getTime() - next.getTime()) / (1000 * 60 * 60 * 24));
+      const steps = Math.ceil(diffDays / 14);
+      next.setDate(next.getDate() + steps * 14);
+    }
+    return toLocalDateKey(next);
+  }
+
+  // yearly
+  if (rec.startDate && /^\d{4}-\d{2}-\d{2}$/.test(rec.startDate)) {
+    const [, sm, sd] = rec.startDate.split("-").map(Number);
+    const thisYr = new Date(y, sm - 1, Math.min(sd, daysInYearMonth(y, sm)));
+    if (thisYr >= today) return toLocalDateKey(thisYr);
+    return toLocalDateKey(new Date(y + 1, sm - 1, Math.min(sd, daysInYearMonth(y + 1, sm))));
+  }
+  return toLocalDateKey(today);
+}
+
+function formatRecurringBadge(rec: RecurringTransaction): string {
+  if (rec.frequency === "monthly") {
+    return rec.dayOfMonth === -1 ? "Monthly · Last day" : `Monthly · ${ordinal(rec.dayOfMonth || 1)}`;
+  }
+  if (rec.frequency === "weekly") {
+    return `Weekly · ${WEEKDAY_SHORT[rec.dayOfWeek ?? 5]}`;
+  }
+  if (rec.frequency === "biweekly") {
+    return `Biweekly · ${WEEKDAY_SHORT[rec.dayOfWeek ?? 5]}`;
+  }
+  if (rec.startDate && /^\d{4}-\d{2}-\d{2}$/.test(rec.startDate)) {
+    const [, sm, sd] = rec.startDate.split("-").map(Number);
+    return `Yearly · ${MONTH_NAMES_SHORT[(sm || 1) - 1]} ${sd}`;
+  }
+  return "Yearly";
+}
+
+function formatRecurringPreview(rec: RecurringTransaction): string {
+  const next = fmtShortDate(computeNextDueDate(rec));
+  if (rec.frequency === "monthly") {
+    const when = rec.dayOfMonth === -1 ? "the last day" : `the ${ordinal(rec.dayOfMonth || 1)}`;
+    return `Recurs on ${when} of every month · Next: ${next}`;
+  }
+  if (rec.frequency === "weekly") {
+    return `Recurs every ${WEEKDAY_FULL[rec.dayOfWeek ?? 5]} · Next: ${next}`;
+  }
+  if (rec.frequency === "biweekly") {
+    return `Recurs every other ${WEEKDAY_FULL[rec.dayOfWeek ?? 5]} · Next: ${next}`;
+  }
+  if (rec.startDate && /^\d{4}-\d{2}-\d{2}$/.test(rec.startDate)) {
+    const [, sm, sd] = rec.startDate.split("-").map(Number);
+    return `Recurs every ${MONTH_NAMES_SHORT[(sm || 1) - 1]} ${sd} · Next: ${next}`;
+  }
+  return `Recurs yearly · Next: ${next}`;
 }
 
 interface BudgetViewProps {
@@ -293,7 +434,10 @@ export default function BudgetView({
     accountId: string;
     categoryId: string;
     dayOfMonth: string;
-    frequency: "monthly" | "biweekly" | "weekly";
+    isLastDay: boolean;
+    dayOfWeek: number;
+    startDate: string;
+    frequency: "monthly" | "biweekly" | "weekly" | "yearly";
   }>({
     title: "",
     type: "expense",
@@ -301,6 +445,9 @@ export default function BudgetView({
     accountId: "",
     categoryId: "",
     dayOfMonth: "1",
+    isLastDay: false,
+    dayOfWeek: 5,
+    startDate: new Date().toISOString().split("T")[0],
     frequency: "monthly",
   });
   const [newCategoryType, setNewCategoryType] = useState<"fixed" | "flexible">("flexible");
@@ -322,6 +469,7 @@ export default function BudgetView({
   } | null>(null);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [txCategoryFilter, setTxCategoryFilter] = useState<string>("all");
+  const [newTransactionTransferSubtype, setNewTransactionTransferSubtype] = useState<TransferSubtype>("standard");
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
   
   const [newGroupSetName, setNewGroupSetName] = useState("");
@@ -442,6 +590,12 @@ export default function BudgetView({
     if (txCategoryFilter === "all") return sortedTransactions;
     if (txCategoryFilter === "__uncategorized__") {
       return sortedTransactions.filter(t => !t.categoryId);
+    }
+    if (txCategoryFilter === "__tax_withholding__") {
+      return sortedTransactions.filter(t => t.type === "transfer" && t.transferSubtype === "tax_withholding");
+    }
+    if (txCategoryFilter === "__investment_tba__") {
+      return sortedTransactions.filter(t => t.type === "transfer" && t.transferSubtype === "investment_tba");
     }
     return sortedTransactions.filter(t => t.categoryId === txCategoryFilter);
   }, [sortedTransactions, txCategoryFilter]);
@@ -612,7 +766,11 @@ export default function BudgetView({
     const expectedFlexible = flexCats.reduce((s, c) => s + c.monthlyCap, 0);
 
     const actualTax = monthTransactions
-      .filter(t => t.type === "expense" && isTaxTransaction(t))
+      .filter(
+        t =>
+          (t.type === "expense" && isTaxTransaction(t)) ||
+          (t.type === "transfer" && t.transferSubtype === "tax_withholding")
+      )
       .reduce((s, t) => s + t.amount, 0);
 
     const nonTaxExpenses = monthTransactions.filter(t => t.type === "expense" && !isTaxTransaction(t));
@@ -625,7 +783,14 @@ export default function BudgetView({
       .filter(t => !t.categoryId || !fixedCatIds.has(t.categoryId))
       .reduce((s, t) => s + t.amount, 0);
 
-    const actualInvest = financialMetrics.invest;
+    const subtypeInvest = monthTransactions
+      .filter(
+        t =>
+          t.type === "transfer" &&
+          (t.transferSubtype === "investment_tba" || t.transferSubtype === "investment_other")
+      )
+      .reduce((s, t) => s + t.amount, 0);
+    const actualInvest = Math.max(financialMetrics.invest, subtypeInvest);
     const rollover = monthPlanTargets.includePrevSurplus ? prevMonthActualSurplus : 0;
 
     const baseExpectedIncome = monthPlanTargets.expectedIncome > 0 ? monthPlanTargets.expectedIncome : financialMetrics.income;
@@ -708,8 +873,7 @@ export default function BudgetView({
       : 0;
 
   const handleConfirmRecurring = (rec: RecurringTransaction) => {
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const txDate = `${currentMonthKey}-${pad(Math.min(28, Math.max(1, rec.dayOfMonth)))}`;
+    const txDate = computeRecurringDateForMonth(rec, currentMonthKey);
     onAddTransaction({
       id: `rec-tx-${Date.now()}`,
       categoryId: rec.categoryId ?? null,
@@ -725,21 +889,7 @@ export default function BudgetView({
     onSaveRecurring?.({ ...rec, lastConfirmedMonth: currentMonthKey });
   };
 
-  const handleSaveRecurringDraft = () => {
-    if (!onSaveRecurring || !recDraft.title.trim()) return;
-    const amt = Number(recDraft.amount);
-    if (!Number.isFinite(amt) || amt <= 0) return;
-    onSaveRecurring({
-      id: recDraft.id || `rec-${Date.now()}`,
-      title: recDraft.title.trim(),
-      type: recDraft.type,
-      amount: amt,
-      accountId: recDraft.accountId || accounts[0]?.id || "",
-      categoryId: recDraft.categoryId || null,
-      dayOfMonth: Math.max(1, Math.min(31, Number(recDraft.dayOfMonth) || 1)),
-      frequency: recDraft.frequency,
-      active: true,
-    });
+  const resetRecDraft = () => {
     setRecDraft({
       title: "",
       type: "expense",
@@ -747,8 +897,34 @@ export default function BudgetView({
       accountId: accounts[0]?.id || "",
       categoryId: "",
       dayOfMonth: "1",
+      isLastDay: false,
+      dayOfWeek: 5,
+      startDate: new Date().toISOString().split("T")[0],
       frequency: "monthly",
     });
+  };
+
+  const handleSaveRecurringDraft = () => {
+    if (!onSaveRecurring || !recDraft.title.trim()) return;
+    const amt = Number(recDraft.amount);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    const computedDayOfMonth = recDraft.isLastDay
+      ? -1
+      : Math.max(1, Math.min(31, Number(recDraft.dayOfMonth) || 1));
+    onSaveRecurring({
+      id: recDraft.id || `rec-${Date.now()}`,
+      title: recDraft.title.trim(),
+      type: recDraft.type,
+      amount: amt,
+      accountId: recDraft.accountId || accounts[0]?.id || "",
+      categoryId: recDraft.categoryId || null,
+      dayOfMonth: computedDayOfMonth,
+      dayOfWeek: recDraft.dayOfWeek,
+      startDate: recDraft.startDate || undefined,
+      frequency: recDraft.frequency,
+      active: true,
+    });
+    resetRecDraft();
   };
 
   // Insights Panel derived data
@@ -863,24 +1039,45 @@ export default function BudgetView({
     if (isNaN(amount)) return;
     
     if (newTransactionType === "transfer") {
-      // Transfer validation: both accounts required and must differ
-      if (!newTransactionFromAccount || !newTransactionToAccount) return;
-      if (newTransactionFromAccount === newTransactionToAccount) return;
-      
+      const isTaxSingleAccount =
+        newTransactionTransferSubtype === "tax_withholding" &&
+        Boolean(newTransactionFromAccount) &&
+        !newTransactionToAccount;
+
+      if (!isTaxSingleAccount) {
+        if (!newTransactionFromAccount || !newTransactionToAccount) return;
+        if (newTransactionFromAccount === newTransactionToAccount) return;
+      }
+
+      const defaultDesc =
+        newTransactionTransferSubtype === "tax_withholding"
+          ? "Tax Withholding"
+          : newTransactionTransferSubtype === "investment_tba"
+          ? "Investment (TBA)"
+          : newTransactionTransferSubtype === "investment_other"
+          ? "Investment"
+          : "";
+
       onAddTransaction({
         id: Date.now().toString(),
         categoryId: newTransactionCategory ? newTransactionCategory : null,
         amount: Number(newTransactionAmount),
-        description: newTransactionDescription,
+        description: newTransactionDescription || defaultDesc,
         date: newTransactionDate,
         type: "transfer",
         accountId: newTransactionFromAccount,
         fromAccountId: newTransactionFromAccount,
-        toAccountId: newTransactionToAccount,
+        toAccountId: isTaxSingleAccount ? undefined : newTransactionToAccount,
         paymentMethod: "debit",
         isCreditPaid: true,
-        flowType: "saving",
+        flowType:
+          newTransactionTransferSubtype === "investment_tba" ||
+          newTransactionTransferSubtype === "investment_other"
+            ? "investing"
+            : "saving",
+        transferSubtype: newTransactionTransferSubtype,
       });
+      setNewTransactionTransferSubtype("standard");
     } else if (newTransactionType === "credit_payment") {
       // Credit payment validation: both accounts required and must differ
       if (!newTransactionFromAccount || !newTransactionToAccount) return;
@@ -1820,6 +2017,8 @@ export default function BudgetView({
               >
                 <option value="all">All Categories</option>
                 <option value="__uncategorized__">Uncategorized</option>
+                <option value="__tax_withholding__">Tax Withholdings</option>
+                <option value="__investment_tba__">TBA Investments</option>
                 {categories.map(cat => (
                   <option key={cat.id} value={cat.id}>
                     {cat.name}
@@ -1898,8 +2097,27 @@ export default function BudgetView({
                               {paymentMethodIcons[t.paymentMethod]} {account.name}
                             </span>
                           )}
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold" style={{ backgroundColor: flowStyle.bg, color: flowStyle.text }}>
-                            {isTransfer ? "Transfer / Invest" : flowStyle.label}
+                          <span
+                            className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                            style={
+                              isTransfer
+                                ? t.transferSubtype === "tax_withholding"
+                                  ? { backgroundColor: "rgba(217,155,67,.18)", color: "#D99B43" }
+                                  : t.transferSubtype === "investment_tba" || t.transferSubtype === "investment_other"
+                                  ? { backgroundColor: "rgba(123,109,141,.20)", color: "#7B6D8D" }
+                                  : { backgroundColor: "rgba(118,171,174,.18)", color: "#76ABAE" }
+                                : { backgroundColor: flowStyle.bg, color: flowStyle.text }
+                            }
+                          >
+                            {isTransfer
+                              ? t.transferSubtype === "tax_withholding"
+                                ? "Tax Withhold"
+                                : t.transferSubtype === "investment_tba"
+                                ? "Invest · TBA"
+                                : t.transferSubtype === "investment_other"
+                                ? "Invest"
+                                : "Transfer"
+                              : flowStyle.label}
                           </span>
                           {!isTransfer && t.paymentMethod === "credit" && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold" style={{
@@ -1941,9 +2159,11 @@ export default function BudgetView({
         )}
       </div>
 
+      {typeof document !== "undefined" && createPortal(
+      <>
       {/* Plan Targets Modal (Expected Income, Tax Withholdings, Investments) */}
       {showPlanTargets && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowPlanTargets(false)}>
+        <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto pt-8 sm:pt-14 p-4 sm:p-6 bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowPlanTargets(false)}>
           <div className="w-full md:max-w-md rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-base tracking-tight">
@@ -2014,7 +2234,7 @@ export default function BudgetView({
       {/* Recurring Bills, Paychecks & Subscriptions Modal */}
       {showRecurringModal && (
         <div
-          className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm"
+          className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto pt-8 sm:pt-14 p-4 sm:p-6 bg-black/50 dark:bg-black/60 backdrop-blur-sm"
           onClick={() => setShowRecurringModal(false)}
         >
           <div
@@ -2040,16 +2260,44 @@ export default function BudgetView({
             {recurringTransactions.length > 0 && (
               <div className="divide-y divide-[var(--divider)] border-y border-[var(--divider)]">
                 {recurringTransactions.map(r => (
-                  <div key={r.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div key={r.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="min-w-0 flex-1">
                       <p className={`font-semibold truncate ${r.active ? "text-[#303841] dark:text-[#EFE8DD]" : "line-through text-[#5B6570]"}`}>
                         {r.title}
                       </p>
                       <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
-                        {r.type === "income" ? "Income" : "Expense"} · ${r.amount.toFixed(2)} · Day {r.dayOfMonth} ({r.frequency})
+                        {r.type === "income" ? "Income" : "Expense"} · ${r.amount.toFixed(2)} · {formatRecurringBadge(r)} · Next {fmtShortDate(computeNextDueDate(r))}
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmRecurring(r)}
+                        className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#76ABAE]/18 text-[#76ABAE] hover:bg-[#76ABAE]/28"
+                      >
+                        Post Now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRecDraft({
+                            id: r.id,
+                            title: r.title,
+                            type: r.type,
+                            amount: String(r.amount),
+                            accountId: r.accountId || "",
+                            categoryId: r.categoryId || "",
+                            dayOfMonth: r.dayOfMonth === -1 ? "1" : String(r.dayOfMonth || 1),
+                            isLastDay: r.dayOfMonth === -1,
+                            dayOfWeek: r.dayOfWeek ?? 5,
+                            startDate: r.startDate || new Date().toISOString().split("T")[0],
+                            frequency: r.frequency,
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-full text-[10px] font-semibold border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D]"
+                      >
+                        Edit
+                      </button>
                       {onSaveRecurring && (
                         <button
                           type="button"
@@ -2074,10 +2322,21 @@ export default function BudgetView({
               </div>
             )}
 
-            <div className="space-y-2.5 pt-1">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                Add Recurring Item
-              </p>
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                  {recDraft.id ? "Edit Recurring Item" : "Add Recurring Item"}
+                </p>
+                {recDraft.id && (
+                  <button
+                    type="button"
+                    onClick={resetRecDraft}
+                    className="text-[11px] font-semibold text-[#5B6570] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 {(["expense", "income"] as const).map(tp => (
                   <button
@@ -2109,16 +2368,112 @@ export default function BudgetView({
                   value={recDraft.amount}
                   onChange={e => setRecDraft(d => ({ ...d, amount: e.target.value }))}
                 />
-                <input
-                  type="number"
-                  min={1}
-                  max={31}
+                <select
                   className={modalInputCls}
-                  placeholder="Day of month (1-31)"
-                  value={recDraft.dayOfMonth}
-                  onChange={e => setRecDraft(d => ({ ...d, dayOfMonth: e.target.value }))}
-                />
+                  value={recDraft.frequency}
+                  onChange={e =>
+                    setRecDraft(d => ({
+                      ...d,
+                      frequency: e.target.value as "monthly" | "biweekly" | "weekly" | "yearly",
+                    }))
+                  }
+                >
+                  <option value="monthly">Monthly</option>
+                  <option value="biweekly">Biweekly</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="yearly">Yearly</option>
+                </select>
               </div>
+
+              {/* Dynamic Recurrence Day Controls */}
+              {recDraft.frequency === "monthly" && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                      Recurs on
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#303841] dark:text-[#EFE8DD] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={recDraft.isLastDay}
+                        onChange={e => setRecDraft(d => ({ ...d, isLastDay: e.target.checked }))}
+                        className="accent-[#76ABAE]"
+                      />
+                      Last day of month
+                    </label>
+                  </div>
+                  {!recDraft.isLastDay && (
+                    <input
+                      type="number"
+                      min={1}
+                      max={31}
+                      className={`${modalInputCls} [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                      placeholder="Day of month (1-31)"
+                      value={recDraft.dayOfMonth}
+                      onChange={e => setRecDraft(d => ({ ...d, dayOfMonth: e.target.value }))}
+                    />
+                  )}
+                </div>
+              )}
+
+              {(recDraft.frequency === "weekly" || recDraft.frequency === "biweekly") && (
+                <div className="space-y-2.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                    Day of Week
+                  </p>
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {WEEKDAY_PILLS.map((lbl, idx) => {
+                      const active = recDraft.dayOfWeek === idx;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setRecDraft(d => ({ ...d, dayOfWeek: idx }))}
+                          className={`py-2 rounded-full text-xs font-bold border transition-colors ${
+                            active
+                              ? "bg-[#FF5722] border-[#FF5722] text-white"
+                              : "border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#5B6570] dark:text-[#9AA5B1]"
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {recDraft.frequency === "biweekly" && (
+                    <CustomDatePicker
+                      label="Starting / Next Date"
+                      value={recDraft.startDate}
+                      onChange={val => setRecDraft(d => ({ ...d, startDate: val }))}
+                    />
+                  )}
+                </div>
+              )}
+
+              {recDraft.frequency === "yearly" && (
+                <CustomDatePicker
+                  label="Yearly Date"
+                  value={recDraft.startDate}
+                  onChange={val => setRecDraft(d => ({ ...d, startDate: val }))}
+                />
+              )}
+
+              {/* Live Human-Readable Preview */}
+              <p className="text-[11px] font-medium text-[#76ABAE] bg-[#76ABAE]/10 rounded-lg px-3 py-1.5">
+                {formatRecurringPreview({
+                  id: "preview",
+                  title: recDraft.title,
+                  type: recDraft.type,
+                  amount: Number(recDraft.amount) || 0,
+                  accountId: recDraft.accountId,
+                  dayOfMonth: recDraft.isLastDay ? -1 : Number(recDraft.dayOfMonth) || 1,
+                  dayOfWeek: recDraft.dayOfWeek,
+                  startDate: recDraft.startDate,
+                  frequency: recDraft.frequency,
+                  active: true,
+                })}
+              </p>
+
               <div className="grid grid-cols-2 gap-2">
                 <select
                   className={modalInputCls}
@@ -2146,7 +2501,7 @@ export default function BudgetView({
                 onClick={handleSaveRecurringDraft}
                 className="w-full py-3 rounded-full text-white font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19]"
               >
-                + Save Recurring Item
+                {recDraft.id ? "Save Changes" : "+ Save Recurring Item"}
               </button>
             </div>
           </div>
@@ -2157,7 +2512,7 @@ export default function BudgetView({
       
       {/* Add Category Modal */}
       {showAddCategory && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowAddCategory(false)}>
+        <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto pt-8 sm:pt-14 p-4 sm:p-6 bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowAddCategory(false)}>
           <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center md:hidden">
               <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
@@ -2179,7 +2534,7 @@ export default function BudgetView({
 
       {/* Add Transaction Modal */}
       {showAddTransaction && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => { setShowAddTransaction(false); setNewTransactionStep(1); }}>
+        <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto pt-8 sm:pt-14 p-4 sm:p-6 bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => { setShowAddTransaction(false); setNewTransactionStep(1); }}>
           <div className="w-full max-w-lg rounded-t-3xl md:rounded-2xl overflow-y-auto max-h-[85vh] md:max-h-[90vh] p-6 space-y-4 glass-modal md:mx-4" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center md:hidden">
               <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
@@ -2378,6 +2733,37 @@ export default function BudgetView({
                 {newTransactionType === "transfer" && (
                   <>
                     <div>
+                      <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Transfer Type</p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(
+                          [
+                            ["standard", "Standard Transfer", "#76ABAE"],
+                            ["tax_withholding", "Tax Withholding", "#D99B43"],
+                            ["investment_tba", "Investment (TBA)", "#7B6D8D"],
+                            ["investment_other", "Investment (Other)", "#7B6D8D"],
+                          ] as const
+                        ).map(([sub, lbl, clr]) => {
+                          const active = newTransactionTransferSubtype === sub;
+                          return (
+                            <button
+                              key={sub}
+                              type="button"
+                              onClick={() => setNewTransactionTransferSubtype(sub)}
+                              className="py-2 px-2.5 rounded-full text-[11px] font-semibold border transition-colors"
+                              style={{
+                                backgroundColor: active ? `${clr}24` : "transparent",
+                                borderColor: active ? clr : "var(--divider)",
+                                color: active ? clr : "var(--text-secondary)",
+                              }}
+                            >
+                              {lbl}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
                       <p className="text-[#5B6570] dark:text-[#9AA5B1] mb-2 text-xs font-semibold uppercase tracking-wider">Transfer From (Source)</p>
                       <div className="grid grid-cols-2 gap-2">
                         {accounts
@@ -2516,7 +2902,7 @@ export default function BudgetView({
 
       {/* Manage Categories Modal */}
       {showManageCategories && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowManageCategories(false)}>
+        <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto pt-8 sm:pt-14 p-4 sm:p-6 bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowManageCategories(false)}>
           <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center md:hidden">
               <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
@@ -2645,7 +3031,7 @@ export default function BudgetView({
 
       {/* Category Group Sets Modal */}
       {showCategoryGroupSets && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowCategorySets(false)}>
+        <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto pt-8 sm:pt-14 p-4 sm:p-6 bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowCategorySets(false)}>
           <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center md:hidden">
               <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
@@ -2694,7 +3080,7 @@ export default function BudgetView({
 
       {/* Accounts Modal */}
       {showAccounts && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowAccounts(false)}>
+        <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto pt-8 sm:pt-14 p-4 sm:p-6 bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setShowAccounts(false)}>
           <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]" onClick={e => e.stopPropagation()}>
             <div className="flex justify-center md:hidden">
               <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
@@ -2766,7 +3152,7 @@ export default function BudgetView({
           .sort((a, b) => b.date.localeCompare(a.date));
 
         return (
-          <div className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setSelectedAccountId(null)}>
+          <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto pt-8 sm:pt-14 p-4 sm:p-6 bg-black/50 dark:bg-black/60 backdrop-blur-sm" onClick={() => setSelectedAccountId(null)}>
             <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4 overflow-y-auto max-h-[85vh]" onClick={e => e.stopPropagation()}>
               <div className="flex justify-center md:hidden">
                 <div className="w-10 h-1 rounded-full bg-[#303841]/20 dark:bg-[#EFE8DD]/20" />
@@ -2879,7 +3265,7 @@ export default function BudgetView({
       {/* Edit Account Modal */}
       {editingAccount && (
         <div
-          className="fixed inset-0 z-[60] flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm"
+          className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto pt-8 sm:pt-14 p-4 sm:p-6 bg-black/50 dark:bg-black/60 backdrop-blur-sm"
           onClick={() => {
             setConfirmDeleteAccount(false);
             setEditingAccount(null);
@@ -3043,7 +3429,7 @@ export default function BudgetView({
 
         return (
           <div
-            className="fixed inset-0 z-[60] flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto pt-8 sm:pt-14 p-4 sm:p-6 bg-black/50 dark:bg-black/60 backdrop-blur-sm"
             onClick={() => {
               setConfirmDeleteTx(false);
               setEditingTransaction(null);
@@ -3296,6 +3682,9 @@ export default function BudgetView({
           </div>
         );
       })()}
+      </>,
+      document.body
+      )}
 
     </div>
   );

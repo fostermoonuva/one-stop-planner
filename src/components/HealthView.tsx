@@ -23,6 +23,7 @@ import { NutritionInsightsView } from "./NutritionInsightsView";
 import { SleepSection } from "./SleepSection";
 import { BodyProfilePanel } from "./BodyProfilePanel";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
+import { ModalPortal } from "./ModalPortal";
 import type { BudgetCategory, BudgetTransaction, Category, MonthlyBudgetCategory } from "./BudgetView";
 import {
   DEFAULT_BODY_PROFILE,
@@ -1298,10 +1299,7 @@ export function HealthView(props: HealthViewProps) {
 
       {/* Alcohol Log Edit Modal */}
       {alcoholModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm p-4"
-          onClick={() => setAlcoholModalOpen(false)}
-        >
+        <ModalPortal onClose={() => setAlcoholModalOpen(false)}>
           <div
             className="w-full max-w-sm rounded-2xl bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] p-5 space-y-4 shadow-xl"
             onClick={e => e.stopPropagation()}
@@ -1411,15 +1409,12 @@ export function HealthView(props: HealthViewProps) {
               </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Quick Log Weight Modal */}
       {weightModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm p-4"
-          onClick={() => setWeightModalOpen(false)}
-        >
+        <ModalPortal onClose={() => setWeightModalOpen(false)}>
           <div
             className="w-full max-w-sm rounded-2xl bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] p-5 space-y-4 shadow-xl"
             onClick={e => e.stopPropagation()}
@@ -1476,7 +1471,7 @@ export function HealthView(props: HealthViewProps) {
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

@@ -25,6 +25,7 @@ import {
 } from "../lib/recurrence";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
 import { CustomTimePicker } from "./ui/CustomTimePicker";
+import { ModalPortal } from "./ModalPortal";
 
 const ALERT_LABELS: { value: EventAlertOption; label: string }[] = [
   { value: "none", label: "None" },
@@ -791,12 +792,9 @@ export function EventFormModal({
   onClose: () => void;
 }) {
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm"
-      onClick={onClose}
-    >
+    <ModalPortal onClose={onClose}>
       <div
-        className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] shadow-2xl md:mx-4 animate-modal-pop overflow-hidden"
+        className="w-full md:max-w-lg rounded-2xl bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] shadow-2xl animate-modal-pop overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         <div className="flex justify-center pt-3 md:hidden">
@@ -832,6 +830,6 @@ export function EventFormModal({
           />
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 }

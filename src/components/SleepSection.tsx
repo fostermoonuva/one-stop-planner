@@ -3,6 +3,7 @@ import { Moon, Plus, Minus, X, Edit3 } from "lucide-react";
 import { addDays, dKey, DS, uid, todayDate } from "../app/App";
 import { SLEEP_QUALITY_LABELS, type SleepLog } from "../lib/healthTypes";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
+import { ModalPortal } from "./ModalPortal";
 
 const TARGET_SLEEP_HOURS = 7.5;
 
@@ -192,12 +193,9 @@ export function SleepSection({
 
       {/* Log / Edit Modal */}
       {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm"
-          onClick={() => setModalOpen(false)}
-        >
+        <ModalPortal onClose={() => setModalOpen(false)}>
           <div
-            className="w-full md:max-w-sm rounded-t-3xl md:rounded-2xl p-6 space-y-4 glass-modal md:mx-4"
+            className="w-full md:max-w-sm rounded-2xl p-6 space-y-4 glass-modal"
             onClick={e => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -281,7 +279,7 @@ export function SleepSection({
               Save Sleep Log
             </button>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </section>
   );

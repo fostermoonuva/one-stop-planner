@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
 import { CustomTimePicker } from "./ui/CustomTimePicker";
+import { ModalPortal } from "./ModalPortal";
 import { estimateWorkoutCalories, resolveWorkoutCalories } from "../lib/calorieEstimator";
 import type {
   CalWorkout,
@@ -1955,12 +1956,9 @@ export function PastWorkoutModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end md:items-center md:justify-center bg-black/50 dark:bg-black/60 backdrop-blur-sm"
-      onClick={onClose}
-    >
+    <ModalPortal onClose={onClose}>
       <div
-        className="w-full md:max-w-2xl rounded-t-3xl md:rounded-2xl glass-modal md:mx-4 flex flex-col max-h-[90vh]"
+        className="w-full md:max-w-2xl rounded-2xl glass-modal flex flex-col max-h-[88vh]"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -2391,6 +2389,6 @@ export function PastWorkoutModal({
           )}
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 }
