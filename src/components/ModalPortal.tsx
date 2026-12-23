@@ -36,7 +36,7 @@ export function ModalPortal({
     <div
       ref={overlayRef}
       onClick={onClose}
-      className={`fixed inset-0 ${zIndexClass} flex items-start justify-center overflow-y-auto bg-black/50 dark:bg-black/60 backdrop-blur-sm p-4 sm:p-6 pt-8 sm:pt-14`}
+      className={`fixed inset-0 ${zIndexClass} flex items-end md:items-start justify-center overflow-y-auto bg-black/50 dark:bg-black/60 backdrop-blur-sm p-0 sm:p-0 md:p-6 pt-8 md:pt-14`}
     >
       {children}
     </div>,

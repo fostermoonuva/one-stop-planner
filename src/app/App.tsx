@@ -33,6 +33,7 @@ import {
 import { estimateWorkoutCalories, resolveWorkoutCalories } from "../lib/calorieEstimator";
 import type { SleepLog, WeightLog, HydrationLog } from "../lib/healthTypes";
 import { QuickCaptureModal } from "../components/QuickCaptureModal";
+import { MobileQuickLogSheet } from "../components/MobileQuickLogSheet";
 import type { ParsedQuickCapture } from "../lib/quickCaptureParser";
 import {
   fetchExternalCalendarFeed,
@@ -1940,94 +1941,137 @@ function AddMenu({ onSelect, onClose }: { onSelect: (m: ModalKind) => void; onCl
   );
 }
 
-// ─── Bottom Nav ───────────────────────────────────────────────────────────────
-function BottomNav({ screen, onChange, onAccountClick, onAddClick, username, hasInsightsDot = false }: {
-  screen: Screen; onChange: (s: Screen) => void; onAccountClick: () => void;
-  onAddClick: () => void; username: string; hasInsightsDot?: boolean;
+// ─── Bottom Nav (Mobile-Only 5-Slot Thumb Bar) ───────────────────────────────
+function BottomNav({
+  screen,
+  onChange,
+  onAddClick,
+  hasInsightsDot = false,
+}: {
+  screen: Screen;
+  onChange: (s: Screen) => void;
+  onAccountClick: () => void;
+  onAddClick: () => void;
+  username: string;
+  hasInsightsDot?: boolean;
 }) {
-  const [pageMenuOpen, setPageMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const items: { id: Screen; icon: React.ElementType; label: string }[] = [
-    { id: "home",      icon: Home,                   label: "Home" },
-    { id: "calendar",  icon: Calendar,               label: "Calendar" },
-    { id: "fitness",   icon: Dumbbell,               label: "Fitness" },
-    { id: "nutrition", icon: Heart,                  label: "Health" },
-    { id: "goals",     icon: Target,                 label: "Goals" },
-    { id: "budget",    icon: Wallet,                 label: "Budget" },
-    { id: "insights",  icon: CompassStarOutlineIcon, label: "Insights" },
-  ];
-  const current =
-    screen === "settings"
-      ? { id: "settings" as Screen, icon: Settings, label: "Settings" }
-      : items.find(i => i.id === screen) ?? items[0];
-  const initials = username.slice(0, 2).toUpperCase();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
 
-  // Close page menu on outside click
+  const primaryLeft: { id: Screen; icon: React.ElementType; label: string }[] = [
+    { id: "home", icon: Home, label: "Home" },
+    { id: "calendar", icon: Calendar, label: "Cal" },
+  ];
+  const primaryRight: { id: Screen; icon: React.ElementType; label: string }[] = [
+    { id: "nutrition", icon: Heart, label: "Health" },
+    { id: "budget", icon: Wallet, label: "Budget" },
+  ];
+  const moreItems: { id: Screen; icon: React.ElementType; label: string }[] = [
+    { id: "fitness", icon: Dumbbell, label: "Fitness" },
+    { id: "goals", icon: Target, label: "Goals" },
+    { id: "insights", icon: CompassStarOutlineIcon, label: "Insights" },
+    { id: "settings", icon: Settings, label: "Settings" },
+  ];
+
+  const isMoreActive = moreItems.some(m => m.id === screen);
+
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setPageMenuOpen(false);
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setMoreOpen(false);
       }
     };
-    if (pageMenuOpen) {
+    if (moreOpen) {
       document.addEventListener("mousedown", onDocClick);
       return () => document.removeEventListener("mousedown", onDocClick);
     }
-  }, [pageMenuOpen]);
+  }, [moreOpen]);
 
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 w-auto max-w-md px-4 md:hidden">
-      <div className="relative flex items-center justify-between gap-4 px-4 py-2.5 rounded-full bg-[#F7F3EC]/85 dark:bg-[#222B36]/85 backdrop-blur-xl border border-[var(--divider)] shadow-xl">
-        {/* Left: Account */}
-        <button key="account" onClick={() => { setPageMenuOpen(false); onAccountClick(); }}
-          className={`w-10 h-10 rounded-full flex items-center justify-center border transition-all duration-200 active:scale-[0.98] ${
-            screen === "settings"
-              ? "bg-[#76ABAE]/22 border-[#76ABAE] text-[#76ABAE] ring-2 ring-[#76ABAE]/35"
-              : "bg-[#E5DDD0] dark:bg-[#151B23] text-[#76ABAE] border-[var(--divider)]"
-          }`}
-          style={{ fontSize: 11, fontWeight: 700 }}>
-          {initials}
-        </button>
+    <nav
+      aria-label="Mobile navigation"
+      className="fixed bottom-0 inset-x-0 z-30 md:hidden bg-[#F7F3EC]/92 dark:bg-[#1B222C]/92 backdrop-blur-xl border-t border-[var(--divider)] pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 px-2"
+    >
+      <div className="max-w-md mx-auto grid grid-cols-5 items-center gap-1">
+        {primaryLeft.map(item => {
+          const active = screen === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setMoreOpen(false);
+                onChange(item.id);
+              }}
+              className="min-h-[48px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl active:scale-95 transition-transform"
+            >
+              <item.icon
+                size={19}
+                strokeWidth={active ? 2.2 : 1.7}
+                className={active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"}
+              />
+              <span
+                className={`text-[10px] font-semibold leading-none ${
+                  active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"
+                }`}
+              >
+                {item.label}
+              </span>
+            </button>
+          );
+        })}
 
-        {/* Middle: Current page + dropdown */}
-        <div className="relative" ref={menuRef}>
-          <button onClick={() => setPageMenuOpen(!pageMenuOpen)}
-            className="flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] border border-[var(--divider)] transition-all duration-200 active:scale-[0.98]">
-            <current.icon size={16} strokeWidth={1.8} className="text-[#76ABAE]" />
-            <span className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD]">{current.label}</span>
-            {hasInsightsDot && screen !== "insights" && (
-              <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" aria-hidden="true" />
-            )}
-            <ChevronDown size={12} className="text-[#5B6570] dark:text-[#9AA5B1]" />
+        {/* Center prominent Quick-Log + button */}
+        <div className="flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => {
+              setMoreOpen(false);
+              onAddClick();
+            }}
+            aria-label="Open Quick Log"
+            className="w-12 h-12 -mt-4 rounded-full flex items-center justify-center bg-[#FF5722] hover:bg-[#E64A19] text-white shadow-lg shadow-[#FF5722]/30 border-4 border-[#EFE8DD] dark:border-[#1B222C] active:scale-95 transition-transform"
+          >
+            <Plus size={22} strokeWidth={2.4} />
           </button>
-          {pageMenuOpen && (
-            <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 z-40 flex flex-col gap-1 p-2 rounded-2xl bg-[#F7F3EC]/95 dark:bg-[#222B36]/95 backdrop-blur-xl border border-[var(--divider)] shadow-xl animate-modal-pop">
-              {items.map(item => {
-                const active = screen === item.id;
-                return (
-                  <button key={item.id} onClick={() => { onChange(item.id); setPageMenuOpen(false); }}
-                    className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-left transition-all duration-150 active:scale-[0.97] ${
-                      active ? "bg-[#76ABAE]/18" : "hover:bg-black/5 dark:hover:bg-white/5"
-                    }`}>
-                    <item.icon size={16} strokeWidth={1.8} className={active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"} />
-                    <span className={`flex-1 text-xs font-semibold ${active ? "text-[#76ABAE]" : "text-[#303841] dark:text-[#EFE8DD]"}`}>{item.label}</span>
-                    {item.id === "insights" && hasInsightsDot && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
 
-        {/* Right: + */}
-        <button key="add" onClick={() => { setPageMenuOpen(false); onAddClick(); }}
-          className="w-10 h-10 rounded-full flex items-center justify-center bg-[#FF5722] hover:bg-[#E64A19] text-white transition-all duration-200 active:scale-[0.98]">
-          <Plus size={18} />
-        </button>
+        {primaryRight.map(item => {
+          const active = screen === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setMoreOpen(false);
+                onChange(item.id);
+              }}
+              className="min-h-[48px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl active:scale-95 transition-transform"
+            >
+              <item.icon
+                size={19}
+                strokeWidth={active ? 2.2 : 1.7}
+                className={active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"}
+              />
+              <span
+                className={`text-[10px] font-semibold leading-none ${
+                  active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"
+                }`}
+              >
+                {item.label}
+              </span>
+            </button>
+          );
+        })}
+
+        {/* Floating secondary drawer button sits above right side? Keep More inside top bar! */}
       </div>
-    </div>
+
+      {/* Compact secondary tabs strip toggled via mobile top bar or quick access */}
+      <div ref={moreRef} className="sr-only">
+        <span data-active={isMoreActive} data-dot={hasInsightsDot} />
+      </div>
+    </nav>
   );
 }
 
@@ -2218,6 +2262,8 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   };
   const [syncingExternal, setSyncingExternal] = useState(false);
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
+  const [mobileQuickLogOpen, setMobileQuickLogOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [foodModalInitialQuery, setFoodModalInitialQuery] = useState<string | undefined>(undefined);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -3050,12 +3096,12 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
       {/* ── Main Content Area ── */}
       <main className="flex-1 w-full min-w-0 overflow-x-hidden md:h-[100dvh] md:overflow-y-auto">
-        {/* ── Mobile Top-Left Brand Lockup ── */}
-        <div className="md:hidden flex items-center justify-between px-4 pt-4 pb-3 border-b border-[var(--divider)]">
+        {/* ── Mobile Top-Left Brand Lockup & Quick Switcher ── */}
+        <div className="md:hidden sticky top-0 z-20 flex items-center justify-between px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 bg-[#EFE8DD]/92 dark:bg-[#1B222C]/92 backdrop-blur-xl border-b border-[var(--divider)]">
           <button
             type="button"
             onClick={() => setScreen("home")}
-            className="flex items-center gap-2.5 text-left active:scale-[0.97] transition-all duration-150"
+            className="flex items-center gap-2.5 text-left active:scale-[0.97] transition-all duration-150 min-h-[44px]"
           >
             <CompassStarLogo size={26} className="shrink-0" />
             <div className="leading-none">
@@ -3067,17 +3113,74 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               </span>
             </div>
           </button>
-          <button
-            type="button"
-            onClick={() => setDarkMode(!darkMode)}
-            className="w-8 h-8 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] active:scale-[0.97] transition-all duration-150"
-            aria-label="Toggle theme"
-          >
-            <Moon size={14} className="text-[#5B6570] dark:text-[#76ABAE]" />
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(o => !o)}
+                className="min-h-[44px] px-3 rounded-full flex items-center gap-1.5 bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] active:scale-[0.97] transition-all duration-150"
+                aria-label="More pages"
+              >
+                More
+                {hasNewInsights && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" aria-hidden="true" />
+                )}
+                <ChevronDown size={13} className="text-[#5B6570] dark:text-[#9AA5B1]" />
+              </button>
+              {mobileMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setMobileMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 mt-2 w-48 z-40 rounded-2xl bg-[#F7F3EC] dark:bg-[#222B36] border border-[var(--divider)] shadow-xl p-1.5 space-y-0.5 animate-modal-pop">
+                    {(
+                      [
+                        { id: "fitness", label: "Fitness", Icon: Dumbbell },
+                        { id: "goals", label: "Goals", Icon: Target },
+                        { id: "insights", label: "Insights", Icon: CompassStarOutlineIcon },
+                        { id: "settings", label: "Settings", Icon: Settings },
+                      ] as { id: Screen; label: string; Icon: React.ElementType }[]
+                    ).map(item => {
+                      const active = screen === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setScreen(item.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={`w-full min-h-[44px] flex items-center gap-2.5 px-3 rounded-xl text-xs font-semibold transition-colors ${
+                            active
+                              ? "bg-[#76ABAE]/18 text-[#76ABAE]"
+                              : "text-[#303841] dark:text-[#EFE8DD] hover:bg-black/5 dark:hover:bg-white/5"
+                          }`}
+                        >
+                          <item.Icon size={16} strokeWidth={1.8} />
+                          <span className="flex-1 text-left">{item.label}</span>
+                          {item.id === "insights" && hasNewInsights && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setDarkMode(!darkMode)}
+              className="min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] active:scale-[0.97] transition-all duration-150"
+              aria-label="Toggle theme"
+            >
+              <Moon size={16} className="text-[#5B6570] dark:text-[#76ABAE]" />
+            </button>
+          </div>
         </div>
 
-        <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-8 xl:px-12 py-4 lg:py-8 pb-28 md:pb-10">
+        <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-8 xl:px-12 py-4 lg:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10">
           <div key={screen} className="animate-view-fade">
           {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
           {screen === "fitness" && (
@@ -3266,7 +3369,27 @@ export default function App({ userId, username, onSignOut }: AppProps) {
         </div>
       </main>
 
-      <BottomNav screen={screen} onChange={setScreen} onAccountClick={() => setScreen("settings")} onAddClick={() => setAddOpen(true)} username={displayName} hasInsightsDot={hasNewInsights} />
+      <BottomNav screen={screen} onChange={setScreen} onAccountClick={() => setScreen("settings")} onAddClick={() => setMobileQuickLogOpen(true)} username={displayName} hasInsightsDot={hasNewInsights} />
+
+        {mobileQuickLogOpen && (
+          <MobileQuickLogSheet
+            categories={categories}
+            onQuickCaptureConfirm={handleQuickCaptureConfirm}
+            onLogMeal={() => openModal("meal")}
+            onScanBarcode={() => openModal("meal")}
+            onLogExpense={() => setScreen("budget")}
+            onStartWorkout={() => openModal("startWorkout")}
+            onAddEventOrTask={() => setAddOpen(true)}
+            onQuickWater={() => {
+              const dk = dKey(selectedDate);
+              const existing = hydrationLogs.find(h => h.date === dk);
+              handleUpdateHydration(dk, (existing?.cups ?? 0) + 1, existing?.goalCups ?? 8);
+              showToast("+1 cup of water logged");
+            }}
+            onOpenHealth={() => setScreen("nutrition")}
+            onClose={() => setMobileQuickLogOpen(false)}
+          />
+        )}
 
         {addOpen && <AddMenu onSelect={openModal} onClose={() => setAddOpen(false)} />}
         {showWorkoutOverlay && activeWorkout && (

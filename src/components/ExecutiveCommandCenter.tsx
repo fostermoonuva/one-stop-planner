@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import {
   Dumbbell, Wallet,
   Check, Calendar, Target, Play,
-  ChevronLeft, ChevronRight,
+  ChevronLeft, ChevronRight, ChevronDown,
   Flame, Plus, ArrowRight,
   Sun, Moon, Clock, X, MapPin, Droplets, Minus, Timer,
 } from "lucide-react";
@@ -500,8 +500,312 @@ export default function ExecutiveCommandCenter({
     };
   }, [introComplete, fullGreeting]);
 
+  const [mobileBriefOpen, setMobileBriefOpen] = useState(false);
+
+  const mobileCalLeft = Math.max(0, CAL_TARGET - totCal);
+  const mobileWater = hydrationLogs.find(h => h.date === dKey(selectedDate));
+  const mobileWaterCups = mobileWater?.cups ?? 0;
+  const mobileWaterGoal = mobileWater?.goalCups ?? DEFAULT_HYDRATION_GOAL_CUPS;
+  const mobileBriefTeaser = dailyBrief.workoutLoggedToday
+    ? "Workout logged today"
+    : dailyBrief.workoutWindow
+    ? `Workout: ${dailyBrief.workoutWindow.label}`
+    : activeTrends[0]?.title ?? `${dailyBrief.loadRating} load · ${dailyScore}% score`;
+
   return (
     <div className="flex flex-col h-full overflow-hidden">
+
+      {/* ── Logging-First Mobile Home (< 768px only) ── */}
+      <div className="md:hidden space-y-5 pb-4">
+        {/* 1. Compact Header & Date Switcher */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                {DS[selectedDate.getDay()]} · {MF[selectedDate.getMonth()].slice(0, 3)} {selectedDate.getDate()}
+              </p>
+              <h1 className="text-xl font-bold tracking-tight text-[#303841] dark:text-[#EFE8DD] truncate">
+                {fullGreeting}
+              </h1>
+            </div>
+            <div className="flex items-center gap-1 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setSelectedDate(addDays(selectedDate, -1))}
+                aria-label="Previous day"
+                className="min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] active:scale-95 transition-transform"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(addDays(selectedDate, 1))}
+                aria-label="Next day"
+                className="min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] active:scale-95 transition-transform"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+
+          {/* 3-Metric Daily Pulse Strip */}
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate?.("nutrition")}
+              className="p-3 rounded-2xl bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-left active:scale-[0.98] transition-transform"
+            >
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Cal Left</p>
+              <p className="text-base font-bold tabular-nums text-[#E67E5A] mt-0.5">{mobileCalLeft}</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate?.("goals")}
+              className="p-3 rounded-2xl bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-left active:scale-[0.98] transition-transform"
+            >
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Done</p>
+              <p className="text-base font-bold tabular-nums text-[#76ABAE] mt-0.5">
+                {completedTasks + completedGoals}/{totalTasks + activeGoals}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate?.("budget")}
+              className="p-3 rounded-2xl bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-left active:scale-[0.98] transition-transform"
+            >
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Budget</p>
+              <p className={`text-base font-bold tabular-nums mt-0.5 privacy-blur ${totalRemaining >= 0 ? "text-[#4D6D82] dark:text-[#76ABAE]" : "text-[#FF5722]"}`}>
+                {formatUsdWhole(totalRemaining)}
+              </p>
+            </button>
+          </div>
+        </div>
+
+        {/* 2. 1-Tap Quick-Log Row */}
+        <div className="-mx-4 px-4 overflow-x-auto flex items-center gap-2" style={{ scrollbarWidth: "none" }}>
+          <button
+            type="button"
+            onClick={() => onModal?.("meal")}
+            className="min-h-[44px] px-3.5 rounded-full bg-[#E67E5A]/15 border border-[#E67E5A]/30 text-[#E67E5A] text-xs font-bold flex items-center gap-1.5 flex-shrink-0 active:scale-95 transition-transform"
+          >
+            <Plus size={14} /> Meal
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate?.("budget")}
+            className="min-h-[44px] px-3.5 rounded-full bg-[#76ABAE]/15 border border-[#76ABAE]/30 text-[#4D6D82] dark:text-[#76ABAE] text-xs font-bold flex items-center gap-1.5 flex-shrink-0 active:scale-95 transition-transform"
+          >
+            <Plus size={14} /> Expense
+          </button>
+          <button
+            type="button"
+            onClick={() => onModal?.("startWorkout")}
+            className="min-h-[44px] px-3.5 rounded-full bg-[#FF5722]/15 border border-[#FF5722]/30 text-[#FF5722] text-xs font-bold flex items-center gap-1.5 flex-shrink-0 active:scale-95 transition-transform"
+          >
+            <Dumbbell size={14} /> Workout
+          </button>
+          {onUpdateHydration && (
+            <button
+              type="button"
+              onClick={() => onUpdateHydration(dKey(selectedDate), mobileWaterCups + 1, mobileWaterGoal)}
+              className="min-h-[44px] px-3.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] text-xs font-bold flex items-center gap-1.5 flex-shrink-0 active:scale-95 transition-transform tabular-nums"
+            >
+              <Droplets size={14} className="text-[#76ABAE]" /> +1 Water ({mobileWaterCups})
+            </button>
+          )}
+        </div>
+
+        {/* 3. Today's Action List (Compact) */}
+        <div className="space-y-4">
+          {/* Tasks */}
+          <div className="border-t border-[var(--divider)] pt-4 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Today's Tasks ({completedTasks}/{totalTasks})
+              </p>
+              <button
+                type="button"
+                onClick={() => onModal?.("task")}
+                className="text-xs font-semibold text-[#76ABAE] min-h-[32px] px-1"
+              >
+                + Add
+              </button>
+            </div>
+            {timedTasks.length === 0 && untimedTasks.length === 0 ? (
+              <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] py-1">No tasks due today.</p>
+            ) : (
+              <div className="divide-y divide-[var(--divider)]">
+                {[...timedTasks, ...untimedTasks].slice(0, 5).map(t => (
+                  <div key={t.id} className="py-2 flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleTask(t.id)}
+                      aria-label={t.done ? "Mark incomplete" : "Mark complete"}
+                      className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center flex-shrink-0"
+                    >
+                      <span
+                        className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${
+                          t.done
+                            ? "bg-[#76ABAE] border-[#76ABAE] text-white"
+                            : "border-[#5B6570]/45 dark:border-[#9AA5B1]/45"
+                        }`}
+                      >
+                        {t.done && <Check size={11} strokeWidth={3} />}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDetail("task", t.id)}
+                      className="flex-1 min-w-0 text-left py-1"
+                    >
+                      <p className={`text-sm font-medium truncate ${t.done ? "line-through text-[#5B6570] dark:text-[#9AA5B1]" : "text-[#303841] dark:text-[#EFE8DD]"}`}>
+                        {t.title}
+                      </p>
+                      {t.dueTime && (
+                        <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                          {m2d(t2m(t.dueTime))}
+                        </p>
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Upcoming Events */}
+          {eventsOnDay.length > 0 && (
+            <div className="border-t border-[var(--divider)] pt-4 space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Schedule ({eventsOnDay.length})
+              </p>
+              <div className="space-y-1.5">
+                {eventsOnDay.slice(0, 3).map(ev => (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => onDetail("event", ev.id)}
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] flex items-center gap-2.5 text-left active:scale-[0.99] transition-transform"
+                  >
+                    <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: gColor(groups, ev.groupId) }} />
+                    <span className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] truncate flex-1">{ev.title}</span>
+                    <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums flex-shrink-0">
+                      {ev.allDay || !ev.startTime ? "All day" : m2d(t2m(ev.startTime))}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Today's Goals */}
+          {todaysGoals.length > 0 && (
+            <div className="border-t border-[var(--divider)] pt-4 space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Habits & Goals ({completedGoals}/{activeGoals})
+              </p>
+              <div className="divide-y divide-[var(--divider)]">
+                {todaysGoals.map(g => {
+                  const done = goalLogs.some(l => l.goalId === g.id && l.date === dKey(selectedDate));
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => toggleGoalLog(g.id, selectedDate)}
+                      className="w-full min-h-[48px] py-2 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
+                    >
+                      <span
+                        className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
+                          done ? "bg-[#7B6D8D] border-[#7B6D8D] text-white" : "border-[#5B6570]/45 dark:border-[#9AA5B1]/45"
+                        }`}
+                      >
+                        {done && <Check size={11} strokeWidth={3} />}
+                      </span>
+                      <span className={`text-sm font-medium flex-1 truncate ${done ? "line-through text-[#5B6570] dark:text-[#9AA5B1]" : "text-[#303841] dark:text-[#EFE8DD]"}`}>
+                        {g.title}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 4. Collapsible Brief & Insights Accordion */}
+        <div className="border border-[var(--divider)] rounded-2xl bg-[#F7F3EC] dark:bg-[#26303D] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setMobileBriefOpen(o => !o)}
+            className="w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left active:bg-black/5 dark:active:bg-white/5 transition-colors"
+          >
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#76ABAE]">
+                Brief &amp; Insights
+              </p>
+              <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] truncate mt-0.5">
+                {mobileBriefTeaser}
+              </p>
+            </div>
+            <ChevronDown
+              size={16}
+              className={`text-[#5B6570] dark:text-[#9AA5B1] flex-shrink-0 transition-transform duration-200 ${
+                mobileBriefOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+
+          {mobileBriefOpen && (
+            <div className="px-4 pb-4 pt-2 border-t border-[var(--divider)] space-y-3">
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1]">Workout Window</p>
+                  {dailyBrief.workoutLoggedToday ? (
+                    <p className="font-semibold text-[#76ABAE] mt-0.5">Logged today</p>
+                  ) : dailyBrief.workoutWindow ? (
+                    <>
+                      <p className="font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums mt-0.5">
+                        {dailyBrief.workoutWindow.label}
+                      </p>
+                      {dailyBrief.workoutWindow.reason && (
+                        <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] mt-0.5">
+                          {dailyBrief.workoutWindow.reason}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="font-semibold text-[#5B6570] dark:text-[#9AA5B1] mt-0.5">Packed today</p>
+                  )}
+                </div>
+                <div>
+                  <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1]">Lunch Window</p>
+                  <p className="font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums mt-0.5">
+                    {dailyBrief.lunchWindow ? dailyBrief.lunchWindow.label : "Tight midday"}
+                  </p>
+                </div>
+              </div>
+
+              {activeTrends.slice(0, 2).map(trend => (
+                <div key={trend.id} className="pt-2 border-t border-[var(--divider)]">
+                  <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD]">{trend.title}</p>
+                  <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] mt-0.5">{trend.detail}</p>
+                </div>
+              ))}
+
+              <button
+                type="button"
+                onClick={() => (onOpenInsights ? onOpenInsights() : onNavigate?.("insights"))}
+                className="w-full min-h-[44px] rounded-xl bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-xs font-bold text-[#76ABAE] flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
+              >
+                View Full Insights <ArrowRight size={13} />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── Existing Desktop Home Layout (100% unchanged, md+ only) ── */}
+      <div className="hidden md:flex md:flex-col md:h-full md:overflow-hidden">
 
       {/* ── Editorial Header ── */}
       <div
@@ -1431,6 +1735,7 @@ export default function ExecutiveCommandCenter({
 
           </div>
         </div>
+      </div>
       </div>
 
       {timeBlockTaskTarget && onTimeBlockTask && (
