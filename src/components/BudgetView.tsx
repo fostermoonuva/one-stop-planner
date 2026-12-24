@@ -68,6 +68,7 @@ export interface BudgetTransaction {
   isCreditPaid: boolean;
   flowType: FlowType;
   transferSubtype?: TransferSubtype;
+  recurringId?: string | null;
 }
 
 export interface TransactionItem {
@@ -81,7 +82,7 @@ export interface TransactionItem {
 export interface CategoryGroupSet {
   id: string;
   name: string;
-  categories: { name: string; color: string; monthlyCap: number }[];
+  categories: { name: string; color: string; monthlyCap: number; categoryType?: "fixed" | "flexible" }[];
 }
 
 export interface IncomeMilestone {
@@ -126,7 +127,9 @@ export interface RecurringTransaction {
   startDate?: string; // YYYY-MM-DD anchor for biweekly / yearly
   frequency: "monthly" | "biweekly" | "weekly" | "yearly";
   active: boolean;
-  lastConfirmedMonth?: string; // YYYY-MM
+  lastConfirmedMonth?: string; // YYYY-MM (legacy)
+  postedMonths?: Record<string, string>; // "YYYY-MM" or "YYYY-MM-DD" -> transactionId
+  skippedMonths?: Record<string, boolean>; // "YYYY-MM" -> true
 }
 
 const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -476,6 +479,8 @@ export default function BudgetView({
   } | null>(null);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [txCategoryFilter, setTxCategoryFilter] = useState<string>("all");
+  const [txKindFilter, setTxKindFilter] = useState<"all" | "bills" | "discretionary" | "income" | "transfers">("all");
+  const [postingRecurringKey, setPostingRecurringKey] = useState<string | null>(null);
   const [newTransactionTransferSubtype, setNewTransactionTransferSubtype] = useState<TransferSubtype>("standard");
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
   
@@ -596,18 +601,39 @@ export default function BudgetView({
   );
 
   const filteredTransactions = useMemo(() => {
-    if (txCategoryFilter === "all") return sortedTransactions;
-    if (txCategoryFilter === "__uncategorized__") {
-      return sortedTransactions.filter(t => !t.categoryId);
-    }
-    if (txCategoryFilter === "__tax_withholding__") {
-      return sortedTransactions.filter(t => t.type === "transfer" && t.transferSubtype === "tax_withholding");
-    }
-    if (txCategoryFilter === "__investment_tba__") {
-      return sortedTransactions.filter(t => t.type === "transfer" && t.transferSubtype === "investment_tba");
-    }
-    return sortedTransactions.filter(t => t.categoryId === txCategoryFilter);
-  }, [sortedTransactions, txCategoryFilter]);
+    const fixedCatIdSet = new Set(
+      categories.filter(c => (c.categoryType ?? "flexible") === "fixed").map(c => c.id)
+    );
+    const recIds = new Set(recurringTransactions.map(r => r.id));
+
+    return sortedTransactions.filter(t => {
+      if (txKindFilter === "bills") {
+        const isBill =
+          t.type === "expense" &&
+          ((t.categoryId && fixedCatIdSet.has(t.categoryId)) || Boolean(t.recurringId && recIds.has(t.recurringId)));
+        if (!isBill) return false;
+      } else if (txKindFilter === "discretionary") {
+        const isBill =
+          t.type === "expense" &&
+          ((t.categoryId && fixedCatIdSet.has(t.categoryId)) || Boolean(t.recurringId && recIds.has(t.recurringId)));
+        if (t.type !== "expense" || isBill) return false;
+      } else if (txKindFilter === "income") {
+        if (t.type !== "income") return false;
+      } else if (txKindFilter === "transfers") {
+        if (t.type !== "transfer" && t.type !== "credit_payment") return false;
+      }
+
+      if (txCategoryFilter === "all") return true;
+      if (txCategoryFilter === "__uncategorized__") return !t.categoryId;
+      if (txCategoryFilter === "__tax_withholding__") {
+        return t.type === "transfer" && t.transferSubtype === "tax_withholding";
+      }
+      if (txCategoryFilter === "__investment_tba__") {
+        return t.type === "transfer" && t.transferSubtype === "investment_tba";
+      }
+      return t.categoryId === txCategoryFilter;
+    });
+  }, [sortedTransactions, txCategoryFilter, txKindFilter, categories, recurringTransactions]);
 
   const uncategorizedExpenseTotal = useMemo(() => {
     return monthTransactions
@@ -980,13 +1006,69 @@ export default function BudgetView({
   const overallFlexPace = getFlexPaceStatus(pillars.actualFlexible, pillars.expectedFlexible);
   const overallFlexRemaining = pillars.expectedFlexible - pillars.actualFlexible;
 
-  // Upcoming unconfirmed recurring bills & due-within-3-days items
-  const upcomingUnconfirmedBills = useMemo(() => {
-    const todayDay = isViewingCurrentMonth ? new Date().getDate() : 1;
-    return recurringTransactions.filter(
-      r => r.active && r.type === "expense" && r.lastConfirmedMonth !== currentMonthKey && r.dayOfMonth >= todayDay
+  const getRecurringPeriodKey = (rec: RecurringTransaction): string => {
+    if (rec.frequency === "weekly" || rec.frequency === "biweekly") {
+      return computeRecurringDateForMonth(rec, currentMonthKey);
+    }
+    return currentMonthKey;
+  };
+
+  const isRecurringPostedForMonth = (rec: RecurringTransaction, periodKey = getRecurringPeriodKey(rec)): boolean => {
+    if (rec.postedMonths?.[periodKey]) return true;
+    if (rec.frequency === "monthly" && rec.lastConfirmedMonth === currentMonthKey) return true;
+    return transactions.some(
+      t =>
+        t.recurringId === rec.id &&
+        (rec.frequency === "monthly" ? t.date.startsWith(currentMonthKey) : t.date === periodKey)
     );
-  }, [recurringTransactions, currentMonthKey, isViewingCurrentMonth]);
+  };
+
+  const isRecurringSkippedForMonth = (rec: RecurringTransaction): boolean => {
+    if (rec.skippedMonths?.[currentMonthKey]) return true;
+    return skippedRecurringIds.includes(`${rec.id}:${currentMonthKey}`);
+  };
+
+  const expectedBillsForMonth = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayDay = today.getDate();
+    const maxD = daysInYearMonth(currentMonth.getFullYear(), currentMonth.getMonth() + 1);
+
+    return recurringTransactions
+      .filter(r => r.active && r.type === "expense")
+      .map(rec => {
+        const dueDateStr = computeRecurringDateForMonth(rec, currentMonthKey);
+        const dueDayClamped =
+          rec.frequency === "monthly"
+            ? rec.dayOfMonth === -1
+              ? maxD
+              : Math.max(1, Math.min(maxD, rec.dayOfMonth || 1))
+            : Number(dueDateStr.slice(8, 10)) || 1;
+        const periodKey = getRecurringPeriodKey(rec);
+        const posted = isRecurringPostedForMonth(rec, periodKey);
+        const skipped = !posted && isRecurringSkippedForMonth(rec);
+        let status: "posted" | "skipped" | "overdue" | "due_today" | "upcoming" = "upcoming";
+        if (posted) status = "posted";
+        else if (skipped) status = "skipped";
+        else if (isViewingCurrentMonth && dueDayClamped < todayDay) status = "overdue";
+        else if (isViewingCurrentMonth && dueDayClamped === todayDay) status = "due_today";
+        return { rec, dueDateStr, dueDayClamped, periodKey, posted, skipped, status };
+      })
+      .sort((a, b) => a.dueDayClamped - b.dueDayClamped || a.rec.title.localeCompare(b.rec.title));
+  }, [recurringTransactions, currentMonthKey, currentMonth, isViewingCurrentMonth, transactions, skippedRecurringIds]);
+
+  const expectedBillsSummary = useMemo(() => {
+    const total = expectedBillsForMonth.reduce((s, item) => s + item.rec.amount, 0);
+    const postedCount = expectedBillsForMonth.filter(item => item.posted).length;
+    const remaining = expectedBillsForMonth
+      .filter(item => !item.posted && !item.skipped)
+      .reduce((s, item) => s + item.rec.amount, 0);
+    return { total, postedCount, remaining, count: expectedBillsForMonth.length };
+  }, [expectedBillsForMonth]);
+
+  const upcomingUnconfirmedBills = useMemo(() => {
+    return expectedBillsForMonth.filter(item => !item.posted && !item.skipped).map(item => item.rec);
+  }, [expectedBillsForMonth]);
 
   const upcomingUnconfirmedBillsTotal = useMemo(
     () => upcomingUnconfirmedBills.reduce((s, r) => s + r.amount, 0),
@@ -998,11 +1080,11 @@ export default function BudgetView({
     const todayDay = new Date().getDate();
     return recurringTransactions.filter(r => {
       if (!r.active) return false;
-      if (r.lastConfirmedMonth === currentMonthKey) return false;
-      if (skippedRecurringIds.includes(`${r.id}:${currentMonthKey}`)) return false;
+      if (isRecurringPostedForMonth(r)) return false;
+      if (isRecurringSkippedForMonth(r)) return false;
       return r.dayOfMonth - todayDay <= 3;
     });
-  }, [recurringTransactions, currentMonthKey, isViewingCurrentMonth, skippedRecurringIds]);
+  }, [recurringTransactions, currentMonthKey, isViewingCurrentMonth, skippedRecurringIds, transactions]);
 
   const deficitCarryover = monthPlanTargets.includePrevDeficit ? prevMonthActualDeficit : 0;
   const safeToSpendPerDay =
@@ -1011,9 +1093,16 @@ export default function BudgetView({
       : 0;
 
   const handleConfirmRecurring = (rec: RecurringTransaction) => {
+    const periodKey = getRecurringPeriodKey(rec);
+    const lockKey = `${rec.id}:${periodKey}`;
+    if (postingRecurringKey === lockKey) return;
+    if (isRecurringPostedForMonth(rec, periodKey)) return;
+
+    setPostingRecurringKey(lockKey);
     const txDate = computeRecurringDateForMonth(rec, currentMonthKey);
+    const newTxId = `rec-tx-${Date.now()}`;
     onAddTransaction({
-      id: `rec-tx-${Date.now()}`,
+      id: newTxId,
       categoryId: rec.categoryId ?? null,
       amount: rec.amount,
       description: rec.title,
@@ -1023,8 +1112,39 @@ export default function BudgetView({
       paymentMethod: "debit",
       isCreditPaid: true,
       flowType: rec.type === "income" ? "income" : "spending",
+      recurringId: rec.id,
     });
-    onSaveRecurring?.({ ...rec, lastConfirmedMonth: currentMonthKey });
+    const nextSkipped = { ...(rec.skippedMonths ?? {}) };
+    delete nextSkipped[currentMonthKey];
+    onSaveRecurring?.({
+      ...rec,
+      lastConfirmedMonth: rec.frequency === "monthly" ? currentMonthKey : rec.lastConfirmedMonth,
+      postedMonths: { ...(rec.postedMonths ?? {}), [periodKey]: newTxId },
+      skippedMonths: nextSkipped,
+    });
+    window.setTimeout(() => {
+      setPostingRecurringKey(prev => (prev === lockKey ? null : prev));
+    }, 400);
+  };
+
+  const handleSkipRecurring = (rec: RecurringTransaction) => {
+    if (onSaveRecurring) {
+      onSaveRecurring({
+        ...rec,
+        skippedMonths: { ...(rec.skippedMonths ?? {}), [currentMonthKey]: true },
+      });
+    } else {
+      setSkippedRecurringIds(prev => [...prev, `${rec.id}:${currentMonthKey}`]);
+    }
+  };
+
+  const handleUnskipRecurring = (rec: RecurringTransaction) => {
+    if (onSaveRecurring) {
+      const nextSkipped = { ...(rec.skippedMonths ?? {}) };
+      delete nextSkipped[currentMonthKey];
+      onSaveRecurring({ ...rec, skippedMonths: nextSkipped });
+    }
+    setSkippedRecurringIds(prev => prev.filter(id => id !== `${rec.id}:${currentMonthKey}`));
   };
 
   const resetRecDraft = () => {
@@ -1333,6 +1453,7 @@ export default function BudgetView({
         name: cat.name,
         color: cat.color,
         monthlyCap: cat.monthlyCap,
+        categoryType: cat.categoryType ?? "flexible",
       })),
     });
     setNewGroupSetName("");
@@ -1489,6 +1610,22 @@ export default function BudgetView({
   };
 
   const handleDeleteTransactionWithReversal = (transactionId: string) => {
+    const deletedTx = transactions.find(t => t.id === transactionId);
+    if (deletedTx?.recurringId && onSaveRecurring) {
+      const rec = recurringTransactions.find(r => r.id === deletedTx.recurringId);
+      if (rec) {
+        const nextPosted = { ...(rec.postedMonths ?? {}) };
+        for (const [k, v] of Object.entries(nextPosted)) {
+          if (v === transactionId) delete nextPosted[k];
+        }
+        const txMonth = deletedTx.date.slice(0, 7);
+        onSaveRecurring({
+          ...rec,
+          postedMonths: nextPosted,
+          lastConfirmedMonth: rec.lastConfirmedMonth === txMonth ? undefined : rec.lastConfirmedMonth,
+        });
+      }
+    }
     // Deleting from transactions reverses its balance impact exactly once in calculateAccountBalances
     onDeleteTransaction(transactionId);
     setConfirmDeleteTx(false);
@@ -2283,9 +2420,136 @@ export default function BudgetView({
             )}
           </div>
 
+        {/* ─── EXPECTED BILLS PANEL (Current Selected Month) ──────────────── */}
+        <div className="py-5 border-b border-[var(--divider)] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                Expected Bills
+              </p>
+              <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-0.5 privacy-blur">
+                {expectedBillsSummary.count === 0
+                  ? "No recurring bills scheduled yet"
+                  : `$${expectedBillsSummary.total.toFixed(0)} total · $${expectedBillsSummary.remaining.toFixed(0)} remaining (${expectedBillsSummary.postedCount} of ${expectedBillsSummary.count} posted)`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowRecurringModal(true)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.97] transition-all"
+            >
+              <Plus size={12} className="text-[#76ABAE]" /> Add Recurring Bill
+            </button>
+          </div>
+
+          {expectedBillsForMonth.length > 0 && (
+            <div className="divide-y divide-[var(--divider)]">
+              {expectedBillsForMonth.map(({ rec, dueDateStr, status }) => {
+                const cat = rec.categoryId ? categories.find(c => c.id === rec.categoryId) : undefined;
+                const acc = accounts.find(a => a.id === rec.accountId);
+                return (
+                  <div
+                    key={rec.id}
+                    className="py-2.5 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`text-sm font-medium truncate ${
+                            status === "skipped"
+                              ? "line-through text-[#5B6570] dark:text-[#9AA5B1]"
+                              : "text-[#303841] dark:text-[#EFE8DD]"
+                          }`}
+                        >
+                          {rec.title}
+                        </span>
+                        {cat && (
+                          <span
+                            className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                            style={{ backgroundColor: `${cat.color}1F`, color: cat.color }}
+                          >
+                            {cat.name}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                        {formatMonthDay(dueDateStr)}
+                        {acc ? ` · ${acc.name}` : ""}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <span className="text-sm font-bold tabular-nums text-[#303841] dark:text-[#EFE8DD] privacy-blur">
+                        ${rec.amount.toFixed(0)}
+                      </span>
+
+                      {status === "posted" && (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#76ABAE]/18 text-[#76ABAE]">
+                          Posted ✓
+                        </span>
+                      )}
+                      {status === "skipped" && (
+                        <>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#5B6570]/15 text-[#5B6570] dark:text-[#9AA5B1]">
+                            Skipped
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleUnskipRecurring(rec)}
+                            className="text-[10px] font-semibold text-[#76ABAE] hover:underline"
+                          >
+                            Undo
+                          </button>
+                        </>
+                      )}
+                      {(status === "upcoming" || status === "due_today" || status === "overdue") && (
+                        <>
+                          <span
+                            className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                            style={{
+                              backgroundColor:
+                                status === "overdue"
+                                  ? "rgba(230,126,90,0.20)"
+                                  : status === "due_today"
+                                  ? "rgba(217,155,67,0.20)"
+                                  : "rgba(91,101,112,0.14)",
+                              color:
+                                status === "overdue"
+                                  ? "#E67E5A"
+                                  : status === "due_today"
+                                  ? "#D99B43"
+                                  : "#5B6570",
+                            }}
+                          >
+                            {status === "overdue" ? "Overdue" : status === "due_today" ? "Due Today" : "Upcoming"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleConfirmRecurring(rec)}
+                            className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#76ABAE] text-white active:scale-95 transition-transform"
+                          >
+                            Post Bill
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSkipRecurring(rec)}
+                            className="px-2 py-1 rounded-full text-[10px] font-semibold border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                          >
+                            Skip
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {/* ─── UNIFIED TRANSACTIONS LIST ────────────────────────────────────── */}
         <div className="py-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Transactions</p>
             <div className="flex items-center gap-2 flex-wrap">
               <select
@@ -2308,6 +2572,31 @@ export default function BudgetView({
                 <Plus size={13} /> Add Transaction
               </button>
             </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap mb-4">
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: "bills", label: "Bills" },
+                { id: "discretionary", label: "Discretionary" },
+                { id: "income", label: "Income" },
+                { id: "transfers", label: "Transfers / Credit" },
+              ] as const
+            ).map(pill => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setTxKindFilter(pill.id)}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                  txKindFilter === pill.id
+                    ? "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]"
+                    : "bg-[#F7F3EC] dark:bg-[#26303D] border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
           </div>
 
           {filteredTransactions.length === 0 ? (
@@ -2369,6 +2658,20 @@ export default function BudgetView({
                           ) : (t.type === "expense" || t.type === "income") && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[10px] font-medium text-[#5B6570]/80 dark:text-[#9AA5B1]/80">
                               Uncategorized
+                            </span>
+                          )}
+                          {isExpense && (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                              style={
+                                (category?.categoryType ?? "flexible") === "fixed" || Boolean(t.recurringId)
+                                  ? { backgroundColor: "rgba(77,109,130,0.16)", color: "#4D6D82" }
+                                  : { backgroundColor: "rgba(255,87,34,0.12)", color: "#FF5722" }
+                              }
+                            >
+                              {(category?.categoryType ?? "flexible") === "fixed" || Boolean(t.recurringId)
+                                ? "Bill"
+                                : "Discretionary"}
                             </span>
                           )}
                           {!isTransfer && account && (
@@ -3241,21 +3544,24 @@ export default function BudgetView({
                 </button>
               </div>
               <div className="flex gap-2">
-                {(["flexible", "fixed"] as const).map(t => (
+                {(["fixed", "flexible"] as const).map(t => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setNewCategoryType(t)}
-                    className={`flex-1 py-1.5 rounded-full text-xs font-semibold capitalize border transition-colors ${
+                    className={`flex-1 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
                       newCategoryType === t
                         ? "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]"
                         : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
                     }`}
                   >
-                    {t === "fixed" ? "Fixed Bill" : "Flexible Spend"}
+                    {t === "fixed" ? "Bill" : "Discretionary"}
                   </button>
                 ))}
               </div>
+              <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
+                Bills are tracked in Fixed Bills without mid-month pace warnings; Discretionary tracks daily spending pace.
+              </p>
             </div>
 
             {/* Available categories to add */}
@@ -3309,7 +3615,7 @@ export default function BudgetView({
                                 }}
                                 className="px-2 py-0.5 rounded-full text-[10px] font-bold border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#5B6570] dark:text-[#9AA5B1] hover:border-[#76ABAE] hover:text-[#76ABAE]"
                               >
-                                {(cat.categoryType ?? "flexible") === "fixed" ? "Fixed" : "Flexible"}
+                                {(cat.categoryType ?? "flexible") === "fixed" ? "Bill" : "Discretionary"}
                               </button>
                             )}
                           </div>
