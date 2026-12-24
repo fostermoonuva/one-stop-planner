@@ -57,6 +57,7 @@ import {
   getNextOccurrenceDateForEvent,
   type ExpandedCalEvent,
 } from "../lib/recurrence";
+import { getStatementForDueMonth, type CreditStatementStatus } from "../lib/creditStatements";
 import { getUSHolidaysForRange } from "../lib/usHolidays";
 
 export type CalendarViewMode = "day" | "week" | "month";
@@ -293,23 +294,39 @@ export function CalendarView({
     return items;
   };
 
+  const computeLiveAccountBalance = (acc: Account): number => {
+    const accountTrans = budgetTransactions.filter(t => t.accountId === acc.id);
+    const income = accountTrans.filter(t => t.type === "income").reduce((s, t) => s + t.amount, 0);
+    const expenses = accountTrans.filter(t => t.type === "expense").reduce((s, t) => s + t.amount, 0);
+    const transfersOut = budgetTransactions.filter(t => t.type === "transfer" && t.fromAccountId === acc.id).reduce((s, t) => s + t.amount, 0);
+    const transfersIn = budgetTransactions.filter(t => t.type === "transfer" && t.toAccountId === acc.id).reduce((s, t) => s + t.amount, 0);
+    const cpOut = budgetTransactions.filter(t => t.type === "credit_payment" && t.fromAccountId === acc.id).reduce((s, t) => s + t.amount, 0);
+    const cpIn = budgetTransactions.filter(t => t.type === "credit_payment" && t.toAccountId === acc.id).reduce((s, t) => s + t.amount, 0);
+    if (acc.type === "credit") {
+      return acc.currentBalance + income - expenses + cpIn - cpOut + transfersIn - transfersOut;
+    }
+    return acc.currentBalance + income - expenses - transfersOut + transfersIn - cpOut + cpIn;
+  };
+
   const getBillsForDate = (d: Date) => {
     const y = d.getFullYear();
     const m = d.getMonth();
     const maxD = new Date(y, m + 1, 0).getDate();
-    const monthPrefix = `${y}-${String(m + 1).padStart(2, "0")}`;
-    const bills: { account: Account; paid: boolean }[] = [];
+    const bills: {
+      account: Account;
+      paid: boolean;
+      status: CreditStatementStatus;
+      remaining: number;
+    }[] = [];
     for (const acc of accounts) {
       if (acc.type !== "credit" || !acc.paymentDueDay) continue;
       const clamped = Math.max(1, Math.min(maxD, acc.paymentDueDay));
       if (d.getDate() !== clamped) continue;
-      const paid = budgetTransactions.some(
-        t =>
-          t.type === "credit_payment" &&
-          t.date.startsWith(monthPrefix) &&
-          (t.toAccountId === acc.id || t.accountId === acc.id)
-      );
-      bills.push({ account: acc, paid });
+      const liveBal = computeLiveAccountBalance(acc);
+      const snap = getStatementForDueMonth(acc, liveBal, budgetTransactions, y, m + 1);
+      const status: CreditStatementStatus = snap?.status ?? "due";
+      const remaining = snap?.remainingStatementDue ?? Math.max(0, -liveBal);
+      bills.push({ account: acc, paid: status === "paid", status, remaining });
     }
     return bills;
   };
@@ -1100,23 +1117,46 @@ export function CalendarView({
                             </span>
                           );
                         })}
-                        {dayBillsList.slice(0, 1).map(({ account, paid }) => (
-                          <span
-                            key={`bill-${account.id}-${dayKey}`}
-                            onClick={e => {
-                              e.stopPropagation();
-                              onOpenBudget?.();
-                            }}
-                            className="w-full inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded leading-tight truncate"
-                            style={{
-                              backgroundColor: paid ? "rgba(118,171,174,0.18)" : "rgba(217,155,67,0.20)",
-                              color: paid ? "#76ABAE" : "#D99B43",
-                            }}
-                          >
-                            <CreditCard size={8} className="flex-shrink-0" />
-                            <span className="truncate">Due: {account.name}</span>
-                          </span>
-                        ))}
+                        {dayBillsList.slice(0, 1).map(({ account, status, remaining }) => {
+                          const bg =
+                            status === "paid"
+                              ? "rgba(118,171,174,0.18)"
+                              : status === "overdue"
+                              ? "rgba(230,126,90,0.20)"
+                              : status === "open_cycle"
+                              ? "rgba(91,101,112,0.12)"
+                              : "rgba(217,155,67,0.20)";
+                          const fg =
+                            status === "paid"
+                              ? "#76ABAE"
+                              : status === "overdue"
+                              ? "#E67E5A"
+                              : status === "open_cycle"
+                              ? "#5B6570"
+                              : "#D99B43";
+                          const text =
+                            status === "paid"
+                              ? `Paid: ${account.name}`
+                              : status === "overdue"
+                              ? `Overdue: ${account.name}`
+                              : status === "open_cycle"
+                              ? `Due: ${account.name}`
+                              : `Due: ${account.name}${remaining > 0 ? ` · $${remaining.toFixed(0)}` : ""}`;
+                          return (
+                            <span
+                              key={`bill-${account.id}-${dayKey}`}
+                              onClick={e => {
+                                e.stopPropagation();
+                                onOpenBudget?.();
+                              }}
+                              className="w-full inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded leading-tight truncate"
+                              style={{ backgroundColor: bg, color: fg }}
+                            >
+                              <CreditCard size={8} className="flex-shrink-0" />
+                              <span className="truncate">{text}</span>
+                            </span>
+                          );
+                        })}
                         {dayWorkoutsList.slice(0, 1).map(w => (
                           <span
                             key={`wo-${w.id}`}
@@ -1298,27 +1338,55 @@ export function CalendarView({
                     ) : (
                       <div className="space-y-1.5 min-w-0">
                         {/* Credit Card Bills Due */}
-                        {weekDayBills.map(({ account, paid }) => (
-                          <button
-                            key={`wk-bill-${account.id}-${key}`}
-                            type="button"
-                            onClick={e => {
-                              e.stopPropagation();
-                              onOpenBudget?.();
-                            }}
-                            className="w-full text-left px-2.5 py-1 rounded-full border transition-colors min-w-0 flex items-center gap-1.5"
-                            style={{
-                              backgroundColor: paid ? "rgba(118,171,174,0.16)" : "rgba(217,155,67,0.18)",
-                              borderColor: paid ? "rgba(118,171,174,0.40)" : "rgba(217,155,67,0.45)",
-                              color: paid ? "#76ABAE" : "#D99B43",
-                            }}
-                          >
-                            <CreditCard size={10} className="flex-shrink-0" />
-                            <span className="text-[10px] font-semibold truncate">
-                              Due: {account.name}{paid ? " · Paid" : ""}
-                            </span>
-                          </button>
-                        ))}
+                        {weekDayBills.map(({ account, status, remaining }) => {
+                          const fg =
+                            status === "paid"
+                              ? "#76ABAE"
+                              : status === "overdue"
+                              ? "#E67E5A"
+                              : status === "open_cycle"
+                              ? "#5B6570"
+                              : "#D99B43";
+                          const bg =
+                            status === "paid"
+                              ? "rgba(118,171,174,0.16)"
+                              : status === "overdue"
+                              ? "rgba(230,126,90,0.18)"
+                              : status === "open_cycle"
+                              ? "transparent"
+                              : "rgba(217,155,67,0.18)";
+                          const bd =
+                            status === "paid"
+                              ? "rgba(118,171,174,0.40)"
+                              : status === "overdue"
+                              ? "rgba(230,126,90,0.45)"
+                              : status === "open_cycle"
+                              ? "rgba(91,101,112,0.35)"
+                              : "rgba(217,155,67,0.45)";
+                          const label =
+                            status === "paid"
+                              ? `Paid: ${account.name}`
+                              : status === "overdue"
+                              ? `Overdue: ${account.name} · $${remaining.toFixed(0)}`
+                              : status === "open_cycle"
+                              ? `Due: ${account.name}`
+                              : `Due: ${account.name}${remaining > 0 ? ` · $${remaining.toFixed(0)}` : ""}`;
+                          return (
+                            <button
+                              key={`wk-bill-${account.id}-${key}`}
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                onOpenBudget?.();
+                              }}
+                              className="w-full text-left px-2.5 py-1 rounded-full border transition-colors min-w-0 flex items-center gap-1.5"
+                              style={{ backgroundColor: bg, borderColor: bd, color: fg }}
+                            >
+                              <CreditCard size={10} className="flex-shrink-0" />
+                              <span className="text-[10px] font-semibold truncate">{label}</span>
+                            </button>
+                          );
+                        })}
 
                         {/* Goals (Flexible completed + Specific-day status) */}
                         {weekDayGoals.map(({ goal, done, isMissed }) => (
@@ -1533,22 +1601,52 @@ export function CalendarView({
                   })}
 
                   {/* Credit Card Bills Due */}
-                  {dayBills.map(({ account, paid }) => (
-                    <button
-                      key={`day-bill-${account.id}`}
-                      type="button"
-                      onClick={() => onOpenBudget?.()}
-                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-bold transition-all active:scale-[0.98]"
-                      style={{
-                        backgroundColor: paid ? "rgba(118,171,174,0.16)" : "rgba(217,155,67,0.18)",
-                        borderColor: paid ? "rgba(118,171,174,0.45)" : "rgba(217,155,67,0.45)",
-                        color: paid ? "#76ABAE" : "#D99B43",
-                      }}
-                    >
-                      <CreditCard size={12} />
-                      Due: {account.name} · {paid ? "Paid" : "Upcoming"}
-                    </button>
-                  ))}
+                  {dayBills.map(({ account, status, remaining }) => {
+                    const fg =
+                      status === "paid"
+                        ? "#76ABAE"
+                        : status === "overdue"
+                        ? "#E67E5A"
+                        : status === "open_cycle"
+                        ? "#5B6570"
+                        : "#D99B43";
+                    const bg =
+                      status === "paid"
+                        ? "rgba(118,171,174,0.16)"
+                        : status === "overdue"
+                        ? "rgba(230,126,90,0.18)"
+                        : status === "open_cycle"
+                        ? "transparent"
+                        : "rgba(217,155,67,0.18)";
+                    const bd =
+                      status === "paid"
+                        ? "rgba(118,171,174,0.45)"
+                        : status === "overdue"
+                        ? "rgba(230,126,90,0.45)"
+                        : status === "open_cycle"
+                        ? "rgba(91,101,112,0.35)"
+                        : "rgba(217,155,67,0.45)";
+                    const text =
+                      status === "paid"
+                        ? `✓ Paid: ${account.name}`
+                        : status === "overdue"
+                        ? `Overdue: ${account.name} · $${remaining.toFixed(0)}`
+                        : status === "open_cycle"
+                        ? `Due: ${account.name} (open cycle)`
+                        : `Due: ${account.name}${remaining > 0 ? ` · $${remaining.toFixed(0)}` : ""}`;
+                    return (
+                      <button
+                        key={`day-bill-${account.id}`}
+                        type="button"
+                        onClick={() => onOpenBudget?.()}
+                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-bold transition-all active:scale-[0.98]"
+                        style={{ backgroundColor: bg, borderColor: bd, color: fg }}
+                      >
+                        <CreditCard size={12} />
+                        {text}
+                      </button>
+                    );
+                  })}
 
                   {/* Goals (interactive toggle) */}
                   {dayGoals.map(({ goal, done, isMissed }) => (

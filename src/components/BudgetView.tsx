@@ -7,6 +7,7 @@ import {
   Target, ArrowRight, Clock, Shield, Sliders, Repeat
 } from "lucide-react";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
+import { getActiveCreditStatement, formatMonthDay } from "../lib/creditStatements";
 import {
   BudgetInsightsPanel,
   type AllocationMix,
@@ -23,7 +24,9 @@ export interface Account {
   currentBalance: number;
   creditLimit?: number;
   creditUtilizationAlertThreshold?: number;
+  statementCloseDay?: number; // 1–31
   paymentDueDay?: number; // 1–31
+  paidBillMonths?: Record<string, boolean>; // dueMonthKey "YYYY-MM" -> true
 }
 
 export interface Category {
@@ -467,6 +470,7 @@ export default function BudgetView({
     type: Account["type"];
     balanceInput: string;
     creditLimitInput: string;
+    statementCloseDayInput: string;
     paymentDueDayInput: string;
     creditUtilizationAlertThreshold?: number;
   } | null>(null);
@@ -494,6 +498,7 @@ export default function BudgetView({
   const [newAccountType, setNewAccountType] = useState<Account["type"]>("checking");
   const [newAccountBalance, setNewAccountBalance] = useState("");
   const [newAccountCreditLimit, setNewAccountCreditLimit] = useState("");
+  const [newAccountStatementCloseDay, setNewAccountStatementCloseDay] = useState("");
   const [newAccountPaymentDueDay, setNewAccountPaymentDueDay] = useState("");
 
   // Add Transaction Step Navigation
@@ -755,31 +760,117 @@ export default function BudgetView({
     onUpdateBudgetMetadata(next);
   };
 
-  // Previous month actual net surplus or deficit for optional rollover toggles
-  const { prevMonthActualSurplus, prevMonthActualDeficit } = useMemo(() => {
-    const prevDate = new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1);
-    const prevKey = getMonthKey(prevDate);
-    const prevTxs = getMonthTransactions(transactions, prevKey);
-    const pInc = prevTxs.filter(t => t.type === "income").reduce((s, t) => s + t.amount, 0);
-    const pExp = prevTxs.filter(t => t.type === "expense").reduce((s, t) => s + t.amount, 0);
-    const pTax = prevTxs
-      .filter(t => t.type === "transfer" && t.transferSubtype === "tax_withholding")
-      .reduce((s, t) => s + t.amount, 0);
-    const pInv = prevTxs
-      .filter(
-        t =>
-          t.type === "transfer" &&
-          (t.transferSubtype === "investment_tba" ||
-            t.transferSubtype === "investment_other" ||
-            (!t.transferSubtype && t.toAccountId && accounts.find(a => a.id === t.toAccountId)?.type === "investment"))
-      )
-      .reduce((s, t) => s + t.amount, 0);
-    const net = pInc - pExp - pTax - pInv;
-    return {
-      prevMonthActualSurplus: net > 0 ? net : 0,
-      prevMonthActualDeficit: net < 0 ? Math.abs(net) : 0,
+  // Chronological chained monthly net walk (zero recursion)
+  const chainedMonthlyNets = useMemo(() => {
+    const accountTypeById = new Map(accounts.map(a => [a.id, a.type]));
+    const monthKeysSet = new Set<string>();
+    monthKeysSet.add(currentMonthKey);
+
+    for (const tx of transactions) {
+      if (tx.date && tx.date.length >= 7) {
+        monthKeysSet.add(tx.date.slice(0, 7));
+      }
+    }
+    for (const mk of Object.keys(budgetMetadata?.includePreviousSurplusByMonth ?? {})) {
+      if (/^\d{4}-\d{2}$/.test(mk)) monthKeysSet.add(mk);
+    }
+    for (const mk of Object.keys(budgetMetadata?.includePreviousDeficitByMonth ?? {})) {
+      if (/^\d{4}-\d{2}$/.test(mk)) monthKeysSet.add(mk);
+    }
+
+    const sortedKeys = [...monthKeysSet].sort();
+    const earliestKey = sortedKeys[0] ?? currentMonthKey;
+    const latestKey = sortedKeys[sortedKeys.length - 1] ?? currentMonthKey;
+    const walkEndKey = latestKey > currentMonthKey ? latestKey : currentMonthKey;
+
+    const toIdx = (mk: string) => {
+      const [y, m] = mk.split("-").map(Number);
+      return y * 12 + ((m || 1) - 1);
     };
-  }, [currentMonth, transactions, accounts]);
+    const fromIdx = (idx: number) => {
+      const y = Math.floor(idx / 12);
+      const m = (idx % 12) + 1;
+      return `${y}-${String(m).padStart(2, "0")}`;
+    };
+
+    const txByMonth = new Map<string, BudgetTransaction[]>();
+    for (const tx of transactions) {
+      if (!tx.date || tx.date.length < 7) continue;
+      const mk = tx.date.slice(0, 7);
+      const list = txByMonth.get(mk);
+      if (list) list.push(tx);
+      else txByMonth.set(mk, [tx]);
+    }
+
+    const result = new Map<
+      string,
+      {
+        standaloneNet: number;
+        prevEffectiveNet: number;
+        appliedCarryover: number;
+        effectiveNet: number;
+      }
+    >();
+
+    const startIdx = toIdx(earliestKey);
+    const endIdx = toIdx(walkEndKey);
+    let prevEffectiveNet = 0;
+
+    for (let idx = startIdx; idx <= endIdx; idx++) {
+      const mk = fromIdx(idx);
+      const txs = txByMonth.get(mk) ?? [];
+
+      let inc = 0;
+      let exp = 0;
+      let tax = 0;
+      let inv = 0;
+
+      for (const t of txs) {
+        const amt = Number(t.amount) || 0;
+        if (t.type === "income") {
+          inc += amt;
+        } else if (t.type === "transfer") {
+          if (t.transferSubtype === "tax_withholding") {
+            tax += amt;
+          } else if (
+            t.transferSubtype === "investment_tba" ||
+            t.transferSubtype === "investment_other" ||
+            (t.toAccountId && accountTypeById.get(t.toAccountId) === "investment")
+          ) {
+            inv += amt;
+          }
+        } else if (t.type === "expense") {
+          if (isTaxTransaction(t)) {
+            tax += amt;
+          } else {
+            exp += amt;
+          }
+        }
+      }
+
+      const standaloneNet = inc - exp - tax - inv;
+      const surplusOn = Boolean(budgetMetadata?.includePreviousSurplusByMonth?.[mk]);
+      const deficitOn = Boolean(budgetMetadata?.includePreviousDeficitByMonth?.[mk]);
+
+      let appliedCarryover = 0;
+      if (prevEffectiveNet > 0 && surplusOn) {
+        appliedCarryover = prevEffectiveNet;
+      } else if (prevEffectiveNet < 0 && deficitOn) {
+        appliedCarryover = prevEffectiveNet;
+      }
+
+      const effectiveNet = standaloneNet + appliedCarryover;
+      result.set(mk, { standaloneNet, prevEffectiveNet, appliedCarryover, effectiveNet });
+      prevEffectiveNet = effectiveNet;
+    }
+
+    return result;
+  }, [transactions, accounts, budgetMetadata, currentMonthKey, categories]);
+
+  const currentChainEntry = chainedMonthlyNets.get(currentMonthKey);
+  const prevEffectiveNetForMonth = currentChainEntry?.prevEffectiveNet ?? 0;
+  const prevMonthActualSurplus = prevEffectiveNetForMonth > 0 ? prevEffectiveNetForMonth : 0;
+  const prevMonthActualDeficit = prevEffectiveNetForMonth < 0 ? Math.abs(prevEffectiveNetForMonth) : 0;
 
   const pillars = useMemo(() => {
     const fixedCats = currentMonthCategories.filter(c => (c.categoryType ?? "flexible") === "fixed");
@@ -1216,6 +1307,10 @@ export default function BudgetView({
       type: newAccountType,
       currentBalance: Number(newAccountBalance),
       creditLimit: newAccountType === "credit" ? Number(newAccountCreditLimit) || undefined : undefined,
+      statementCloseDay:
+        newAccountType === "credit" && newAccountStatementCloseDay
+          ? Math.max(1, Math.min(31, Number(newAccountStatementCloseDay)))
+          : undefined,
       paymentDueDay:
         newAccountType === "credit" && newAccountPaymentDueDay
           ? Math.max(1, Math.min(31, Number(newAccountPaymentDueDay)))
@@ -1224,6 +1319,7 @@ export default function BudgetView({
     setNewAccountName("");
     setNewAccountBalance("");
     setNewAccountCreditLimit("");
+    setNewAccountStatementCloseDay("");
     setNewAccountPaymentDueDay("");
     setShowAccounts(false);
   };
@@ -1286,6 +1382,7 @@ export default function BudgetView({
       type: liveAcc.type,
       balanceInput: String(Number(liveAcc.currentBalance.toFixed(2))),
       creditLimitInput: liveAcc.creditLimit !== undefined ? String(liveAcc.creditLimit) : "",
+      statementCloseDayInput: liveAcc.statementCloseDay !== undefined ? String(liveAcc.statementCloseDay) : "",
       paymentDueDayInput: liveAcc.paymentDueDay !== undefined ? String(liveAcc.paymentDueDay) : "",
       creditUtilizationAlertThreshold: liveAcc.creditUtilizationAlertThreshold,
     });
@@ -1315,6 +1412,10 @@ export default function BudgetView({
       creditLimit:
         editingAccount.type === "credit" && editingAccount.creditLimitInput.trim() !== "" && Number.isFinite(parsedLimit)
           ? parsedLimit
+          : undefined,
+      statementCloseDay:
+        editingAccount.type === "credit" && editingAccount.statementCloseDayInput.trim() !== ""
+          ? Math.max(1, Math.min(31, Number(editingAccount.statementCloseDayInput) || 1))
           : undefined,
       paymentDueDay:
         editingAccount.type === "credit" && editingAccount.paymentDueDayInput.trim() !== ""
@@ -1798,33 +1899,52 @@ export default function BudgetView({
                 <div className="divide-y divide-[var(--divider)]">
                   {accountBalances.slice(0, 6).map(account => {
                     const isNegative = account.type !== "credit" && account.currentBalance < 0;
-                    const dueDayBadge = (() => {
-                      if (account.type !== "credit" || !account.paymentDueDay) return null;
-                      const maxD = daysInYearMonth(currentMonth.getFullYear(), currentMonth.getMonth() + 1);
-                      const clampedDay = Math.max(1, Math.min(maxD, account.paymentDueDay));
-                      const paidThisMonth = monthTransactions.some(
-                        t => t.type === "credit_payment" && (t.toAccountId === account.id || t.accountId === account.id)
-                      );
-                      const today = new Date();
-                      today.setHours(0, 0, 0, 0);
-                      const dueDateObj = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), clampedDay);
-                      const diffDays = Math.ceil((dueDateObj.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-                      if (paidThisMonth) {
-                        return { label: `Due ${ordinal(clampedDay)} · Paid`, color: "#76ABAE" };
-                      }
-                      if (diffDays === 0) return { label: `Due today`, color: "#FF5722" };
-                      if (diffDays > 0 && diffDays <= 5) return { label: `Due in ${diffDays}d`, color: "#E67E5A" };
-                      if (diffDays < 0) return { label: `Due ${ordinal(clampedDay)} · Past`, color: "#FF5722" };
-                      return { label: `Due ${ordinal(clampedDay)}`, color: "#D99B43" };
-                    })();
+                    const rawAcc = accounts.find(a => a.id === account.id);
+                    const stmt =
+                      account.type === "credit"
+                        ? getActiveCreditStatement(rawAcc ?? account, account.currentBalance, transactions)
+                        : null;
+                    const stmtStatusColor =
+                      stmt?.status === "paid"
+                        ? "#76ABAE"
+                        : stmt?.status === "overdue"
+                        ? "#E67E5A"
+                        : "#D99B43";
+                    const stmtDueLabel = stmt ? formatMonthDay(stmt.dueDate) : "";
+
+                    const handlePayStatement = (e: React.MouseEvent) => {
+                      e.stopPropagation();
+                      if (!stmt) return;
+                      const defaultLiquid = accounts.find(a => a.type === "checking") ?? accounts.find(a => a.type !== "credit");
+                      setNewTransactionType("credit_payment");
+                      setNewTransactionStep(2);
+                      setNewTransactionToAccount(account.id);
+                      if (defaultLiquid) setNewTransactionFromAccount(defaultLiquid.id);
+                      setNewTransactionAmount(stmt.remainingStatementDue.toFixed(2));
+                      setNewTransactionDescription(`${account.name} Statement Payment`);
+                      setNewTransactionDate(toLocalDateKey(new Date()));
+                      setShowAddTransaction(true);
+                    };
+
+                    const handleToggleManualPaid = (e: React.MouseEvent) => {
+                      e.stopPropagation();
+                      if (!stmt || !rawAcc) return;
+                      const prevMap = rawAcc.paidBillMonths ?? {};
+                      const nextPaid = !Boolean(prevMap[stmt.dueMonthKey]);
+                      const nextMap = { ...prevMap };
+                      if (nextPaid) nextMap[stmt.dueMonthKey] = true;
+                      else delete nextMap[stmt.dueMonthKey];
+                      onUpdateAccount({ ...rawAcc, paidBillMonths: nextMap });
+                    };
+
                     return (
                       <div
                         key={account.id}
                         onClick={() => setSelectedAccountId(account.id)}
-                        className="flex items-center justify-between gap-3 py-3 cursor-pointer group"
+                        className="py-3 cursor-pointer group space-y-2"
                       >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-2 min-w-0">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0 flex items-center gap-2">
                             <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{
                               backgroundColor: account.type === "credit" ? "#FF5722" :
                                              account.type === "investment" ? "#7B6D8D" :
@@ -1835,31 +1955,71 @@ export default function BudgetView({
                             <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] capitalize">{account.type}</span>
                             {isNegative && <AlertTriangle size={12} className="text-[#FF5722]" />}
                           </div>
-                          {dueDayBadge && (
-                            <span
-                              className="inline-block ml-4.5 px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums"
-                              style={{ backgroundColor: `${dueDayBadge.color}1F`, color: dueDayBadge.color }}
-                            >
-                              {dueDayBadge.label}
+                          <div className="flex items-center gap-2.5 flex-shrink-0">
+                            <span className="text-sm font-bold tabular-nums privacy-blur" style={{ color: account.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
+                              {account.currentBalance < 0 ? "-" : ""}${Math.abs(account.currentBalance).toFixed(2)}
                             </span>
-                          )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditAccount(account.id);
+                              }}
+                              aria-label={`Edit ${account.name}`}
+                              className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#76ABAE] transition-colors"
+                            >
+                              <MoreHorizontal size={12} />
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2.5 flex-shrink-0">
-                          <span className="text-sm font-bold tabular-nums privacy-blur" style={{ color: account.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
-                            ${account.currentBalance.toFixed(2)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openEditAccount(account.id);
-                            }}
-                            aria-label={`Edit ${account.name}`}
-                            className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#76ABAE] transition-colors"
-                          >
-                            <MoreHorizontal size={12} />
-                          </button>
-                        </div>
+
+                        {/* Hairline-Separated Statement Cycle Summary (Credit Cards) */}
+                        {stmt && (
+                          <div className="ml-4.5 pt-2 border-t border-[var(--divider)] space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums privacy-blur"
+                                style={{ backgroundColor: `${stmtStatusColor}1F`, color: stmtStatusColor }}
+                              >
+                                {stmt.status === "paid"
+                                  ? `✓ Due ${stmtDueLabel} · Paid`
+                                  : stmt.status === "overdue"
+                                  ? `Overdue · $${stmt.remainingStatementDue.toFixed(0)} left (Due ${stmtDueLabel})`
+                                  : stmt.status === "due_today"
+                                  ? `Due today · $${stmt.remainingStatementDue.toFixed(0)} left`
+                                  : `Due ${stmtDueLabel} · $${stmt.remainingStatementDue.toFixed(0)} left`}
+                              </span>
+
+                              <div className="flex items-center gap-1.5">
+                                {stmt.remainingStatementDue > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={handlePayStatement}
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FF5722]/15 text-[#FF5722] hover:bg-[#FF5722]/25 transition-colors"
+                                  >
+                                    Pay Statement
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={handleToggleManualPaid}
+                                  className="px-2 py-0.5 rounded-full text-[10px] font-semibold border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#76ABAE] hover:border-[#76ABAE] transition-colors"
+                                >
+                                  {stmt.manuallyPaid ? "Undo" : "Mark Paid"}
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums privacy-blur">
+                              <span>
+                                Next statement (closes {formatMonthDay(stmt.nextCloseDate)}): ${stmt.nextStatementBalance.toFixed(0)}
+                              </span>
+                              {stmt.postClosePayments > 0 && stmt.status !== "paid" && (
+                                <span>of ${stmt.statementBalanceAtClose.toFixed(0)} stmt</span>
+                              )}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -3287,19 +3447,37 @@ export default function BudgetView({
               </div>
               <input type="number" className={`${modalInputCls} mb-2`} placeholder="Current balance ($)" value={newAccountBalance} onChange={e => setNewAccountBalance(e.target.value)} />
               {newAccountType === "credit" && (
-                <div className="grid grid-cols-2 gap-2 mb-3">
+                <div className="space-y-2 mb-3">
                   <input type="number" className={modalInputCls} placeholder="Credit limit ($)" value={newAccountCreditLimit} onChange={e => setNewAccountCreditLimit(e.target.value)} />
-                  <select
-                    className={modalInputCls}
-                    value={newAccountPaymentDueDay}
-                    onChange={e => setNewAccountPaymentDueDay(e.target.value)}
-                    aria-label="Payment due day"
-                  >
-                    <option value="">Due day (optional)</option>
-                    {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
-                      <option key={day} value={day}>Due {ordinal(day)}</option>
-                    ))}
-                  </select>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      className={modalInputCls}
+                      value={newAccountStatementCloseDay}
+                      onChange={e => setNewAccountStatementCloseDay(e.target.value)}
+                      aria-label="Statement close day"
+                    >
+                      <option value="">Close day (opt.)</option>
+                      {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
+                        <option key={day} value={day}>Closes {ordinal(day)}</option>
+                      ))}
+                    </select>
+                    <select
+                      className={modalInputCls}
+                      value={newAccountPaymentDueDay}
+                      onChange={e => setNewAccountPaymentDueDay(e.target.value)}
+                      aria-label="Payment due day"
+                    >
+                      <option value="">Due day (opt.)</option>
+                      {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
+                        <option key={day} value={day}>Due {ordinal(day)}</option>
+                      ))}
+                    </select>
+                  </div>
+                  {newAccountStatementCloseDay && newAccountPaymentDueDay && (
+                    <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] px-1">
+                      Charges through the {ordinal(Number(newAccountStatementCloseDay))} are due on the {ordinal(Number(newAccountPaymentDueDay))}{Number(newAccountPaymentDueDay) < Number(newAccountStatementCloseDay) ? " of the next month" : " of the same month"}.
+                    </p>
+                  )}
                 </div>
               )}
               <button onClick={handleAddAccount} className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19] transition-all duration-200 active:scale-[0.98]">Add Account</button>
@@ -3521,19 +3699,43 @@ export default function BudgetView({
                     value={editingAccount.creditLimitInput}
                     onChange={e => setEditingAccount({ ...editingAccount, creditLimitInput: e.target.value })}
                   />
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] mt-3 mb-1">
-                    Payment Due Day
-                  </label>
-                  <select
-                    className={modalInputCls}
-                    value={editingAccount.paymentDueDayInput}
-                    onChange={e => setEditingAccount({ ...editingAccount, paymentDueDayInput: e.target.value })}
-                  >
-                    <option value="">No due date set</option>
-                    {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
-                      <option key={day} value={day}>Due {ordinal(day)} of every month</option>
-                    ))}
-                  </select>
+                  <div className="grid grid-cols-2 gap-2 mt-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] mb-1">
+                        Statement Close Day
+                      </label>
+                      <select
+                        className={modalInputCls}
+                        value={editingAccount.statementCloseDayInput}
+                        onChange={e => setEditingAccount({ ...editingAccount, statementCloseDayInput: e.target.value })}
+                      >
+                        <option value="">Not set</option>
+                        {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
+                          <option key={day} value={day}>Closes {ordinal(day)}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] mb-1">
+                        Payment Due Day
+                      </label>
+                      <select
+                        className={modalInputCls}
+                        value={editingAccount.paymentDueDayInput}
+                        onChange={e => setEditingAccount({ ...editingAccount, paymentDueDayInput: e.target.value })}
+                      >
+                        <option value="">Not set</option>
+                        {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
+                          <option key={day} value={day}>Due {ordinal(day)}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  {editingAccount.statementCloseDayInput && editingAccount.paymentDueDayInput && (
+                    <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] mt-1.5">
+                      Charges through the {ordinal(Number(editingAccount.statementCloseDayInput))} are due on the {ordinal(Number(editingAccount.paymentDueDayInput))}{Number(editingAccount.paymentDueDayInput) < Number(editingAccount.statementCloseDayInput) ? " of the next month" : " of the same month"}.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
