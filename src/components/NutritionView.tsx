@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
 import { DEFAULT_HYDRATION_GOAL_CUPS, type HydrationLog, type WeightLog } from "../lib/healthTypes";
-import type { AlcoholLog } from "../lib/nutritionEngine";
+import { getDailyNutritionTotals, type AlcoholLog } from "../lib/nutritionEngine";
 import { CompassStarOutlineIcon } from "./CompassStarLogo";
 import type { CalEvent, CalMeal, CalTask, CalWorkout, MealType } from "../app/App";
 import { addDays, dKey, isToday, nowHHMM, uid, MF } from "../app/App";
@@ -64,6 +64,7 @@ export interface NutritionViewProps {
   onSaveWeightLog?: (log: WeightLog) => void;
   hydrationLogs?: HydrationLog[];
   onUpdateHydration?: (dateStr: string, cups: number, goalCups: number) => void;
+  alcoholLogs?: AlcoholLog[];
   onSaveAlcoholLog?: (log: AlcoholLog) => void;
   embedded?: boolean;
 }
@@ -99,6 +100,7 @@ export function NutritionView({
   onSaveWeightLog,
   hydrationLogs = [],
   onUpdateHydration,
+  alcoholLogs = [],
   onSaveAlcoholLog,
   embedded = false,
 }: NutritionViewProps) {
@@ -135,10 +137,12 @@ export function NutritionView({
 
   const dateKey = dKey(selectedDate);
   const todaysMeals = calMeals.filter(m => m.date === dateKey);
-  const totCal  = todaysMeals.reduce((a, m) => a + m.calories, 0);
-  const totPro  = todaysMeals.reduce((a, m) => a + m.protein, 0);
-  const totCarb = todaysMeals.reduce((a, m) => a + m.carbs, 0);
-  const totFat  = todaysMeals.reduce((a, m) => a + m.fat, 0);
+  const dayNutrition = getDailyNutritionTotals(dateKey, calMeals, alcoholLogs);
+  const totCal  = dayNutrition.totalConsumedCalories;
+  const alcoholCalToday = dayNutrition.alcoholCalories;
+  const totPro  = dayNutrition.protein;
+  const totCarb = dayNutrition.carbs;
+  const totFat  = dayNutrition.fat;
 
   // Sum workout calories burned on selectedDate
   const todaysWorkouts = calWorkouts.filter(w => w.date === dateKey);
@@ -461,6 +465,11 @@ export function NutritionView({
                   {totCal.toLocaleString()}
                   <span className="text-[11px] font-medium text-[#5B6570] dark:text-[#9AA5B1] ml-1">kcal</span>
                 </p>
+                {alcoholCalToday > 0 && (
+                  <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                    incl. {alcoholCalToday.toLocaleString()} kcal from alcohol
+                  </p>
+                )}
               </div>
               <div className="space-y-0.5">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
@@ -1044,6 +1053,7 @@ export function NutritionView({
           calTasks={calTasks}
           bodyWeightLbs={bodyWeightLbs}
           weightLogs={weightLogs}
+          alcoholLogs={alcoholLogs}
         />
       )}
 

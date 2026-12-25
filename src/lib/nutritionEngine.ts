@@ -25,11 +25,61 @@ export interface BodyProfile {
 
 export interface AlcoholLog {
   id: string; // RFC-4122 UUID
-  date: string; // YYYY-MM-DD
+  date: string; // YYYY-MM-DD (local date)
   drinks: number; // 0.5 increments
   estimatedCalories: number; // defaults to 120 kcal/drink
   drinkType?: string;
   notes?: string;
+  countedInMeal?: boolean; // true when auto-logged from a meal in calMeals
+}
+
+export interface DailyNutritionTotals {
+  foodCalories: number;
+  alcoholCalories: number;
+  totalConsumedCalories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}
+
+/**
+ * Single source of truth for daily calorie & macro totals.
+ * Includes standalone alcoholLogs (where countedInMeal !== true) in consumed calories,
+ * while keeping protein, carbs, and fat strictly from calMeals.
+ */
+export function getDailyNutritionTotals(
+  date: string,
+  calMeals: CalMeal[],
+  alcoholLogs: AlcoholLog[] = []
+): DailyNutritionTotals {
+  let foodCalories = 0;
+  let protein = 0;
+  let carbs = 0;
+  let fat = 0;
+  for (const m of calMeals) {
+    if (m.date !== date) continue;
+    foodCalories += Number(m.calories) || 0;
+    protein += Number(m.protein) || 0;
+    carbs += Number(m.carbs) || 0;
+    fat += Number(m.fat) || 0;
+  }
+
+  let alcoholCalories = 0;
+  for (const log of alcoholLogs) {
+    if (log.date !== date || log.countedInMeal === true) continue;
+    const est = Number(log.estimatedCalories);
+    const fallback = Math.round((Number(log.drinks) || 0) * DEFAULT_KCAL_PER_DRINK);
+    alcoholCalories += Number.isFinite(est) && est > 0 ? est : fallback;
+  }
+
+  return {
+    foodCalories: Math.round(foodCalories),
+    alcoholCalories: Math.round(alcoholCalories),
+    totalConsumedCalories: Math.round(foodCalories + alcoholCalories),
+    protein,
+    carbs,
+    fat,
+  };
 }
 
 export const DEFAULT_BODY_PROFILE: BodyProfile = {
@@ -211,7 +261,8 @@ export function computeAdaptiveAdjustment(
   profile: BodyProfile,
   weightLogs: WeightLog[],
   calMeals: CalMeal[],
-  now = new Date()
+  now = new Date(),
+  alcoholLogs: AlcoholLog[] = []
 ): AdaptiveAdjustmentResult {
   const empty: AdaptiveAdjustmentResult = {
     hasEnoughData: false,
@@ -252,6 +303,16 @@ export function computeAdaptiveAdjustment(
   for (const m of calMeals) {
     if (m.date >= mealWindowStart && m.date <= currEnd && Number.isFinite(m.calories)) {
       mealByDay.set(m.date, (mealByDay.get(m.date) ?? 0) + m.calories);
+    }
+  }
+  for (const a of alcoholLogs) {
+    if (a.countedInMeal === true) continue;
+    if (a.date >= mealWindowStart && a.date <= currEnd) {
+      const est = Number(a.estimatedCalories);
+      const kcal = Number.isFinite(est) && est > 0 ? est : Math.round((Number(a.drinks) || 0) * DEFAULT_KCAL_PER_DRINK);
+      if (kcal > 0) {
+        mealByDay.set(a.date, (mealByDay.get(a.date) ?? 0) + kcal);
+      }
     }
   }
 

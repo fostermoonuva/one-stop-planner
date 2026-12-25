@@ -6,6 +6,8 @@ import {
   computeTdeeAndTargets,
   latestWeightInLbs,
   DEFAULT_BODY_PROFILE,
+  DEFAULT_KCAL_PER_DRINK,
+  type AlcoholLog,
 } from "./nutritionEngine";
 
 export interface CoachSnapshot {
@@ -110,7 +112,8 @@ export function buildCoachSnapshot(
   const targetCalories = dataset.nutritionGoals?.calories || tdeeCalc.targetCalories;
   const targetProteinG = dataset.nutritionGoals?.protein || tdeeCalc.protein;
 
-  // 7-day average logged calories & protein
+  // 7-day average logged calories (incl. standalone alcohol) & protein
+  const alcLogs: AlcoholLog[] = dataset.alcoholLogs ?? [];
   const calByDay = new Map<string, number>();
   const proByDay = new Map<string, number>();
   for (const m of dataset.calMeals ?? []) {
@@ -119,16 +122,30 @@ export function buildCoachSnapshot(
       proByDay.set(m.date, (proByDay.get(m.date) ?? 0) + (Number(m.protein) || 0));
     }
   }
+  for (const a of alcLogs) {
+    if (a.countedInMeal === true) continue;
+    if (a.date >= d6Ago && a.date <= todayStr) {
+      const est = Number(a.estimatedCalories);
+      const kcal = Number.isFinite(est) && est > 0 ? est : Math.round((Number(a.drinks) || 0) * DEFAULT_KCAL_PER_DRINK);
+      if (kcal > 0) {
+        calByDay.set(a.date, (calByDay.get(a.date) ?? 0) + kcal);
+      }
+    }
+  }
   const avg7dCalories = avg(Array.from(calByDay.values()));
   const avg7dProteinG = avg(Array.from(proByDay.values()));
 
   // Alcohol & Recovery
-  const alcLogs = dataset.alcoholLogs ?? [];
   const alcWeek = alcLogs.filter(a => a.date >= d6Ago && a.date <= todayStr);
   const alc30 = alcLogs.filter(a => a.date >= d29Ago && a.date <= todayStr);
   const drinksThisWeek = round1(alcWeek.reduce((s, a) => s + (Number(a.drinks) || 0), 0));
   const drinksLast30d = round1(alc30.reduce((s, a) => s + (Number(a.drinks) || 0), 0));
-  const weeklyAlcoholKcal = Math.round(alcWeek.reduce((s, a) => s + (Number(a.estimatedCalories) || 0), 0));
+  const weeklyAlcoholKcal = Math.round(
+    alcWeek.reduce((s, a) => {
+      const est = Number(a.estimatedCalories);
+      return s + (Number.isFinite(est) && est > 0 ? est : Math.round((Number(a.drinks) || 0) * DEFAULT_KCAL_PER_DRINK));
+    }, 0)
+  );
   const weeklyDeficitKcal = Math.abs(profile.weeklyPaceLbs || 0) * 3500;
   const weeklyAlcoholPctOfDeficit =
     weeklyDeficitKcal > 0 ? Math.round((weeklyAlcoholKcal / weeklyDeficitKcal) * 100) : null;

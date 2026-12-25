@@ -31,6 +31,7 @@ import {
   computeAdaptiveAdjustment,
   computeFoodBudgetStatus,
   detectAlcoholKeyword,
+  getDailyNutritionTotals,
   type AlcoholLog,
   type BodyProfile,
 } from "../lib/nutritionEngine";
@@ -141,15 +142,20 @@ export function HealthView(props: HealthViewProps) {
     setReflSaved(false);
   }, [dateStr, existingRefl?.id]);
 
-  // ── Selected date summaries ─────────────────────────────────────────────────
+  // ── Selected date summaries (incl. standalone alcohol calories) ─────────────
   const dayMeals = useMemo(
     () => calMeals.filter(m => m.date === dateStr),
     [calMeals, dateStr]
   );
-  const totCal = dayMeals.reduce((s, m) => s + m.calories, 0);
-  const totPro = dayMeals.reduce((s, m) => s + m.protein, 0);
-  const totCarb = dayMeals.reduce((s, m) => s + m.carbs, 0);
-  const totFat = dayMeals.reduce((s, m) => s + m.fat, 0);
+  const dayNutrition = useMemo(
+    () => getDailyNutritionTotals(dateStr, calMeals, alcoholLogs),
+    [dateStr, calMeals, alcoholLogs]
+  );
+  const totCal = dayNutrition.totalConsumedCalories;
+  const alcoholCalToday = dayNutrition.alcoholCalories;
+  const totPro = dayNutrition.protein;
+  const totCarb = dayNutrition.carbs;
+  const totFat = dayNutrition.fat;
 
   const dayWorkouts = useMemo(
     () => calWorkouts.filter(w => w.date === dateStr),
@@ -281,8 +287,8 @@ export function HealthView(props: HealthViewProps) {
 
   // ── Phase 1: Adaptive Loop, Alcohol & Food Budget ───────────────────────────
   const adaptive = useMemo(
-    () => computeAdaptiveAdjustment(bodyProfile, weightLogs, calMeals),
-    [bodyProfile, weightLogs, calMeals]
+    () => computeAdaptiveAdjustment(bodyProfile, weightLogs, calMeals, new Date(), alcoholLogs),
+    [bodyProfile, weightLogs, calMeals, alcoholLogs]
   );
 
   const foodBudget = useMemo(
@@ -329,6 +335,7 @@ export function HealthView(props: HealthViewProps) {
       drinks: 1,
       estimatedCalories: DEFAULT_KCAL_PER_DRINK,
       drinkType: "Standard drink",
+      countedInMeal: false,
     });
   };
 
@@ -350,13 +357,17 @@ export function HealthView(props: HealthViewProps) {
   const handleSaveAlcoholDraft = () => {
     if (!onSaveAlcoholLog) return;
     const safeDrinks = Math.max(0.5, Math.round(draftDrinks * 2) / 2);
-    const safeKcal = Math.max(0, Math.round(draftDrinkKcal || safeDrinks * DEFAULT_KCAL_PER_DRINK));
+    const estKcal = Math.round(Number(draftDrinkKcal));
+    const safeKcal = Number.isFinite(estKcal) && estKcal > 0
+      ? estKcal
+      : Math.round(safeDrinks * DEFAULT_KCAL_PER_DRINK);
     onSaveAlcoholLog({
       id: editingAlcoholId ?? generateUuid(),
       date: dateStr,
       drinks: safeDrinks,
       estimatedCalories: safeKcal,
       drinkType: draftDrinkType.trim() || undefined,
+      countedInMeal: false,
     });
     setAlcoholModalOpen(false);
   };
@@ -478,6 +489,7 @@ export function HealthView(props: HealthViewProps) {
                     drinks: 1,
                     estimatedCalories: DEFAULT_KCAL_PER_DRINK,
                     drinkType: unloggedAlcoholMeal.meal.name,
+                    countedInMeal: true,
                   });
                   setDismissedMealAlcIds(p => [...p, unloggedAlcoholMeal.meal.id]);
                 }}
@@ -672,6 +684,11 @@ export function HealthView(props: HealthViewProps) {
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Consumed</p>
                     <p className="text-lg font-bold text-[#FF5722]">{Math.round(totCal)}</p>
+                    {alcoholCalToday > 0 && (
+                      <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1]">
+                        incl. {alcoholCalToday} kcal alc
+                      </p>
+                    )}
                   </div>
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Burned</p>
@@ -889,6 +906,11 @@ export function HealthView(props: HealthViewProps) {
                     <div>
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Consumed</p>
                       <p className="text-lg font-bold text-[#FF5722]">{Math.round(totCal)}</p>
+                      {alcoholCalToday > 0 && (
+                        <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1]">
+                          incl. {alcoholCalToday} kcal alc
+                        </p>
+                      )}
                     </div>
                     <div>
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Burned</p>
@@ -1292,6 +1314,7 @@ export function HealthView(props: HealthViewProps) {
               goals={nutritionGoals}
               bodyWeightLbs={bodyWeightLbs}
               weightLogs={weightLogs}
+              alcoholLogs={alcoholLogs}
             />
           </div>
         )}

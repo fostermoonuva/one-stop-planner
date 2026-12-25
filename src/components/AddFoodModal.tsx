@@ -667,6 +667,7 @@ export function AddFoodModal({
                   drinks: Math.round(totals.drinks * 2) / 2,
                   estimatedCalories: totals.alcKcal,
                   drinkType: alcItem?.name || "Estimated drink",
+                  countedInMeal: true,
                 });
               }
 

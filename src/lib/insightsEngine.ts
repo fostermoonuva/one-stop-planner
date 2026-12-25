@@ -19,6 +19,8 @@ import { eventOccursOnDate } from "./recurrence";
 import type { SleepLog, WeightLog } from "./healthTypes";
 import {
   computeFoodBudgetStatus,
+  getDailyNutritionTotals,
+  DEFAULT_KCAL_PER_DRINK,
   type AlcoholLog,
   type BodyProfile,
 } from "./nutritionEngine";
@@ -1392,10 +1394,10 @@ export function getDailyBrief(
     ? `$${dailySafeToSpend}/day safe-to-spend`
     : null;
 
-  // Nutrition & workout today
-  const todaysMeals = dataset.calMeals.filter(m => m.date === todayStr);
-  const proteinToday = todaysMeals.reduce((s, m) => s + m.protein, 0);
-  const caloriesToday = todaysMeals.reduce((s, m) => s + m.calories, 0);
+  // Nutrition & workout today (incl. standalone alcohol calories)
+  const dayTotals = getDailyNutritionTotals(todayStr, dataset.calMeals, dataset.alcoholLogs ?? []);
+  const proteinToday = dayTotals.protein;
+  const caloriesToday = dayTotals.totalConsumedCalories;
   const todaysWorkouts = dataset.calWorkouts.filter(w => w.date === todayStr);
   const workoutToday = todaysWorkouts.length > 0;
 
@@ -1606,6 +1608,17 @@ export function getWeeklyOverview(
       proteinSum += meal.protein;
       calSum += meal.calories;
       mealDaySet.add(meal.date);
+    }
+  }
+  for (const al of dataset.alcoholLogs ?? []) {
+    if (al.countedInMeal === true) continue;
+    if (al.date >= startDateStr && al.date <= endDateStr) {
+      const est = Number(al.estimatedCalories);
+      const kcal = Number.isFinite(est) && est > 0 ? est : Math.round((Number(al.drinks) || 0) * DEFAULT_KCAL_PER_DRINK);
+      if (kcal > 0) {
+        calSum += kcal;
+        mealDaySet.add(al.date);
+      }
     }
   }
   const mealLoggedDays = mealDaySet.size;

@@ -7,6 +7,7 @@ import {
   Sun, Moon, Clock, X, MapPin, Droplets, Minus, Timer,
 } from "lucide-react";
 import { DEFAULT_HYDRATION_GOAL_CUPS, type HydrationLog, type SleepLog } from "../lib/healthTypes";
+import { getDailyNutritionTotals, type AlcoholLog } from "../lib/nutritionEngine";
 import type { DailyReflection } from "../lib/insightsEngine";
 import { TimeBlockPopover } from "./TimeBlockPopover";
 import type { FocusSessionTarget } from "./FocusTimerBar";
@@ -72,6 +73,7 @@ export interface ExecutiveCommandCenterProps {
   onOpenInsights?: () => void;
   onRolloverTasksToTomorrow?: (taskIds: string[]) => void;
   nutritionGoals?: NutritionGoals;
+  alcoholLogs?: AlcoholLog[];
   introComplete?: boolean;
   sleepLogs?: SleepLog[];
   onSaveSleepLog?: (log: SleepLog) => void;
@@ -208,6 +210,7 @@ export default function ExecutiveCommandCenter({
   onOpenInsights,
   onRolloverTasksToTomorrow,
   nutritionGoals = DEFAULT_NUTRITION_GOALS,
+  alcoholLogs = [],
   introComplete = true,
   sleepLogs = [],
   hydrationLogs = [],
@@ -239,7 +242,6 @@ export default function ExecutiveCommandCenter({
     }
     return true;
   });
-  const todaysMeals   = calMeals.filter(m => m.date === dKey(selectedDate));
 
   // ── Metric ring calculations ─────────────────────────────────────────────────
   const totalTasks = timedTasks.length + untimedTasks.length;
@@ -306,10 +308,12 @@ export default function ExecutiveCommandCenter({
 
   // ── Fitness & Nutrition ──────────────────────────────────────────────────────
   const todaysWorkout = activeWorkout ?? (workoutsOnDay.length > 0 ? workoutsOnDay[0] : null);
-  const totCal  = todaysMeals.reduce((a, m) => a + m.calories, 0);
-  const totPro  = todaysMeals.reduce((a, m) => a + m.protein, 0);
-  const totCarb = todaysMeals.reduce((a, m) => a + m.carbs, 0);
-  const totFat  = todaysMeals.reduce((a, m) => a + m.fat, 0);
+  const dayNutrition = getDailyNutritionTotals(dKey(selectedDate), calMeals, alcoholLogs);
+  const totCal  = dayNutrition.totalConsumedCalories;
+  const alcoholCalToday = dayNutrition.alcoholCalories;
+  const totPro  = dayNutrition.protein;
+  const totCarb = dayNutrition.carbs;
+  const totFat  = dayNutrition.fat;
 
   const CAL_TARGET = nutritionGoals.calories || 2000;
   const PRO_TARGET = nutritionGoals.protein || 150;
@@ -409,6 +413,7 @@ export default function ExecutiveCommandCenter({
     goalLogs,
     calWorkouts,
     calMeals,
+    alcoholLogs,
     budgetTransactions,
     monthlyBudgetCategories,
     categories,
@@ -1598,7 +1603,14 @@ export default function ExecutiveCommandCenter({
 
               {/* Nutrition bars */}
               <div className="space-y-3.5">
-                <MacroBar label="Calories" value={totCal} target={CAL_TARGET} color="#FF5722" animateReady={animateReady} />
+                <div>
+                  <MacroBar label="Calories" value={totCal} target={CAL_TARGET} color="#FF5722" animateReady={animateReady} />
+                  {alcoholCalToday > 0 && (
+                    <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-1">
+                      incl. {alcoholCalToday.toLocaleString()} kcal from alcohol
+                    </p>
+                  )}
+                </div>
                 <MacroBar label="Protein"  value={totPro}  target={PRO_TARGET}  color="#E67E5A" animateReady={animateReady} />
                 <MacroBar label="Carbs"    value={totCarb} target={CARB_TARGET} color="#D99B43" animateReady={animateReady} />
                 <MacroBar label="Fat"      value={totFat}  target={FAT_TARGET}  color="#76ABAE" animateReady={animateReady} />

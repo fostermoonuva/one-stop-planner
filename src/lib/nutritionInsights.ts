@@ -2,6 +2,7 @@ import type { CalEvent, CalMeal, CalTask, CalWorkout, MealType } from "../app/Ap
 import type { NutritionGoals } from "../data/commonFoods";
 import { eventOccursOnDate } from "./recurrence";
 import { resolveWorkoutCalories } from "./calorieEstimator";
+import { DEFAULT_KCAL_PER_DRINK, type AlcoholLog } from "./nutritionEngine";
 
 export type NutritionRange = "7d" | "30d" | "all";
 
@@ -143,8 +144,9 @@ export function computeNutritionAnalytics(params: {
   calTasks: CalTask[];
   bodyWeightLbs?: number;
   refDate?: Date;
+  alcoholLogs?: AlcoholLog[];
 }): NutritionAnalyticsResult {
-  const { calMeals, goals, range, calWorkouts, calEvents, calTasks, bodyWeightLbs, refDate = new Date() } = params;
+  const { calMeals, goals, range, calWorkouts, calEvents, calTasks, bodyWeightLbs, refDate = new Date(), alcoholLogs = [] } = params;
   const today = new Date(refDate);
   today.setHours(0, 0, 0, 0);
   const todayStr = toDateKey(today);
@@ -166,7 +168,7 @@ export function computeNutritionAnalytics(params: {
     burnedByDay.set(w.date, (burnedByDay.get(w.date) ?? 0) + calories);
   }
 
-  // Daily aggregation
+  // Daily aggregation (incl. standalone alcohol calories; macros stay strictly from calMeals)
   const byDay = new Map<string, { cal: number; pro: number; carb: number; fat: number }>();
   for (const m of scopedMeals) {
     const cur = byDay.get(m.date) ?? { cal: 0, pro: 0, carb: 0, fat: 0 };
@@ -175,6 +177,18 @@ export function computeNutritionAnalytics(params: {
     cur.carb += m.carbs;
     cur.fat += m.fat;
     byDay.set(m.date, cur);
+  }
+  for (const a of alcoholLogs) {
+    if (a.countedInMeal === true) continue;
+    if (a.date >= cutoff && a.date <= todayStr) {
+      const est = Number(a.estimatedCalories);
+      const kcal = Number.isFinite(est) && est > 0 ? est : Math.round((Number(a.drinks) || 0) * DEFAULT_KCAL_PER_DRINK);
+      if (kcal > 0) {
+        const cur = byDay.get(a.date) ?? { cal: 0, pro: 0, carb: 0, fat: 0 };
+        cur.cal += kcal;
+        byDay.set(a.date, cur);
+      }
+    }
   }
 
   const dailySeries: DailyNutritionPoint[] = Array.from(byDay.entries())

@@ -7,6 +7,7 @@ import {
   computeNutritionAnalytics,
 } from "../lib/nutritionInsights";
 import { computeWeightMovingAverage, type WeightLog } from "../lib/healthTypes";
+import type { AlcoholLog } from "../lib/nutritionEngine";
 
 function TargetLineChart({
   points,
@@ -147,6 +148,7 @@ export function NutritionInsightsView({
   calTasks,
   bodyWeightLbs,
   weightLogs = [],
+  alcoholLogs = [],
 }: {
   calMeals: CalMeal[];
   goals: NutritionGoals;
@@ -155,6 +157,7 @@ export function NutritionInsightsView({
   calTasks: CalTask[];
   bodyWeightLbs?: number;
   weightLogs?: WeightLog[];
+  alcoholLogs?: AlcoholLog[];
 }) {
   const [range, setRange] = useState<NutritionRange>("30d");
   const [chartMetric, setChartMetric] = useState<"calories" | "protein">("calories");
@@ -170,11 +173,12 @@ export function NutritionInsightsView({
         calEvents,
         calTasks,
         bodyWeightLbs,
+        alcoholLogs,
       }),
-    [calMeals, goals, range, calWorkouts, calEvents, calTasks, bodyWeightLbs]
+    [calMeals, goals, range, calWorkouts, calEvents, calTasks, bodyWeightLbs, alcoholLogs]
   );
 
-  if (calMeals.length === 0) {
+  if (calMeals.length === 0 && alcoholLogs.filter(a => a.countedInMeal !== true).length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16 px-4 text-center gap-3">
         <div className="w-14 h-14 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
