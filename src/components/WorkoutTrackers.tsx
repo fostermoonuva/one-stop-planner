@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback, type Dispatch, type SetStateAction } from "react";
 import {
   Dumbbell,
   Activity,
@@ -219,6 +219,7 @@ function fireRestCompleteNotification(): void {
 function LiftTracker({
   exercises,
   onChange,
+  onToggleSet,
   calWorkouts,
   customExercises,
   onCreateCustomExercise,
@@ -228,6 +229,7 @@ function LiftTracker({
 }: {
   exercises: WExercise[];
   onChange: (next: WExercise[]) => void;
+  onToggleSet?: (exId: string, setIndex: number) => void;
   calWorkouts: CalWorkout[];
   customExercises: LibraryExercise[];
   onCreateCustomExercise: (entry: LibraryExercise) => void;
@@ -320,6 +322,10 @@ function LiftTracker({
     );
 
   const toggleSet = (exId: string, si: number) => {
+    if (onToggleSet) {
+      onToggleSet(exId, si);
+      return;
+    }
     const ex = exercises.find(e => e.id === exId);
     const isNowDone = !ex?.sets[si]?.done;
     onChange(
@@ -536,11 +542,15 @@ function LiftTracker({
                       <div className="flex items-center justify-center gap-1">
                         <button
                           type="button"
-                          onClick={() => toggleSet(ex.id, si)}
+                          onClick={e => {
+                            e.stopPropagation();
+                            toggleSet(ex.id, si);
+                          }}
                           className={`w-6 h-6 rounded-full flex items-center justify-center transition-all active:scale-[0.96] ${
                             s.done ? "bg-[#76ABAE] text-white" : "border border-[var(--divider)]"
                           }`}
-                          aria-label="Toggle set done"
+                          aria-label={s.done ? "Mark set incomplete" : "Mark set complete"}
+                          aria-pressed={s.done}
                         >
                           {s.done && <Check size={11} />}
                         </button>
@@ -1452,7 +1462,7 @@ export function ActiveWorkoutOverlay({
   onCancel,
 }: {
   activeWorkout: ActiveWO;
-  setActiveWorkout: (w: ActiveWO | null) => void;
+  setActiveWorkout: Dispatch<SetStateAction<ActiveWO | null>>;
   calWorkouts: CalWorkout[];
   customExercises: LibraryExercise[];
   customStretches: LibraryStretch[];
@@ -1515,14 +1525,85 @@ export function ActiveWorkoutOverlay({
       } catch {
         /* ignore */
       }
-      setActiveWorkout({
-        ...activeWorkout,
-        restEndTimestamp: next.endTs,
-        restTotalSeconds: next.totalSec,
-        restDefaultSeconds: next.defaultSec,
+      setActiveWorkout(prev =>
+        prev
+          ? {
+              ...prev,
+              restEndTimestamp: next.endTs,
+              restTotalSeconds: next.totalSec,
+              restDefaultSeconds: next.defaultSec,
+            }
+          : prev
+      );
+    },
+    [setActiveWorkout]
+  );
+
+  // Keep local restState and localStorage synced when atomic set toggles update activeWorkout
+  useEffect(() => {
+    if (activeWorkout.restEndTimestamp === undefined) return;
+    const nextEnd = activeWorkout.restEndTimestamp ?? null;
+    const nextTotal = activeWorkout.restTotalSeconds ?? restState.totalSec ?? 90;
+    const nextDefault = activeWorkout.restDefaultSeconds ?? restState.defaultSec ?? 90;
+    if (
+      nextEnd === restState.endTs &&
+      nextTotal === restState.totalSec &&
+      nextDefault === restState.defaultSec
+    ) {
+      return;
+    }
+    const next = { endTs: nextEnd, totalSec: nextTotal, defaultSec: nextDefault };
+    if (nextEnd !== null && nextEnd !== restState.endTs) {
+      restNotifiedForRef.current = null;
+      setRestDoneBanner(false);
+      setRestPresetMenuOpen(false);
+      setNowMs(Date.now());
+    }
+    setRestState(next);
+    try {
+      localStorage.setItem(REST_TIMER_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  }, [
+    activeWorkout.restEndTimestamp,
+    activeWorkout.restTotalSeconds,
+    activeWorkout.restDefaultSeconds,
+    restState.endTs,
+    restState.totalSec,
+    restState.defaultSec,
+  ]);
+
+  const handleToggleSet = useCallback(
+    (exId: string, si: number) => {
+      const sec = restState.defaultSec ?? 90;
+      setActiveWorkout(prev => {
+        if (!prev) return prev;
+        const targetEx = prev.exercises.find(e => e.id === exId);
+        const targetSet = targetEx?.sets[si];
+        if (!targetSet) return prev;
+        const isNowDone = !targetSet.done;
+        const nextExercises = prev.exercises.map(e =>
+          e.id !== exId
+            ? e
+            : { ...e, sets: e.sets.map((s, i) => (i !== si ? s : { ...s, done: isNowDone })) }
+        );
+        if (isNowDone) {
+          return {
+            ...prev,
+            exercises: nextExercises,
+            restEndTimestamp: Date.now() + sec * 1000,
+            restTotalSeconds: sec,
+            restDefaultSeconds: sec,
+          };
+        }
+        return {
+          ...prev,
+          exercises: nextExercises,
+        };
       });
     },
-    [activeWorkout, setActiveWorkout]
+    [restState.defaultSec, setActiveWorkout]
   );
 
   const startRestTimer = useCallback(
@@ -1617,13 +1698,17 @@ export function ActiveWorkoutOverlay({
       /* ignore */
     }
     setRestState(prev => ({ ...prev, endTs: null }));
-    setActiveWorkout({
-      ...activeWorkout,
-      restEndTimestamp: null,
-      restTotalSeconds: restState.totalSec,
-      restDefaultSeconds: restState.defaultSec,
-    });
-  }, [nowMs, restState, restNotificationsEnabled, activeWorkout, setActiveWorkout]);
+    setActiveWorkout(prev =>
+      prev
+        ? {
+            ...prev,
+            restEndTimestamp: null,
+            restTotalSeconds: restState.totalSec,
+            restDefaultSeconds: restState.defaultSec,
+          }
+        : prev
+    );
+  }, [nowMs, restState, restNotificationsEnabled, setActiveWorkout]);
 
   useEffect(() => {
     return () => {
@@ -1676,19 +1761,21 @@ export function ActiveWorkoutOverlay({
   };
 
   const togglePause = () => {
-    if (activeWorkout.pausedAt) {
-      const pauseDelta = Math.max(0, Date.now() - new Date(activeWorkout.pausedAt).getTime());
-      setActiveWorkout({
-        ...activeWorkout,
-        pausedAt: null,
-        accumulatedPausedMs: (activeWorkout.accumulatedPausedMs ?? 0) + pauseDelta,
-      });
-    } else {
-      setActiveWorkout({
-        ...activeWorkout,
+    setActiveWorkout(prev => {
+      if (!prev) return prev;
+      if (prev.pausedAt) {
+        const pauseDelta = Math.max(0, Date.now() - new Date(prev.pausedAt).getTime());
+        return {
+          ...prev,
+          pausedAt: null,
+          accumulatedPausedMs: (prev.accumulatedPausedMs ?? 0) + pauseDelta,
+        };
+      }
+      return {
+        ...prev,
         pausedAt: new Date().toISOString(),
-      });
-    }
+      };
+    });
   };
 
   return (
@@ -1713,7 +1800,7 @@ export function ActiveWorkoutOverlay({
             </div>
             <input
               value={activeWorkout.name}
-              onChange={e => setActiveWorkout({ ...activeWorkout, name: e.target.value })}
+              onChange={e => setActiveWorkout(prev => (prev ? { ...prev, name: e.target.value } : prev))}
               className="bg-transparent text-[#EFE8DD] font-bold tracking-tight leading-tight outline-none w-full text-lg sm:text-xl"
             />
             <div className="inline-flex items-center gap-1.5 mt-1 text-[11px] text-[#9AA5B1] tabular-nums">
@@ -1845,7 +1932,8 @@ export function ActiveWorkoutOverlay({
         {workoutType === "lift" && (
           <LiftTracker
             exercises={activeWorkout.exercises}
-            onChange={exercises => setActiveWorkout({ ...activeWorkout, exercises })}
+            onChange={exercises => setActiveWorkout(prev => (prev ? { ...prev, exercises } : prev))}
+            onToggleSet={handleToggleSet}
             calWorkouts={calWorkouts}
             customExercises={customExercises}
             onCreateCustomExercise={onCreateCustomExercise}
@@ -1858,7 +1946,7 @@ export function ActiveWorkoutOverlay({
         {workoutType === "cardio" && (
           <CardioTracker
             cardio={activeWorkout.cardio ?? { activity: "Run" }}
-            onChange={cardio => setActiveWorkout({ ...activeWorkout, cardio })}
+            onChange={cardio => setActiveWorkout(prev => (prev ? { ...prev, cardio } : prev))}
             durationMin={durationMin}
             darkSurface={true}
           />
@@ -1867,7 +1955,7 @@ export function ActiveWorkoutOverlay({
         {workoutType === "stretch" && (
           <StretchTracker
             stretches={activeWorkout.stretches ?? []}
-            onChange={stretches => setActiveWorkout({ ...activeWorkout, stretches })}
+            onChange={stretches => setActiveWorkout(prev => (prev ? { ...prev, stretches } : prev))}
             customStretches={customStretches}
             onCreateCustomStretch={onCreateCustomStretch}
             darkSurface={true}
@@ -1883,7 +1971,7 @@ export function ActiveWorkoutOverlay({
                 intensity: 7,
               }
             }
-            onChange={sport => setActiveWorkout({ ...activeWorkout, sport })}
+            onChange={sport => setActiveWorkout(prev => (prev ? { ...prev, sport } : prev))}
             darkSurface={true}
           />
         )}
@@ -1914,17 +2002,26 @@ export function ActiveWorkoutOverlay({
                 onChange={e => {
                   const raw = e.target.value;
                   if (raw === "") {
-                    setActiveWorkout({
-                      ...activeWorkout,
-                      caloriesManual: false,
-                      caloriesBurned: undefined,
-                    });
+                    setActiveWorkout(prev =>
+                      prev
+                        ? {
+                            ...prev,
+                            caloriesManual: false,
+                            caloriesBurned: undefined,
+                          }
+                        : prev
+                    );
                   } else {
-                    setActiveWorkout({
-                      ...activeWorkout,
-                      caloriesManual: true,
-                      caloriesBurned: Math.max(0, Number(raw) || 0),
-                    });
+                    const parsed = Math.max(0, Number(raw) || 0);
+                    setActiveWorkout(prev =>
+                      prev
+                        ? {
+                            ...prev,
+                            caloriesManual: true,
+                            caloriesBurned: parsed,
+                          }
+                        : prev
+                    );
                   }
                 }}
                 aria-label="Override calories burned"
@@ -1934,11 +2031,15 @@ export function ActiveWorkoutOverlay({
                 <button
                   type="button"
                   onClick={() =>
-                    setActiveWorkout({
-                      ...activeWorkout,
-                      caloriesManual: false,
-                      caloriesBurned: undefined,
-                    })
+                    setActiveWorkout(prev =>
+                      prev
+                        ? {
+                            ...prev,
+                            caloriesManual: false,
+                            caloriesBurned: undefined,
+                          }
+                        : prev
+                    )
                   }
                   className="text-[11px] font-semibold text-[#76ABAE] hover:underline"
                 >
