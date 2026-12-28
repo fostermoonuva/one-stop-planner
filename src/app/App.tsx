@@ -2690,6 +2690,27 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     );
   };
 
+  const handleMoveTasksToToday = (taskIds: string[]) => {
+    if (taskIds.length === 0) return;
+    const todayStr = dKey(todayDate());
+    const idSet = new Set(taskIds);
+    const updatedTasks: CalTask[] = [];
+    setCalTasks(prev =>
+      prev.map(t => {
+        if (!idSet.has(t.id)) return t;
+        const next: CalTask = { ...t, dueDate: todayStr, dueTime: "" };
+        updatedTasks.push(next);
+        return next;
+      })
+    );
+    for (const ut of updatedTasks) {
+      void syncTaskRow(userId, ut).then(({ error }) => {
+        if (error) showToast(`Task sync failed: ${error}`);
+      });
+    }
+    showToast(`Moved ${taskIds.length} task${taskIds.length === 1 ? "" : "s"} to today`);
+  };
+
   const handleDismissInsight = (id: string) => {
     dismissInsight(id);
     setDismissedInsightIds(getActiveDismissedIds());
@@ -3151,7 +3172,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
         <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-8 xl:px-12 py-4 lg:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10">
           <div key={screen} className="animate-view-fade">
-          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} alcoholLogs={alcoholLogs} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
+          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} alcoholLogs={alcoholLogs} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} onMoveTasksToToday={handleMoveTasksToToday} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
           {(screen === "nutrition" || screen === "fitness") && (
             <HealthView
               initialTab={screen === "fitness" ? "workouts" : "overview"}
@@ -3232,6 +3253,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               onUploadIcsFile={handleUploadIcsFile}
               syncingExternal={syncingExternal}
               onTimeBlockTask={handleTimeBlockTask}
+              onMoveTasksToToday={handleMoveTasksToToday}
               onStartFocus={setFocusTarget}
               showUSHolidays={showUSHolidays}
               onToggleUSHolidays={setShowUSHolidays}

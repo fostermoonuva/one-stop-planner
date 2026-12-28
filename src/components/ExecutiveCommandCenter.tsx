@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { DEFAULT_HYDRATION_GOAL_CUPS, type HydrationLog, type SleepLog } from "../lib/healthTypes";
 import { getDailyNutritionTotals, type AlcoholLog } from "../lib/nutritionEngine";
+import { partitionPendingTasks, formatOverdueLabel } from "../lib/taskUtils";
 import type { DailyReflection } from "../lib/insightsEngine";
 import { TimeBlockPopover } from "./TimeBlockPopover";
 import type { FocusSessionTarget } from "./FocusTimerBar";
@@ -72,6 +73,7 @@ export interface ExecutiveCommandCenterProps {
   onDismissInsight?: (id: string) => void;
   onOpenInsights?: () => void;
   onRolloverTasksToTomorrow?: (taskIds: string[]) => void;
+  onMoveTasksToToday?: (taskIds: string[]) => void;
   nutritionGoals?: NutritionGoals;
   alcoholLogs?: AlcoholLog[];
   introComplete?: boolean;
@@ -209,6 +211,7 @@ export default function ExecutiveCommandCenter({
   onDismissInsight,
   onOpenInsights,
   onRolloverTasksToTomorrow,
+  onMoveTasksToToday,
   nutritionGoals = DEFAULT_NUTRITION_GOALS,
   alcoholLogs = [],
   introComplete = true,
@@ -288,6 +291,9 @@ export default function ExecutiveCommandCenter({
   ] as UpcomingItem[]).sort((a, b) => Number(Boolean(b.allDay)) - Number(Boolean(a.allDay)) || a.startMin - b.startMin);
 
   const nextItem = upcoming.find(item => !item.allDay && item.startMin >= NowMin) ?? upcoming[0];
+
+  const todayStrKey = dKey(todayDate());
+  const { overdue: overdueTasks } = partitionPendingTasks(calTasks, todayStrKey);
 
   // ── Today's Highlights: remaining uncompleted items ────────────────────────────
   const remainingTasks = [...timedTasks.filter(t => !t.done), ...untimedTasks.filter(t => !t.done)];
@@ -573,6 +579,11 @@ export default function ExecutiveCommandCenter({
               className="text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
             >
               <span className="font-semibold text-[var(--text-primary)]">{completedTasks + completedGoals}/{totalTasks + activeGoals}</span> done
+              {overdueTasks.length > 0 && (
+                <span className="ml-1.5 text-[11px] font-semibold text-[var(--warning)]">
+                  +{overdueTasks.length} overdue
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -602,6 +613,66 @@ export default function ExecutiveCommandCenter({
 
         {/* 3. Today's Action List (Compact) */}
         <div className="space-y-4">
+          {/* Overdue Triage Block (shown only when overdue.length > 0) */}
+          {overdueTasks.length > 0 && (
+            <div className="border-t border-[var(--warning)]/25 pt-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[var(--warning)] tabular-nums">
+                  Overdue ({overdueTasks.length})
+                </p>
+                {overdueTasks.length >= 2 && onMoveTasksToToday && (
+                  <button
+                    type="button"
+                    onClick={() => onMoveTasksToToday(overdueTasks.map(t => t.id))}
+                    className="text-xs font-semibold text-[var(--accent-tint-fg)] hover:underline"
+                  >
+                    Move All to Today
+                  </button>
+                )}
+              </div>
+              <div className="divide-y divide-[var(--divider)]">
+                {overdueTasks.map(t => (
+                  <div key={`ov-${t.id}`} className="py-2 flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleTask(t.id)}
+                      aria-label="Mark overdue task complete"
+                      className="min-h-[36px] min-w-[36px] -ml-1.5 flex items-center justify-center flex-shrink-0"
+                    >
+                      <span className="w-5 h-5 rounded-full border-2 border-[var(--warning)]/60 flex items-center justify-center" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDetail("task", t.id)}
+                      className="flex-1 min-w-0 text-left"
+                    >
+                      <p className="text-sm font-medium text-[var(--text-primary)] truncate">{t.title}</p>
+                      <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--warning-tint)] text-[var(--warning)] tabular-nums mt-0.5">
+                        {formatOverdueLabel(t, todayStrKey)}
+                      </span>
+                    </button>
+                    {onMoveTasksToToday && (
+                      <button
+                        type="button"
+                        onClick={() => onMoveTasksToToday([t.id])}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[var(--divider)] text-[var(--text-primary)] hover:border-[var(--accent-primary)] flex-shrink-0"
+                      >
+                        Today
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onDetail("task", t.id)}
+                      className="text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex-shrink-0"
+                    >
+                      Reschedule
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Tasks */}
           <div className="border-t border-[var(--divider)] pt-4 space-y-2">
             <div className="flex items-center justify-between">

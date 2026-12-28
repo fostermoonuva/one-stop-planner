@@ -1497,8 +1497,14 @@ export function getDailyBrief(
       ? `Workout window ${todayWindows.bestWorkoutWindow.label}`
       : "Schedule packed for the rest of today";
     const flexHint = flexGoalNudges[0]?.title ?? null;
+    const overdueCount = dataset.calTasks.filter(t => !t.done && Boolean(t.dueDate) && t.dueDate < todayStr).length;
+    const overdueHint =
+      overdueCount > 0
+        ? `${overdueCount} overdue task${overdueCount === 1 ? "" : "s"} — check ${overdueCount === 1 ? "it" : "them"} off or move to today`
+        : null;
     headline = `Morning Brief · ${todayWindows.loadRating} Day (${todayWindows.eventCount} event${todayWindows.eventCount === 1 ? "" : "s"})`;
     subline = [
+      overdueHint,
       flexHint,
       windowPart,
       todayWindows.bestLunchWindow ? `Lunch ${todayWindows.bestLunchWindow.label}` : null,

@@ -62,6 +62,8 @@ import { getUSHolidaysForRange } from "../lib/usHolidays";
 import { getDailyNutritionTotals, type AlcoholLog } from "../lib/nutritionEngine";
 import { formatUsdExact } from "./BudgetView";
 import type { CalMeal } from "../app/App";
+import { ModalPortal } from "./ModalPortal";
+import { partitionPendingTasks, formatOverdueLabel } from "../lib/taskUtils";
 
 export type CalendarViewMode = "day" | "week" | "month";
 
@@ -82,6 +84,7 @@ export interface CalendarViewProps {
   onUploadIcsFile?: (label: string, color: string, rawText: string) => void;
   syncingExternal?: boolean;
   onTimeBlockTask?: (taskId: string, dueTime: string, durationMinutes: number) => void;
+  onMoveTasksToToday?: (taskIds: string[]) => void;
   onStartFocus?: (target: FocusSessionTarget) => void;
   showUSHolidays?: boolean;
   onToggleUSHolidays?: (next: boolean) => void;
@@ -265,6 +268,7 @@ export function CalendarView({
   onUploadIcsFile,
   syncingExternal = false,
   onTimeBlockTask,
+  onMoveTasksToToday,
   onStartFocus,
   showUSHolidays = true,
   onToggleUSHolidays,
@@ -288,6 +292,7 @@ export function CalendarView({
   }, [initialSection]);
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
   const [upcomingOpen, setUpcomingOpen] = useState(true);
+  const [overdueExpanded, setOverdueExpanded] = useState<boolean | null>(null);
   const showEventsLayer = true;
   const showGoalsLayer = true;
   const showWorkoutsLayer = true;
@@ -803,10 +808,25 @@ export function CalendarView({
                 <Settings size={14} />
               </button>
               {settingsOpen && (
-                <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-[#F7F3EC] dark:bg-[#222B36] border border-[var(--divider)] shadow-xl p-3.5 z-40 space-y-3 animate-modal-pop">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                    Calendar Settings
-                  </p>
+                <ModalPortal onClose={() => setSettingsOpen(false)}>
+                  <div
+                    className="w-full md:max-w-sm rounded-t-2xl md:rounded-2xl max-h-[85dvh] overflow-y-auto bg-[var(--modal-bg)] border border-[var(--divider)] shadow-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
+                    onClick={e => e.stopPropagation()}
+                  >
+                    <div className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 border-b border-[var(--divider)] bg-[var(--modal-bg)]">
+                      <p className="text-sm font-semibold text-[var(--text-primary)]">
+                        Calendar Settings
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setSettingsOpen(false)}
+                        aria-label="Close calendar settings"
+                        className="w-11 h-11 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        <Plus size={18} className="rotate-45" />
+                      </button>
+                    </div>
+                    <div className="p-4 space-y-3">
 
                   <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
                     <span className="flex items-center gap-2 text-xs font-medium text-[#303841] dark:text-[#EFE8DD]">
@@ -1006,7 +1026,9 @@ export function CalendarView({
                       </div>
                     </div>
                   )}
-                </div>
+                    </div>
+                  </div>
+                </ModalPortal>
               )}
             </div>
           </div>
@@ -1792,6 +1814,77 @@ export function CalendarView({
             )}
 
             {/* Untimed / Due Today Tasks Section */}
+            {(() => {
+              const todayKeyLocal = dKey(todayDate());
+              if (dKey(selectedDate) !== todayKeyLocal) return null;
+              const { overdue: ovTasks } = partitionPendingTasks(calTasks, todayKeyLocal);
+              if (ovTasks.length === 0) return null;
+              const isExpanded = overdueExpanded ?? ovTasks.length <= 4;
+              return (
+                <section className="space-y-2 pb-4 border-b border-[var(--warning)]/25">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setOverdueExpanded(!isExpanded)}
+                      className="text-xs font-semibold text-[var(--warning)] tabular-nums flex items-center gap-1.5"
+                    >
+                      Overdue ({ovTasks.length}) · {isExpanded ? "Hide" : "Show"}
+                    </button>
+                    {ovTasks.length >= 2 && onMoveTasksToToday && (
+                      <button
+                        type="button"
+                        onClick={() => onMoveTasksToToday(ovTasks.map(t => t.id))}
+                        className="text-xs font-semibold text-[var(--accent-tint-fg)] hover:underline"
+                      >
+                        Move All to Today
+                      </button>
+                    )}
+                  </div>
+                  {isExpanded && (
+                    <div className="divide-y divide-[var(--divider)]">
+                      {ovTasks.map(t => (
+                        <div key={`cal-ov-${t.id}`} className="py-2 flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => onToggleTask(t.id)}
+                            aria-label="Mark overdue task complete"
+                            className="w-5 h-5 rounded-full border-2 border-[var(--warning)]/60 flex-shrink-0"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => onOpenDetail("task", t.id)}
+                            className="flex-1 min-w-0 text-left"
+                          >
+                            <p className="text-sm font-medium text-[var(--text-primary)] truncate">{t.title}</p>
+                            <span className="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--warning-tint)] text-[var(--warning)] tabular-nums mt-0.5">
+                              {formatOverdueLabel(t, todayKeyLocal)}
+                            </span>
+                          </button>
+                          {onMoveTasksToToday && (
+                            <button
+                              type="button"
+                              onClick={() => onMoveTasksToToday([t.id])}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[var(--divider)] text-[var(--text-primary)] flex-shrink-0"
+                            >
+                              Move to Today
+                            </button>
+                          )}
+                          {onTimeBlockTask && (
+                            <button
+                              type="button"
+                              onClick={() => setTimeBlockTaskTarget(t)}
+                              className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-[var(--accent-tint)] text-[var(--accent-tint-fg)] flex-shrink-0"
+                            >
+                              Block
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              );
+            })()}
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
