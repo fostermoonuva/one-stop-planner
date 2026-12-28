@@ -16,6 +16,19 @@ import {
   type WatchlistRow,
 } from "./BudgetInsightsPanel";
 
+const USD_FORMATTER = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function formatUsdExact(val: number): string {
+  const safe = Number.isFinite(val) ? val : 0;
+  const normalized = Object.is(safe, -0) ? 0 : safe;
+  return USD_FORMATTER.format(normalized);
+}
+
 // ─── Enhanced Types ───────────────────────────────────────────────────────────
 export interface Account {
   id: string;
@@ -130,6 +143,7 @@ export interface RecurringTransaction {
   lastConfirmedMonth?: string; // YYYY-MM (legacy)
   postedMonths?: Record<string, string>; // "YYYY-MM" or "YYYY-MM-DD" -> transactionId
   skippedMonths?: Record<string, boolean>; // "YYYY-MM" -> true
+  handledPeriods?: Record<string, "confirmed" | "skipped">; // periodKey -> status
 }
 
 const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -1014,16 +1028,27 @@ export default function BudgetView({
   };
 
   const isRecurringPostedForMonth = (rec: RecurringTransaction, periodKey = getRecurringPeriodKey(rec)): boolean => {
+    if (rec.handledPeriods?.[periodKey] === "confirmed") return true;
     if (rec.postedMonths?.[periodKey]) return true;
     if (rec.frequency === "monthly" && rec.lastConfirmedMonth === currentMonthKey) return true;
-    return transactions.some(
-      t =>
-        t.recurringId === rec.id &&
-        (rec.frequency === "monthly" ? t.date.startsWith(currentMonthKey) : t.date === periodKey)
-    );
+    const normTitle = rec.title.trim().toLowerCase();
+    return transactions.some(t => {
+      const samePeriod =
+        rec.frequency === "monthly" ? t.date.startsWith(currentMonthKey) : t.date === periodKey;
+      if (!samePeriod) return false;
+      if (t.recurringId === rec.id) return true;
+      // Cross-check manually logged matching transaction in the same period
+      return (
+        normTitle.length > 0 &&
+        t.type === rec.type &&
+        (t.description || "").trim().toLowerCase() === normTitle &&
+        Math.abs((Number(t.amount) || 0) - (Number(rec.amount) || 0)) < 0.01
+      );
+    });
   };
 
-  const isRecurringSkippedForMonth = (rec: RecurringTransaction): boolean => {
+  const isRecurringSkippedForMonth = (rec: RecurringTransaction, periodKey = getRecurringPeriodKey(rec)): boolean => {
+    if (rec.handledPeriods?.[periodKey] === "skipped") return true;
     if (rec.skippedMonths?.[currentMonthKey]) return true;
     return skippedRecurringIds.includes(`${rec.id}:${currentMonthKey}`);
   };
@@ -1121,6 +1146,7 @@ export default function BudgetView({
       lastConfirmedMonth: rec.frequency === "monthly" ? currentMonthKey : rec.lastConfirmedMonth,
       postedMonths: { ...(rec.postedMonths ?? {}), [periodKey]: newTxId },
       skippedMonths: nextSkipped,
+      handledPeriods: { ...(rec.handledPeriods ?? {}), [periodKey]: "confirmed" },
     });
     window.setTimeout(() => {
       setPostingRecurringKey(prev => (prev === lockKey ? null : prev));
@@ -1128,10 +1154,12 @@ export default function BudgetView({
   };
 
   const handleSkipRecurring = (rec: RecurringTransaction) => {
+    const periodKey = getRecurringPeriodKey(rec);
     if (onSaveRecurring) {
       onSaveRecurring({
         ...rec,
         skippedMonths: { ...(rec.skippedMonths ?? {}), [currentMonthKey]: true },
+        handledPeriods: { ...(rec.handledPeriods ?? {}), [periodKey]: "skipped" },
       });
     } else {
       setSkippedRecurringIds(prev => [...prev, `${rec.id}:${currentMonthKey}`]);
@@ -1139,10 +1167,13 @@ export default function BudgetView({
   };
 
   const handleUnskipRecurring = (rec: RecurringTransaction) => {
+    const periodKey = getRecurringPeriodKey(rec);
     if (onSaveRecurring) {
       const nextSkipped = { ...(rec.skippedMonths ?? {}) };
       delete nextSkipped[currentMonthKey];
-      onSaveRecurring({ ...rec, skippedMonths: nextSkipped });
+      const nextHandled = { ...(rec.handledPeriods ?? {}) };
+      if (nextHandled[periodKey] === "skipped") delete nextHandled[periodKey];
+      onSaveRecurring({ ...rec, skippedMonths: nextSkipped, handledPeriods: nextHandled });
     }
     setSkippedRecurringIds(prev => prev.filter(id => id !== `${rec.id}:${currentMonthKey}`));
   };
@@ -1749,7 +1780,7 @@ export default function BudgetView({
               >
                 <span className="font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums">
                   {rec.dayOfMonth === new Date().getDate() ? "Due today:" : `Due day ${rec.dayOfMonth}:`}{" "}
-                  <strong>{rec.title}</strong> (${rec.amount.toFixed(0)}{" "}
+                  <strong>{rec.title}</strong> ({formatUsdExact(rec.amount)}{" "}
                   {rec.type === "income" ? "income" : "bill"})
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -1762,9 +1793,7 @@ export default function BudgetView({
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setSkippedRecurringIds(prev => [...prev, `${rec.id}:${currentMonthKey}`])
-                    }
+                    onClick={() => handleSkipRecurring(rec)}
                     className="px-2.5 py-1 rounded-full font-semibold border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
                   >
                     Skip
@@ -1792,7 +1821,7 @@ export default function BudgetView({
                     color: pillars.netDelta >= 0 ? "#76ABAE" : "#E67E5A",
                   }}
                 >
-                  {pillars.netDelta >= 0 ? `+$${pillars.netDelta.toFixed(0)} ahead` : `-$${Math.abs(pillars.netDelta).toFixed(0)} behind`}
+                  {pillars.netDelta >= 0 ? `+${formatUsdExact(pillars.netDelta)} ahead` : `${formatUsdExact(pillars.netDelta)} behind`}
                 </span>
                 {prevMonthActualSurplus > 0 && (
                   <button
@@ -1805,7 +1834,7 @@ export default function BudgetView({
                     }`}
                   >
                     <ArrowRight size={10} />
-                    + Prev. surplus (${prevMonthActualSurplus.toFixed(0)})
+                    + Prev. surplus ({formatUsdExact(prevMonthActualSurplus)})
                   </button>
                 )}
                 {prevMonthActualDeficit > 0 && (
@@ -1819,7 +1848,7 @@ export default function BudgetView({
                     }`}
                   >
                     <AlertTriangle size={10} />
-                    Apply prev. deficit (-${prevMonthActualDeficit.toFixed(0)})
+                    Apply prev. deficit ({formatUsdExact(-prevMonthActualDeficit)})
                   </button>
                 )}
               </div>
@@ -1828,10 +1857,10 @@ export default function BudgetView({
                   className="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums privacy-blur"
                   style={{ color: pillars.actualNet >= 0 ? "#76ABAE" : "#FF5722" }}
                 >
-                  {pillars.actualNet >= 0 ? "" : "-"}${Math.abs(pillars.actualNet).toFixed(0)}
+                  {formatUsdExact(pillars.actualNet)}
                 </p>
                 <span className="text-xs tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
-                  Expected {pillars.expectedNet >= 0 ? "" : "-"}${Math.abs(pillars.expectedNet).toFixed(0)}
+                  Expected {formatUsdExact(pillars.expectedNet)}
                 </span>
               </div>
             </div>
@@ -1852,14 +1881,14 @@ export default function BudgetView({
                     </span>
                   </div>
                   <p className="text-2xl font-bold tracking-tight tabular-nums text-[#303841] dark:text-[#EFE8DD] privacy-blur">
-                    ${safeToSpendPerDay.toFixed(0)}
+                    {formatUsdExact(safeToSpendPerDay)}
                     <span className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1] ml-1">/day</span>
                   </p>
                 </div>
                 <div className="text-right text-xs tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
                   <span>Remaining </span>
                   <strong style={{ color: overallFlexRemaining >= 0 ? "#76ABAE" : "#FF5722" }}>
-                    {overallFlexRemaining >= 0 ? `$${overallFlexRemaining.toFixed(0)}` : `-$${Math.abs(overallFlexRemaining).toFixed(0)}`}
+                    {formatUsdExact(overallFlexRemaining)}
                   </strong>
                 </div>
               </div>
@@ -1883,7 +1912,7 @@ export default function BudgetView({
 
               <div className="flex items-center justify-between text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
                 <span className="privacy-blur">
-                  ${pillars.actualFlexible.toFixed(0)} spent / ${pillars.expectedFlexible.toFixed(0)} budgeted
+                  {formatUsdExact(pillars.actualFlexible)} spent / {formatUsdExact(pillars.expectedFlexible)} budgeted
                 </span>
                 <span>
                   Day {monthElapsedInfo.dayOfMonth} of {monthElapsedInfo.daysInMonth} ({Math.round(monthElapsedInfo.elapsedPct)}%)
@@ -1898,10 +1927,10 @@ export default function BudgetView({
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 <TrendingUp size={13} className="text-[#76ABAE]" /> Income
               </div>
-              <p className="text-lg font-bold tabular-nums text-[#76ABAE] privacy-blur">${pillars.actualIncome.toFixed(0)}</p>
+              <p className="text-lg font-bold tabular-nums text-[#76ABAE] privacy-blur">{formatUsdExact(pillars.actualIncome)}</p>
               <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
-                Exp. ${pillars.expectedIncome.toFixed(0)}
-                {pillars.rollover > 0 ? ` (+$${pillars.rollover.toFixed(0)} roll)` : ""}
+                Exp. {formatUsdExact(pillars.expectedIncome)}
+                {pillars.rollover > 0 ? ` (+${formatUsdExact(pillars.rollover)} roll)` : ""}
               </p>
             </div>
 
@@ -1909,9 +1938,9 @@ export default function BudgetView({
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 <Shield size={13} className="text-[#4D6D82]" /> Fixed Bills
               </div>
-              <p className="text-lg font-bold tabular-nums text-[#4D6D82] dark:text-[#EFE8DD] privacy-blur">${pillars.actualFixed.toFixed(0)}</p>
+              <p className="text-lg font-bold tabular-nums text-[#4D6D82] dark:text-[#EFE8DD] privacy-blur">{formatUsdExact(pillars.actualFixed)}</p>
               <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
-                Exp. ${pillars.expectedFixed.toFixed(0)}
+                Exp. {formatUsdExact(pillars.expectedFixed)}
               </p>
             </div>
 
@@ -1919,9 +1948,9 @@ export default function BudgetView({
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 <TrendingDown size={13} className="text-[#FF5722]" /> Discretionary
               </div>
-              <p className="text-lg font-bold tabular-nums text-[#FF5722] privacy-blur">${pillars.actualFlexible.toFixed(0)}</p>
+              <p className="text-lg font-bold tabular-nums text-[#FF5722] privacy-blur">{formatUsdExact(pillars.actualFlexible)}</p>
               <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
-                Exp. ${pillars.expectedFlexible.toFixed(0)}
+                Exp. {formatUsdExact(pillars.expectedFlexible)}
               </p>
             </div>
 
@@ -1937,10 +1966,10 @@ export default function BudgetView({
                 <span className="text-[10px] font-semibold text-[#D99B43] opacity-0 group-hover:opacity-100 transition-opacity">Edit</span>
               </div>
               <p className="text-lg font-bold tabular-nums text-[#D99B43] privacy-blur">
-                ${pillars.actualTax.toFixed(0)}
+                {formatUsdExact(pillars.actualTax)}
               </p>
               <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
-                Target ${pillars.expectedTax.toFixed(0)}
+                Target {formatUsdExact(pillars.expectedTax)}
               </p>
             </button>
 
@@ -1956,10 +1985,10 @@ export default function BudgetView({
                 <span className="text-[10px] font-semibold text-[#7B6D8D] opacity-0 group-hover:opacity-100 transition-opacity">Edit</span>
               </div>
               <p className="text-lg font-bold tabular-nums text-[#7B6D8D] privacy-blur">
-                ${pillars.actualInvest.toFixed(0)}
+                {formatUsdExact(pillars.actualInvest)}
               </p>
               <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
-                Target ${pillars.expectedInvest.toFixed(0)}
+                Target {formatUsdExact(pillars.expectedInvest)}
               </p>
             </button>
           </div>
@@ -2121,10 +2150,10 @@ export default function BudgetView({
                                 {stmt.status === "paid"
                                   ? `✓ Due ${stmtDueLabel} · Paid`
                                   : stmt.status === "overdue"
-                                  ? `Overdue · $${stmt.remainingStatementDue.toFixed(0)} left (Due ${stmtDueLabel})`
+                                  ? `Overdue · ${formatUsdExact(stmt.remainingStatementDue)} left (Due ${stmtDueLabel})`
                                   : stmt.status === "due_today"
-                                  ? `Due today · $${stmt.remainingStatementDue.toFixed(0)} left`
-                                  : `Due ${stmtDueLabel} · $${stmt.remainingStatementDue.toFixed(0)} left`}
+                                  ? `Due today · ${formatUsdExact(stmt.remainingStatementDue)} left`
+                                  : `Due ${stmtDueLabel} · ${formatUsdExact(stmt.remainingStatementDue)} left`}
                               </span>
 
                               <div className="flex items-center gap-1.5">
@@ -2149,10 +2178,10 @@ export default function BudgetView({
 
                             <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums privacy-blur">
                               <span>
-                                Next statement (closes {formatMonthDay(stmt.nextCloseDate)}): ${stmt.nextStatementBalance.toFixed(0)}
+                                Next statement (closes {formatMonthDay(stmt.nextCloseDate)}): {formatUsdExact(stmt.nextStatementBalance)}
                               </span>
                               {stmt.postClosePayments > 0 && stmt.status !== "paid" && (
-                                <span>of ${stmt.statementBalanceAtClose.toFixed(0)} stmt</span>
+                                <span>of {formatUsdExact(stmt.statementBalanceAtClose)} stmt</span>
                               )}
                             </div>
                           </div>
@@ -2260,7 +2289,7 @@ export default function BudgetView({
                                 </div>
                                 <div className="flex items-center gap-2 flex-shrink-0">
                                   <span className="text-xs font-semibold tabular-nums text-[#303841] dark:text-[#EFE8DD]">
-                                    ${spent.toFixed(0)} / ${cat.monthlyCap.toFixed(0)}
+                                    {formatUsdExact(spent)} / {formatUsdExact(cat.monthlyCap)}
                                   </span>
                                   {isExpanded ? <ChevronUp size={13} className="text-[#5B6570]" /> : <ChevronDown size={13} className="text-[#5B6570]" />}
                                 </div>
@@ -2280,7 +2309,7 @@ export default function BudgetView({
                               <div className="flex items-center justify-between text-[10px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
                                 <span>{catTxs.length} transaction{catTxs.length === 1 ? "" : "s"}</span>
                                 <span style={{ color: remaining >= 0 ? "#76ABAE" : "#FF5722" }} className="font-semibold">
-                                  {remaining >= 0 ? `$${remaining.toFixed(0)} left` : `$${Math.abs(remaining).toFixed(0)} over`}
+                                  {remaining >= 0 ? `${formatUsdExact(remaining)} left` : `${formatUsdExact(Math.abs(remaining))} over`}
                                 </span>
                               </div>
                             </button>
@@ -2351,7 +2380,7 @@ export default function BudgetView({
                                 </div>
                                 <div className="flex items-center gap-2 flex-shrink-0">
                                   <span className="text-xs font-semibold tabular-nums text-[#303841] dark:text-[#EFE8DD]">
-                                    ${spent.toFixed(0)} / ${cat.monthlyCap.toFixed(0)}
+                                    {formatUsdExact(spent)} / {formatUsdExact(cat.monthlyCap)}
                                   </span>
                                   {isExpanded ? <ChevronUp size={13} className="text-[#5B6570]" /> : <ChevronDown size={13} className="text-[#5B6570]" />}
                                 </div>
@@ -2430,7 +2459,7 @@ export default function BudgetView({
               <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-0.5 privacy-blur">
                 {expectedBillsSummary.count === 0
                   ? "No recurring bills scheduled yet"
-                  : `$${expectedBillsSummary.total.toFixed(0)} total · $${expectedBillsSummary.remaining.toFixed(0)} remaining (${expectedBillsSummary.postedCount} of ${expectedBillsSummary.count} posted)`}
+                  : `${formatUsdExact(expectedBillsSummary.total)} total · ${formatUsdExact(expectedBillsSummary.remaining)} remaining (${expectedBillsSummary.postedCount} of ${expectedBillsSummary.count} posted)`}
               </p>
             </div>
             <button
@@ -2480,7 +2509,7 @@ export default function BudgetView({
 
                     <div className="flex items-center gap-2 flex-shrink-0">
                       <span className="text-sm font-bold tabular-nums text-[#303841] dark:text-[#EFE8DD] privacy-blur">
-                        ${rec.amount.toFixed(0)}
+                        {formatUsdExact(rec.amount)}
                       </span>
 
                       {status === "posted" && (
@@ -2808,28 +2837,28 @@ export default function BudgetView({
                 </p>
                 <div className="flex justify-between text-[#76ABAE]">
                   <span>Expected Income</span>
-                  <span className="font-semibold">${pillars.expectedIncome.toFixed(0)}</span>
+                  <span className="font-semibold">{formatUsdExact(pillars.expectedIncome)}</span>
                 </div>
                 <div className="flex justify-between text-[#4D6D82] dark:text-[#9AA5B1]">
                   <span>− Fixed Bills</span>
-                  <span>-${pillars.expectedFixed.toFixed(0)}</span>
+                  <span>{formatUsdExact(-pillars.expectedFixed)}</span>
                 </div>
                 <div className="flex justify-between text-[#FF5722]">
                   <span>− Discretionary</span>
-                  <span>-${pillars.expectedFlexible.toFixed(0)}</span>
+                  <span>{formatUsdExact(-pillars.expectedFlexible)}</span>
                 </div>
                 <div className="flex justify-between text-[#D99B43]">
                   <span>− Tax Withholding</span>
-                  <span>-${pillars.expectedTax.toFixed(0)}</span>
+                  <span>{formatUsdExact(-pillars.expectedTax)}</span>
                 </div>
                 <div className="flex justify-between text-[#7B6D8D]">
                   <span>− Investments</span>
-                  <span>-${pillars.expectedInvest.toFixed(0)}</span>
+                  <span>{formatUsdExact(-pillars.expectedInvest)}</span>
                 </div>
                 <div className="flex justify-between pt-2 border-t border-[var(--divider)] text-sm font-bold text-[#303841] dark:text-[#EFE8DD]">
                   <span>Expected Net</span>
                   <span style={{ color: pillars.expectedNet >= 0 ? "#76ABAE" : "#FF5722" }}>
-                    {pillars.expectedNet >= 0 ? "" : "-"}${Math.abs(pillars.expectedNet).toFixed(0)}
+                    {formatUsdExact(pillars.expectedNet)}
                   </span>
                 </div>
               </div>

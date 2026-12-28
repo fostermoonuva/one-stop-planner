@@ -1,10 +1,10 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useEffect } from "react";
 import {
   Home, Heart, Utensils, Target,
   Plus, X, Check,
   Dumbbell, Trash2,
   Play, Calendar, Wallet,
-  ChevronDown, Moon, Settings,
+  Moon, Settings,
   Edit3, BookmarkPlus, Command, PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 import { SettingsView } from "../components/SettingsView";
@@ -1945,12 +1945,11 @@ function AddMenu({ onSelect, onClose }: { onSelect: (m: ModalKind) => void; onCl
   );
 }
 
-// ─── Bottom Nav (Mobile-Only 5-Slot Thumb Bar) ───────────────────────────────
+// ─── Bottom Nav (Mobile-Only 4-Tab + Centered Quick-Log Bar) ────────────────
 function BottomNav({
   screen,
   onChange,
   onAddClick,
-  hasInsightsDot = false,
 }: {
   screen: Screen;
   onChange: (s: Screen) => void;
@@ -1959,37 +1958,17 @@ function BottomNav({
   username: string;
   hasInsightsDot?: boolean;
 }) {
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement>(null);
+  const isCalendarActive = screen === "calendar" || screen === "goals";
+  const isHealthActive = screen === "nutrition" || screen === "fitness";
 
-  const primaryLeft: { id: Screen; icon: React.ElementType; label: string }[] = [
-    { id: "home", icon: Home, label: "Home" },
-    { id: "calendar", icon: Calendar, label: "Cal" },
+  const primaryLeft: { id: Screen; icon: React.ElementType; label: string; active: boolean }[] = [
+    { id: "home", icon: Home, label: "Home", active: screen === "home" },
+    { id: "calendar", icon: Calendar, label: "Calendar", active: isCalendarActive },
   ];
-  const primaryRight: { id: Screen; icon: React.ElementType; label: string }[] = [
-    { id: "nutrition", icon: Heart, label: "Health" },
-    { id: "budget", icon: Wallet, label: "Budget" },
+  const primaryRight: { id: Screen; icon: React.ElementType; label: string; active: boolean }[] = [
+    { id: "nutrition", icon: Heart, label: "Health", active: isHealthActive },
+    { id: "budget", icon: Wallet, label: "Budget", active: screen === "budget" },
   ];
-  const moreItems: { id: Screen; icon: React.ElementType; label: string }[] = [
-    { id: "fitness", icon: Dumbbell, label: "Fitness" },
-    { id: "goals", icon: Target, label: "Goals" },
-    { id: "insights", icon: CompassStarOutlineIcon, label: "Insights" },
-    { id: "settings", icon: Settings, label: "Settings" },
-  ];
-
-  const isMoreActive = moreItems.some(m => m.id === screen);
-
-  useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
-        setMoreOpen(false);
-      }
-    };
-    if (moreOpen) {
-      document.addEventListener("mousedown", onDocClick);
-      return () => document.removeEventListener("mousedown", onDocClick);
-    }
-  }, [moreOpen]);
 
   return (
     <nav
@@ -1997,42 +1976,33 @@ function BottomNav({
       className="fixed bottom-0 inset-x-0 z-30 md:hidden bg-[#F7F3EC]/92 dark:bg-[#1B222C]/92 backdrop-blur-xl border-t border-[var(--divider)] pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 px-2"
     >
       <div className="max-w-md mx-auto grid grid-cols-5 items-center gap-1">
-        {primaryLeft.map(item => {
-          const active = screen === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setMoreOpen(false);
-                onChange(item.id);
-              }}
-              className="min-h-[48px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl active:scale-95 transition-transform"
+        {primaryLeft.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onChange(item.id)}
+            className="min-h-[48px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl active:scale-95 transition-transform"
+          >
+            <item.icon
+              size={19}
+              strokeWidth={item.active ? 2.2 : 1.7}
+              className={item.active ? "text-[#FF5722]" : "text-[#5B6570] dark:text-[#9AA5B1]"}
+            />
+            <span
+              className={`text-[10px] font-semibold leading-none ${
+                item.active ? "text-[#FF5722]" : "text-[#5B6570] dark:text-[#9AA5B1]"
+              }`}
             >
-              <item.icon
-                size={19}
-                strokeWidth={active ? 2.2 : 1.7}
-                className={active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"}
-              />
-              <span
-                className={`text-[10px] font-semibold leading-none ${
-                  active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"
-                }`}
-              >
-                {item.label}
-              </span>
-            </button>
-          );
-        })}
+              {item.label}
+            </span>
+          </button>
+        ))}
 
         {/* Center prominent Quick-Log + button */}
         <div className="flex items-center justify-center">
           <button
             type="button"
-            onClick={() => {
-              setMoreOpen(false);
-              onAddClick();
-            }}
+            onClick={onAddClick}
             aria-label="Open Quick Log"
             className="w-12 h-12 -mt-4 rounded-full flex items-center justify-center bg-[#FF5722] hover:bg-[#E64A19] text-white shadow-lg shadow-[#FF5722]/30 border-4 border-[#EFE8DD] dark:border-[#1B222C] active:scale-95 transition-transform"
           >
@@ -2040,40 +2010,27 @@ function BottomNav({
           </button>
         </div>
 
-        {primaryRight.map(item => {
-          const active = screen === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setMoreOpen(false);
-                onChange(item.id);
-              }}
-              className="min-h-[48px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl active:scale-95 transition-transform"
+        {primaryRight.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onChange(item.id)}
+            className="min-h-[48px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl active:scale-95 transition-transform"
+          >
+            <item.icon
+              size={19}
+              strokeWidth={item.active ? 2.2 : 1.7}
+              className={item.active ? "text-[#FF5722]" : "text-[#5B6570] dark:text-[#9AA5B1]"}
+            />
+            <span
+              className={`text-[10px] font-semibold leading-none ${
+                item.active ? "text-[#FF5722]" : "text-[#5B6570] dark:text-[#9AA5B1]"
+              }`}
             >
-              <item.icon
-                size={19}
-                strokeWidth={active ? 2.2 : 1.7}
-                className={active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"}
-              />
-              <span
-                className={`text-[10px] font-semibold leading-none ${
-                  active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"
-                }`}
-              >
-                {item.label}
-              </span>
-            </button>
-          );
-        })}
-
-        {/* Floating secondary drawer button sits above right side? Keep More inside top bar! */}
-      </div>
-
-      {/* Compact secondary tabs strip toggled via mobile top bar or quick access */}
-      <div ref={moreRef} className="sr-only">
-        <span data-active={isMoreActive} data-dot={hasInsightsDot} />
+              {item.label}
+            </span>
+          </button>
+        ))}
       </div>
     </nav>
   );
@@ -2267,7 +2224,6 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const [syncingExternal, setSyncingExternal] = useState(false);
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [mobileQuickLogOpen, setMobileQuickLogOpen] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
 
   const tutorialStorageKey = `osp_tutorial_completed_${userId || "default"}`;
@@ -3121,114 +3077,67 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
       {/* ── Main Content Area ── */}
       <main className="flex-1 w-full min-w-0 overflow-x-hidden md:h-[100dvh] md:overflow-y-auto">
-        {/* ── Mobile Top-Left Brand Lockup & Quick Switcher ── */}
-        <div className="md:hidden sticky top-0 z-20 flex items-center justify-between px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 bg-[#EFE8DD]/92 dark:bg-[#1B222C]/92 backdrop-blur-xl border-b border-[var(--divider)]">
+        {/* ── Minimal Mobile Header Bar (Section Title + Top-Right Insights & Settings) ── */}
+        <header className="md:hidden sticky top-0 z-20 flex items-center justify-between px-4 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 bg-[#EFE8DD]/92 dark:bg-[#1B222C]/92 backdrop-blur-xl border-b border-[var(--divider)]">
           <button
             type="button"
             onClick={() => setScreen("home")}
             className="flex items-center gap-2.5 text-left active:scale-[0.97] transition-all duration-150 min-h-[44px]"
           >
-            <CompassStarLogo size={26} className="shrink-0" />
-            <div className="leading-none">
-              <span className="block text-sm font-bold tracking-tight text-[#303841] dark:text-[#EFE8DD]">
-                One Stop
-              </span>
-              <span className="block text-[9px] font-semibold uppercase tracking-[0.18em] text-[#5B6570] dark:text-[#9AA5B1] mt-0.5">
-                Planner
-              </span>
-            </div>
+            <CompassStarLogo size={24} className="shrink-0" />
+            <span className="text-base font-bold tracking-tight text-[#303841] dark:text-[#EFE8DD]">
+              {screen === "home"
+                ? "Home"
+                : screen === "calendar" || screen === "goals"
+                ? "Calendar"
+                : screen === "nutrition" || screen === "fitness"
+                ? "Health"
+                : screen === "budget"
+                ? "Budget"
+                : screen === "insights"
+                ? "Insights"
+                : "Settings"}
+            </span>
           </button>
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(o => !o)}
-                className="min-h-[44px] px-3 rounded-full flex items-center gap-1.5 bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] active:scale-[0.97] transition-all duration-150"
-                aria-label="More pages"
-              >
-                More
-                {hasNewInsights && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" aria-hidden="true" />
-                )}
-                <ChevronDown size={13} className="text-[#5B6570] dark:text-[#9AA5B1]" />
-              </button>
-              {mobileMenuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-30"
-                    onClick={() => setMobileMenuOpen(false)}
-                  />
-                  <div className="absolute right-0 mt-2 w-48 z-40 rounded-2xl bg-[#F7F3EC] dark:bg-[#222B36] border border-[var(--divider)] shadow-xl p-1.5 space-y-0.5 animate-modal-pop">
-                    {(
-                      [
-                        { id: "fitness", label: "Fitness", Icon: Dumbbell },
-                        { id: "goals", label: "Goals", Icon: Target },
-                        { id: "insights", label: "Insights", Icon: CompassStarOutlineIcon },
-                        { id: "settings", label: "Settings", Icon: Settings },
-                      ] as { id: Screen; label: string; Icon: React.ElementType }[]
-                    ).map(item => {
-                      const active = screen === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            setScreen(item.id);
-                            setMobileMenuOpen(false);
-                          }}
-                          className={`w-full min-h-[44px] flex items-center gap-2.5 px-3 rounded-xl text-xs font-semibold transition-colors ${
-                            active
-                              ? "bg-[#76ABAE]/18 text-[#76ABAE]"
-                              : "text-[#303841] dark:text-[#EFE8DD] hover:bg-black/5 dark:hover:bg-white/5"
-                          }`}
-                        >
-                          <item.Icon size={16} strokeWidth={1.8} />
-                          <span className="flex-1 text-left">{item.label}</span>
-                          {item.id === "insights" && hasNewInsights && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
+          <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setDarkMode(!darkMode)}
-              className="min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] active:scale-[0.97] transition-all duration-150"
-              aria-label="Toggle theme"
+              onClick={() => setScreen("insights")}
+              aria-label="Insights"
+              title="Insights"
+              className={`relative w-11 h-11 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
+                screen === "insights"
+                  ? "bg-[#FF5722]/15 text-[#FF5722]"
+                  : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+              }`}
             >
-              <Moon size={16} className="text-[#5B6570] dark:text-[#76ABAE]" />
+              <CompassStarOutlineIcon size={20} strokeWidth={screen === "insights" ? 2.2 : 1.8} />
+              {hasNewInsights && screen !== "insights" && (
+                <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-[#FF5722]" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setScreen("settings")}
+              aria-label="Settings"
+              title="Settings"
+              className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors active:scale-95 ${
+                screen === "settings"
+                  ? "bg-[#FF5722]/15 text-[#FF5722]"
+                  : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+              }`}
+            >
+              <Settings size={20} strokeWidth={screen === "settings" ? 2.2 : 1.8} />
             </button>
           </div>
-        </div>
+        </header>
 
         <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-8 xl:px-12 py-4 lg:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10">
           <div key={screen} className="animate-view-fade">
           {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} alcoholLogs={alcoholLogs} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
-          {screen === "fitness" && (
-            <FitnessView
-              selectedDate={selectedDate}
-              setSelectedDate={setSelectedDate}
-              calMeals={calMeals}
-              calWorkouts={calWorkouts}
-              calEvents={calEvents}
-              calTasks={calTasks}
-              activeWorkout={activeWorkout}
-              onModal={openModal}
-              onResumeWorkout={() => setShowWorkoutOverlay(true)}
-              onDetail={openDetail}
-              onEditWorkout={w => setEditingWorkout(w)}
-              bodyWeightLbs={bodyWeightLbs ?? undefined}
-              nutritionGoals={nutritionGoals}
-              sleepLogs={sleepLogs}
-              onSaveSleepLog={handleSaveSleepLog}
-            />
-          )}
-          {screen === "nutrition" && (
+          {(screen === "nutrition" || screen === "fitness") && (
             <HealthView
+              initialTab={screen === "fitness" ? "workouts" : "overview"}
               selectedDate={selectedDate}
               setSelectedDate={setSelectedDate}
               calMeals={calMeals}
@@ -3265,10 +3174,31 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               monthlyBudgetCategories={monthlyBudgetCategories}
               categories={categories}
               budgetTransactions={budgetTransactions}
+              workoutsContent={
+                <FitnessView
+                  embedded
+                  selectedDate={selectedDate}
+                  setSelectedDate={setSelectedDate}
+                  calMeals={calMeals}
+                  calWorkouts={calWorkouts}
+                  calEvents={calEvents}
+                  calTasks={calTasks}
+                  activeWorkout={activeWorkout}
+                  onModal={openModal}
+                  onResumeWorkout={() => setShowWorkoutOverlay(true)}
+                  onDetail={openDetail}
+                  onEditWorkout={w => setEditingWorkout(w)}
+                  bodyWeightLbs={bodyWeightLbs ?? undefined}
+                  nutritionGoals={nutritionGoals}
+                  sleepLogs={sleepLogs}
+                  onSaveSleepLog={handleSaveSleepLog}
+                />
+              }
             />
           )}
-          {screen === "calendar" && (
+          {(screen === "calendar" || screen === "goals") && (
             <CalendarView
+              initialSection={screen === "goals" ? "goals" : "schedule"}
               selectedDate={selectedDate}
               setSelectedDate={setSelectedDate}
               calEvents={allCalEvents}
@@ -3296,21 +3226,25 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               accounts={accounts}
               budgetTransactions={budgetTransactions}
               onOpenBudget={() => setScreen("budget")}
-            />
-          )}
-          {screen === "goals" && (
-            <GoalsView
-              calGoals={calGoals}
-              groups={groups}
-              goalLogs={goalLogs}
-              calEvents={calEvents}
-              onModal={openModal}
-              toggleGoalLog={toggleGoalLog}
-              onUpdateGoal={updateGoal}
-              onDetail={openDetail}
-              accounts={accounts}
-              budgetTransactions={budgetTransactions}
-              onStartFocus={setFocusTarget}
+              calMeals={calMeals}
+              alcoholLogs={alcoholLogs}
+              onOpenHealth={() => setScreen("nutrition")}
+              goalsContent={
+                <GoalsView
+                  embedded
+                  calGoals={calGoals}
+                  groups={groups}
+                  goalLogs={goalLogs}
+                  calEvents={calEvents}
+                  onModal={openModal}
+                  toggleGoalLog={toggleGoalLog}
+                  onUpdateGoal={updateGoal}
+                  onDetail={openDetail}
+                  accounts={accounts}
+                  budgetTransactions={budgetTransactions}
+                  onStartFocus={setFocusTarget}
+                />
+              }
             />
           )}
           {screen === "budget"  && <BudgetView 

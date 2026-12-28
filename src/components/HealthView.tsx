@@ -3,6 +3,7 @@ import {
   Heart,
   Utensils,
   Moon,
+  Dumbbell,
   ChevronLeft,
   ChevronRight,
   Droplets,
@@ -17,7 +18,6 @@ import {
   Wallet,
   Sparkles,
 } from "lucide-react";
-import { CompassStarOutlineIcon } from "./CompassStarLogo";
 import { NutritionView, type NutritionViewProps } from "./NutritionView";
 import { NutritionInsightsView } from "./NutritionInsightsView";
 import { SleepSection } from "./SleepSection";
@@ -47,7 +47,7 @@ import { detectCrossDomainTrends, type InsightsDataset } from "../lib/insightsEn
 import { resolveWorkoutCalories } from "../lib/calorieEstimator";
 import { addDays, dKey, isToday, uid, MF } from "../app/App";
 
-export type HealthInternalTab = "overview" | "nutrition" | "sleep_mind" | "insights";
+export type HealthInternalTab = "overview" | "workouts" | "nutrition" | "sleep_mind" | "insights";
 
 export interface HealthViewProps extends NutritionViewProps {
   sleepLogs: SleepLog[];
@@ -63,6 +63,8 @@ export interface HealthViewProps extends NutritionViewProps {
   monthlyBudgetCategories?: MonthlyBudgetCategory[];
   categories?: Category[];
   budgetTransactions?: BudgetTransaction[];
+  initialTab?: HealthInternalTab;
+  workoutsContent?: React.ReactNode;
 }
 
 const MOOD_META: Record<1 | 2 | 3 | 4 | 5, { label: string; color: string; bg: string }> = {
@@ -103,9 +105,15 @@ export function HealthView(props: HealthViewProps) {
     monthlyBudgetCategories = [],
     categories = [],
     budgetTransactions = [],
+    initialTab = "overview",
+    workoutsContent,
   } = props;
 
-  const [tab, setTab] = useState<HealthInternalTab>("overview");
+  const [tab, setTab] = useState<HealthInternalTab>(initialTab);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   // Quick weight log modal (from Overview)
   const [weightModalOpen, setWeightModalOpen] = useState(false);
@@ -546,10 +554,10 @@ export function HealthView(props: HealthViewProps) {
     : `${MF[selectedDate.getMonth()]} ${selectedDate.getDate()}`;
 
   const SUB_TABS: { id: HealthInternalTab; label: string; icon: React.ElementType; color: string }[] = [
-    { id: "overview",   label: "Overview",     icon: Heart,                  color: "#FF5722" },
-    { id: "nutrition",  label: "Nutrition",    icon: Utensils,               color: "#E67E5A" },
-    { id: "sleep_mind", label: "Sleep & Mind", icon: Moon,                   color: "#7B6D8D" },
-    { id: "insights",   label: "Insights",     icon: CompassStarOutlineIcon, color: "#76ABAE" },
+    { id: "overview",   label: "Overview",     icon: Heart,    color: "#FF5722" },
+    { id: "workouts",   label: "Workouts",     icon: Dumbbell, color: "#FF5722" },
+    { id: "nutrition",  label: "Nutrition",    icon: Utensils, color: "#E67E5A" },
+    { id: "sleep_mind", label: "Sleep & Mind", icon: Moon,     color: "#7B6D8D" },
   ];
 
   const macroRow = (label: string, val: number, target: number, color: string) => {
@@ -587,7 +595,7 @@ export function HealthView(props: HealthViewProps) {
           </h1>
         </div>
 
-        <div className="inline-flex flex-wrap rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)] gap-0.5">
+        <div className="inline-flex max-w-full overflow-x-auto rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)] gap-0.5" style={{ scrollbarWidth: "none" }}>
           {SUB_TABS.map(st => {
             const Icon = st.icon;
             const active = tab === st.id;
@@ -596,7 +604,7 @@ export function HealthView(props: HealthViewProps) {
                 key={st.id}
                 type="button"
                 onClick={() => setTab(st.id)}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full font-semibold text-xs transition-all duration-150 active:scale-[0.97] whitespace-nowrap ${
+                className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full font-semibold text-xs transition-all duration-150 active:scale-[0.97] whitespace-nowrap flex-shrink-0 ${
                   active
                     ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
                     : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
@@ -883,6 +891,12 @@ export function HealthView(props: HealthViewProps) {
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {tab === "workouts" && (
+          <div className="flex-1 overflow-hidden">
+            {workoutsContent}
           </div>
         )}
 

@@ -105,16 +105,19 @@ export function CustomTimePicker({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const isFocusedRef = useRef(false);
 
   useEffect(() => {
-    setDraft(formatTime24(value, timeFmt));
+    if (!isFocusedRef.current) {
+      setDraft(formatTime24(value, timeFmt));
+    }
   }, [value, timeFmt]);
 
-  // 30-minute time slots across full 24h day
+  // 15-minute time slots across full 24h day
   const timeSlots = useMemo(() => {
     const slots: { value: string; label: string }[] = [];
     for (let h = 0; h < 24; h++) {
-      for (const m of [0, 30]) {
+      for (const m of [0, 15, 30, 45]) {
         const val = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
         slots.push({ value: val, label: formatTime24(val, timeFmt) });
       }
@@ -254,15 +257,32 @@ export function CustomTimePicker({
           disabled ? "opacity-50 pointer-events-none" : ""
         }`}
       >
-        <Clock size={compact ? 12 : 14} className="ml-2.5 text-[#5B6570] dark:text-[#9AA5B1] flex-shrink-0" />
+        <button
+          type="button"
+          tabIndex={-1}
+          disabled={disabled}
+          onMouseDown={e => {
+            e.preventDefault();
+            setOpen(o => !o);
+          }}
+          aria-label="Open time slot menu"
+          className="ml-1.5 p-1 rounded text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] flex-shrink-0"
+        >
+          <Clock size={compact ? 12 : 14} />
+        </button>
         <input
           type="text"
           value={draft}
           disabled={disabled}
           placeholder={placeholder}
           onChange={e => setDraft(e.target.value)}
-          onFocus={() => setOpen(true)}
-          onBlur={commitDraft}
+          onFocus={() => {
+            isFocusedRef.current = true;
+          }}
+          onBlur={() => {
+            isFocusedRef.current = false;
+            commitDraft();
+          }}
           onKeyDown={e => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -273,7 +293,7 @@ export function CustomTimePicker({
             }
           }}
           className={`flex-1 min-w-0 bg-transparent outline-none tabular-nums font-medium caret-[#FF5722] text-[#1C2421] dark:text-[#F3F4F6] placeholder:text-[#5B6570]/60 dark:placeholder:text-[#9AA5B1]/60 ${
-            compact ? "px-2 py-1.5 text-xs" : "px-2.5 py-2 text-sm"
+            compact ? "px-2 py-1.5 text-base md:text-xs" : "px-2.5 py-2 text-base md:text-sm"
           }`}
         />
         <button

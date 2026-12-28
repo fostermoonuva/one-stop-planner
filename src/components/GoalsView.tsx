@@ -49,6 +49,7 @@ export interface GoalsViewProps {
   accounts?: Account[];
   budgetTransactions?: BudgetTransaction[];
   onStartFocus?: (target: FocusSessionTarget) => void;
+  embedded?: boolean;
 }
 
 function getGoalAccent(groups: Group[], groupId: string): string {
@@ -121,6 +122,7 @@ export function GoalsView({
   accounts = [],
   budgetTransactions = [],
   onStartFocus,
+  embedded = false,
 }: GoalsViewProps) {
   const computeSyncedValue = (goal: CalGoal): { synced: boolean; label: string; value?: number } => {
     const link = goal.budgetLink;
@@ -233,15 +235,17 @@ export function GoalsView({
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* ── Header Row ── */}
-      <div className="px-4 md:px-2 pt-6 md:pt-2 pb-4 flex-shrink-0 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--divider)]">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-            Goals & Habits
-          </p>
-          <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-2xl md:text-3xl">
-            Your Goals
-          </h1>
-        </div>
+      <div className={`px-4 md:px-2 ${embedded ? "pt-2 pb-3" : "pt-6 md:pt-2 pb-4"} flex-shrink-0 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--divider)]`}>
+        {!embedded && (
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+              Goals & Habits
+            </p>
+            <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-2xl md:text-3xl">
+              Your Goals
+            </h1>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Segmented Sub-Tab Switcher */}

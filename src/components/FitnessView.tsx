@@ -29,6 +29,7 @@ interface FitnessViewProps {
   nutritionGoals?: NutritionGoals;
   sleepLogs?: SleepLog[];
   onSaveSleepLog?: (log: SleepLog) => void;
+  embedded?: boolean;
 }
 
 // ─── Workouts Sub-View ────────────────────────────────────────────────────────
@@ -296,17 +297,20 @@ export default function FitnessView({
   onEditWorkout,
   bodyWeightLbs,
   nutritionGoals: _nutritionGoals,
+  embedded = false,
 }: FitnessViewProps) {
   const [workoutsTab, setWorkoutsTab] = useState<WorkoutsInternalTab>("sessions");
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header with Workouts | Insights switcher */}
-      <div className="px-4 md:px-2 pt-6 md:pt-2 pb-4 flex-shrink-0 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Fitness</p>
-          <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-2xl md:text-3xl">Your Workouts</h1>
-        </div>
+      <div className={`px-4 md:px-2 ${embedded ? "pt-1 pb-2" : "pt-6 md:pt-2 pb-4"} flex-shrink-0 flex flex-wrap items-center justify-between gap-4`}>
+        {!embedded && (
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Fitness</p>
+            <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-2xl md:text-3xl">Your Workouts</h1>
+          </div>
+        )}
         
         {/* Segmented Pill Control */}
         <div className="inline-flex rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">

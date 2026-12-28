@@ -69,7 +69,7 @@ export function AddFoodModal({
   onClose,
   initialOnlineQuery,
 }: AddFoodModalProps) {
-  const [tab, setTab] = useState<AddFoodTab>(initialOnlineQuery ? "online" : "quick_describe");
+  const [tab, setTab] = useState<AddFoodTab>(initialOnlineQuery ? "online" : "common");
   // Quick Describe state
   const [qdDesc, setQdDesc] = useState("");
   const [qdContext, setQdContext] = useState<"home" | "restaurant">("home");
@@ -88,7 +88,7 @@ export function AddFoodModal({
   const [time, setTime] = useState(nowHHMM());
 
   const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<FoodCategory | "All">("All");
+  const [categoryFilter] = useState<FoodCategory | "All">("All");
 
   // Pending food staged for Servings Multiplier preview
   const [stagedFood, setStagedFood] = useState<FoodItem | null>(null);
@@ -390,49 +390,55 @@ export function AddFoodModal({
             <CustomTimePicker value={time} onChange={setTime} compact />
           </div>
 
-          {/* Navigation Tabs */}
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: "quick_describe", label: "Quick Describe" },
-                { id: "common", label: "Common" },
-                { id: "online", label: "Search Online" },
-                { id: "recent", label: "Recent" },
-                { id: "my_foods", label: `My Foods (${userFoods.length})` },
-                { id: "saved_meals", label: `Saved Meals (${savedMeals.length})` },
-                { id: "custom", label: "+ Custom Entry" },
-              ] as { id: AddFoodTab; label: string }[]
-            ).map(t => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  setTab(t.id);
-                  setStagedFood(null);
-                  setStagedOnlineSource(null);
-                  setServings(1);
-                }}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-                  tab === t.id
-                    ? "bg-[#76ABAE]/20 border-[#76ABAE] text-[#76ABAE]"
-                    : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
+          {/* 2 Calm Modes: Search | Describe */}
+          <div className="inline-flex w-full rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
+            <button
+              type="button"
+              onClick={() => {
+                setTab("common");
+                setStagedFood(null);
+                setStagedOnlineSource(null);
+                setServings(1);
+              }}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                tab !== "quick_describe"
+                  ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                  : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+              }`}
+            >
+              <Search size={13} />
+              Search
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab("quick_describe");
+                setStagedFood(null);
+                setStagedOnlineSource(null);
+                setServings(1);
+              }}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                tab === "quick_describe"
+                  ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                  : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+              }`}
+            >
+              <Sparkles size={13} />
+              Describe
+            </button>
           </div>
         </div>
 
         {/* Staged Food Multiplier Panel */}
         {stagedFood && (
-          <div className="px-6 py-4 bg-[#EFE8DD]/80 dark:bg-[#1B222C]/90 border-b border-[var(--divider)] space-y-3 flex-shrink-0">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-[#303841] dark:text-[#EFE8DD] truncate">
+          <div className="bg-[#EFE8DD]/90 dark:bg-[#1B222C]/95 border-b border-[var(--divider)] flex-shrink-0 max-h-[45vh] flex flex-col">
+            <div className="px-6 pt-4 pb-2 overflow-y-auto space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-[#303841] dark:text-[#EFE8DD] whitespace-normal break-words leading-snug">
                   {stagedFood.name}
                 </p>
-                <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">
+                <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] whitespace-normal break-words mt-0.5">
                   Base: {stagedFood.servingUnit}
                   {stagedOnlineSource && (
                     <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#76ABAE]/18 text-[#76ABAE]">
@@ -495,6 +501,7 @@ export function AddFoodModal({
                 </select>
               )}
             </div>
+            </div>
 
             {(() => {
               const effMult = stagedOnlineSource
@@ -502,7 +509,7 @@ export function AddFoodModal({
                 : servings;
               const s = scaleMacros(stagedFood, effMult);
               return (
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="sticky bottom-0 px-6 py-3 border-t border-[var(--divider)] bg-[#EFE8DD]/95 dark:bg-[#1B222C]/95 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3 text-xs font-bold tabular-nums">
                     <span className="text-[#FF5722]">{s.calories} kcal</span>
                     <span className="text-[#E67E5A]">{s.protein}g P</span>
@@ -931,87 +938,181 @@ export function AddFoodModal({
           })()}
 
           {tab === "common" && (
-            <>
+            <div className="space-y-4">
+              {/* Single Prominent Search Bar with Barcode Scanner Tucked Inside Right Edge */}
               <div className="relative">
-                <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5B6570] dark:text-[#9AA5B1]" />
+                <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5B6570] dark:text-[#9AA5B1]" />
                 <input
                   value={search}
                   onChange={e => setSearch(e.target.value)}
-                  placeholder="Search 90+ foods (e.g. chicken, egg, rice, yogurt)..."
-                  className="w-full rounded-xl pl-9 pr-4 py-2.5 text-sm outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] focus:border-[#76ABAE]"
+                  placeholder="Search foods, brands, or recent meals..."
+                  className="w-full rounded-xl pl-10 pr-12 py-2.5 text-base md:text-sm outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] focus:border-[#76ABAE]"
                   autoFocus
                 />
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  title="Scan Barcode"
+                  aria-label="Scan Barcode"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[#FF5722] hover:bg-[#FF5722]/12 active:scale-95 transition-all"
+                >
+                  <Camera size={16} />
+                </button>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                {(["All", ...FOOD_CATEGORIES] as (FoodCategory | "All")[]).map(cat => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategoryFilter(cat)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                      categoryFilter === cat
-                        ? "bg-[#FF5722]/18 border-[#FF5722] text-[#FF5722]"
-                        : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-
-              <div className="divide-y divide-[var(--divider)]">
-                {filteredFoods.slice(0, 45).map(item => (
-                  <div
-                    key={item.id}
-                    className="py-2.5 flex items-center justify-between gap-3"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStagedFood(item);
-                        setServings(1);
-                      }}
-                      className="flex-1 min-w-0 text-left group"
-                    >
-                      <p className="text-sm font-semibold text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] truncate">
-                        {item.name}
-                        {item.isCustom && (
-                          <span className="ml-1.5 text-[10px] text-[#76ABAE]">Custom</span>
-                        )}
-                      </p>
-                      <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
-                        {item.servingUnit} · <span className="text-[#FF5722] font-semibold">{item.calories} cal</span> · {item.protein}P · {item.carbs}C · {item.fat}F
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => logFoodItem(item, 1)}
-                      className="px-3 py-1 rounded-full text-xs font-bold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#76ABAE] hover:border-[#76ABAE] active:scale-[0.96] flex-shrink-0"
-                    >
-                      + 1×
-                    </button>
-                  </div>
-                ))}
-                {filteredFoods.length === 0 && (
-                  <div className="py-6 text-center space-y-2">
-                    <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">
-                      No food matched "{search}".
+              {/* Empty Search: Show Recent (top 6) + Saved Meals (1-tap combos) */}
+              {!search.trim() ? (
+                <div className="space-y-5">
+                  <section className="space-y-1">
+                    <p className="text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] pb-1">
+                      Recent
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCustomName(search.trim());
-                        setTab("custom");
-                      }}
-                      className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full text-xs font-bold bg-[#76ABAE] text-[#151B23]"
-                    >
-                      <Plus size={12} /> Create "{search.trim()}"
-                    </button>
+                    {recentFoods.length === 0 ? (
+                      <p className="py-3 text-xs text-[#5B6570] dark:text-[#9AA5B1]">
+                        Foods you log will appear here for 1-tap repeat entry.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-[var(--divider)]">
+                        {recentFoods.slice(0, 6).map(({ item }) => (
+                          <div key={`r-${item.id}`} className="py-2.5 flex items-center justify-between gap-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStagedFood(item);
+                                setServings(1);
+                              }}
+                              className="flex-1 min-w-0 text-left group"
+                            >
+                              <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] whitespace-normal break-words leading-snug">
+                                {item.name}
+                              </p>
+                              <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-0.5">
+                                {item.servingUnit} · {item.calories} kcal · {item.protein}g P
+                              </p>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => logFoodItem(item, 1)}
+                              className="px-3 py-1 rounded-full text-xs font-semibold border border-[var(--divider)] text-[#76ABAE] hover:border-[#76ABAE] active:scale-[0.96] flex-shrink-0"
+                            >
+                              + Add
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  {savedMeals.length > 0 && (
+                    <section className="space-y-1 pt-2 border-t border-[var(--divider)]">
+                      <p className="text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] pb-1">
+                        Saved Meals
+                      </p>
+                      <div className="divide-y divide-[var(--divider)]">
+                        {savedMeals.map(meal => {
+                          const totals = meal.items.reduce(
+                            (acc, it) => {
+                              const s = scaleMacros(
+                                {
+                                  calories: it.baseCalories,
+                                  protein: it.baseProtein,
+                                  carbs: it.baseCarbs,
+                                  fat: it.baseFat,
+                                },
+                                it.servings
+                              );
+                              return { cal: acc.cal + s.calories, pro: acc.pro + s.protein };
+                            },
+                            { cal: 0, pro: 0 }
+                          );
+                          return (
+                            <div key={`sm-${meal.id}`} className="py-2.5 flex items-center justify-between gap-3">
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] whitespace-normal break-words leading-snug">
+                                  {meal.name}
+                                </p>
+                                <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] whitespace-normal break-words mt-0.5 tabular-nums">
+                                  {totals.cal} kcal · {totals.pro}g P · {meal.items.map(i => `${i.servings}× ${i.name}`).join(", ")}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => logSavedMeal(meal)}
+                                className="px-3 py-1 rounded-full text-xs font-semibold bg-[#FF5722] text-white active:scale-[0.96] flex-shrink-0"
+                              >
+                                + Add
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* Unified Filtered List: My Foods + Common Foods */}
+                  <div className="divide-y divide-[var(--divider)]">
+                    {filteredFoods.slice(0, 45).map(item => (
+                      <div key={item.id} className="py-2.5 flex items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStagedFood(item);
+                            setServings(1);
+                          }}
+                          className="flex-1 min-w-0 text-left group"
+                        >
+                          <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] whitespace-normal break-words leading-snug">
+                            {item.name}
+                            {item.isCustom && (
+                              <span className="ml-1.5 text-[11px] font-normal text-[#76ABAE]">· Saved</span>
+                            )}
+                          </p>
+                          <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-0.5">
+                            {item.servingUnit} · <span className="text-[#FF5722] font-medium">{item.calories} kcal</span> · {item.protein}g P · {item.carbs}g C · {item.fat}g F
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => logFoodItem(item, 1)}
+                          className="px-3 py-1 rounded-full text-xs font-semibold border border-[var(--divider)] text-[#76ABAE] hover:border-[#76ABAE] active:scale-[0.96] flex-shrink-0"
+                        >
+                          + 1×
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                )}
+
+                  {/* Clean On-Demand Online Search Action */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOnlineQuery(search.trim());
+                      setTab("online");
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl border border-[#76ABAE]/40 bg-[#76ABAE]/10 text-[#76ABAE] text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[#76ABAE]/16 active:scale-[0.99] transition-all"
+                  >
+                    <Globe size={14} />
+                    Search online for "{search.trim()}"
+                  </button>
+                </>
+              )}
+
+              {/* Subtle Secondary Custom Food Link */}
+              <div className="pt-2 border-t border-[var(--divider)] text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (search.trim()) setCustomName(search.trim());
+                    setTab("custom");
+                  }}
+                  className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD] transition-colors"
+                >
+                  + Create Custom Food
+                </button>
               </div>
-            </>
+            </div>
           )}
 
           {/* TAB 1B: SEARCH ONLINE (USDA + Open Food Facts) */}
@@ -1115,10 +1216,10 @@ export function AddFoodModal({
                           onClick={() => stageOnlineFood(item)}
                           className="flex-1 min-w-0 text-left group"
                         >
-                          <p className="text-sm font-semibold text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] truncate">
+                          <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] whitespace-normal break-words leading-snug">
                             {item.name}
                             {item.brand && (
-                              <span className="ml-1.5 text-[11px] font-normal text-[#5B6570] dark:text-[#9AA5B1]">
+                              <span className="ml-1.5 text-xs font-normal text-[#5B6570] dark:text-[#9AA5B1]">
                                 · {item.brand}
                               </span>
                             )}

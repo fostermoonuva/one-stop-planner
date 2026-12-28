@@ -59,6 +59,9 @@ import {
 } from "../lib/recurrence";
 import { getStatementForDueMonth, type CreditStatementStatus } from "../lib/creditStatements";
 import { getUSHolidaysForRange } from "../lib/usHolidays";
+import { getDailyNutritionTotals, type AlcoholLog } from "../lib/nutritionEngine";
+import { formatUsdExact } from "./BudgetView";
+import type { CalMeal } from "../app/App";
 
 export type CalendarViewMode = "day" | "week" | "month";
 
@@ -90,6 +93,11 @@ export interface CalendarViewProps {
   accounts?: Account[];
   budgetTransactions?: BudgetTransaction[];
   onOpenBudget?: () => void;
+  calMeals?: CalMeal[];
+  alcoholLogs?: AlcoholLog[];
+  onOpenHealth?: () => void;
+  initialSection?: "schedule" | "goals";
+  goalsContent?: React.ReactNode;
 }
 
 type WorkloadLevel = "light" | "moderate" | "busy" | null;
@@ -268,7 +276,16 @@ export function CalendarView({
   accounts = [],
   budgetTransactions = [],
   onOpenBudget,
+  calMeals = [],
+  alcoholLogs = [],
+  onOpenHealth,
+  initialSection = "schedule",
+  goalsContent,
 }: CalendarViewProps) {
+  const [section, setSection] = useState<"schedule" | "goals">(initialSection);
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
   const [layerFilter, setLayerFilter] = useState<"all" | "events" | "goals" | "workouts" | "bills">("all");
   const [upcomingOpen, setUpcomingOpen] = useState(true);
@@ -607,8 +624,54 @@ export function CalendarView({
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
+      {/* ── Top Schedule | Goals Switcher ── */}
+      {goalsContent && (
+        <div className="px-4 md:px-2 pt-4 md:pt-2 pb-2 flex-shrink-0 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+              Calendar
+            </p>
+            <h1 className="text-[#303841] dark:text-[#EFE8DD] font-bold tracking-tight text-2xl md:text-3xl">
+              {section === "goals" ? "Goals" : "Schedule"}
+            </h1>
+          </div>
+          <div className="inline-flex rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
+            <button
+              type="button"
+              onClick={() => setSection("schedule")}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 active:scale-[0.97] ${
+                section === "schedule"
+                  ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                  : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+              }`}
+            >
+              <CalendarIcon size={13} strokeWidth={1.8} className={section === "schedule" ? "text-[#4D6D82] dark:text-[#76ABAE]" : ""} />
+              Schedule
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection("goals")}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 active:scale-[0.97] ${
+                section === "goals"
+                  ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
+                  : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+              }`}
+            >
+              <Target size={13} strokeWidth={1.8} className={section === "goals" ? "text-[#7B6D8D]" : ""} />
+              Goals
+            </button>
+          </div>
+        </div>
+      )}
+
+      {section === "goals" && goalsContent ? (
+        <div className="flex-1 overflow-hidden">
+          {goalsContent}
+        </div>
+      ) : (
+      <>
       {/* ── Unified Editorial Calendar Header ── */}
-      <div className="px-4 md:px-2 pt-6 md:pt-2 pb-4 flex-shrink-0 border-b border-[var(--divider)] space-y-3">
+      <div className={`px-4 md:px-2 ${goalsContent ? "pt-2" : "pt-6 md:pt-2"} pb-4 flex-shrink-0 border-b border-[var(--divider)] space-y-3`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Left: Arrows + Period Title */}
           <div className="flex items-center gap-3 min-w-0">
@@ -1551,7 +1614,66 @@ export function CalendarView({
 
         {/* ─── DAY VIEW ─── */}
         {viewMode === "day" && (
-          <div className="py-5 space-y-6">
+          <div className="py-5 space-y-5">
+            {/* Calm Daily Summary Row (Google Calendar-style context strip) */}
+            {(() => {
+              const dk = dKey(selectedDate);
+              const dayNut = getDailyNutritionTotals(dk, calMeals, alcoholLogs);
+              const daySpent = budgetTransactions
+                .filter(t => t.date === dk && t.type === "expense")
+                .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+              const dayWos = calWorkouts.filter(w => w.date === dk);
+              const goalsDone = dayGoals.filter(g => g.done).length;
+              const hasAny = dayNut.totalConsumedCalories > 0 || dayWos.length > 0 || daySpent > 0 || dayGoals.length > 0;
+              if (!hasAny) return null;
+              return (
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-3 border-b border-[var(--divider)] text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                  {dayNut.totalConsumedCalories > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenHealth?.()}
+                      className="inline-flex items-center gap-1.5 hover:text-[#303841] dark:hover:text-[#EFE8DD] transition-colors"
+                    >
+                      <span className="font-semibold text-[#E67E5A]">Meals:</span>
+                      <span>
+                        {dayNut.totalConsumedCalories.toLocaleString()} kcal · {Math.round(dayNut.protein)}g P
+                      </span>
+                    </button>
+                  )}
+                  {dayWos.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenDetail("workout", dayWos[0].id)}
+                      className="inline-flex items-center gap-1.5 hover:text-[#303841] dark:hover:text-[#EFE8DD] transition-colors"
+                    >
+                      <span className="font-semibold text-[#FF5722]">Workout:</span>
+                      <span>{dayWos[0].name}</span>
+                    </button>
+                  )}
+                  {daySpent > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenBudget?.()}
+                      className="inline-flex items-center gap-1.5 hover:text-[#303841] dark:hover:text-[#EFE8DD] transition-colors"
+                    >
+                      <span className="font-semibold text-[#76ABAE]">Spent:</span>
+                      <span>{formatUsdExact(daySpent)}</span>
+                    </button>
+                  )}
+                  {dayGoals.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => goalsContent && setSection("goals")}
+                      className="inline-flex items-center gap-1.5 hover:text-[#303841] dark:hover:text-[#EFE8DD] transition-colors"
+                    >
+                      <span className="font-semibold text-[#7B6D8D]">Goals:</span>
+                      <span>{goalsDone}/{dayGoals.length} done</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* All-Day & Daily Items Strip (Events, Bills, Goals, Untimed Workouts — never in 12 AM slot) */}
             {(allDayEvents.length > 0 || dayBills.length > 0 || dayGoals.length > 0 || untimedDayWorkouts.length > 0) && (
               <section className="space-y-2.5 pb-4 border-b border-[var(--divider)]">
@@ -1864,6 +1986,8 @@ export function CalendarView({
           }
           onClose={() => setTimeBlockTaskTarget(null)}
         />
+      )}
+      </>
       )}
     </div>
   );

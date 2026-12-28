@@ -325,9 +325,14 @@ export default function ExecutiveCommandCenter({
   const monthBudgetTransactions = budgetTransactions.filter(t => t.date.startsWith(currentMonth));
 
   const formatUsdWhole = (val: number) => {
-    const rounded = Math.round(val);
-    const abs = Math.abs(rounded).toLocaleString("en-US");
-    return rounded < 0 ? `-$${abs}` : `$${abs}`;
+    const safe = Number.isFinite(val) ? val : 0;
+    const normalized = Object.is(safe, -0) ? 0 : safe;
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(normalized);
   };
 
   const isTaxExpense = (t: BudgetTransaction): boolean => {
