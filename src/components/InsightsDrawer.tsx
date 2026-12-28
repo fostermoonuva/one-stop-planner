@@ -39,7 +39,7 @@ const WEEKDAY_OPTIONS = [
 
 const TREND_ACCENT: Record<TrendCategory, { color: string; bg: string; label: string }> = {
   fitness:  { color: "#76ABAE", bg: "rgba(118, 171, 174, 0.16)", label: "Fitness" },
-  budget:   { color: "#FF5722", bg: "rgba(255, 87, 34, 0.14)",  label: "Budget" },
+  budget:   { color: "#3B6FD8", bg: "rgba(59, 111, 216, 0.14)",  label: "Budget" },
   schedule: { color: "#4D6D82", bg: "rgba(77, 109, 130, 0.16)", label: "Schedule" },
   cross:    { color: "#7B6D8D", bg: "rgba(123, 109, 141, 0.18)", label: "Cross-Domain" },
 };
@@ -47,7 +47,7 @@ const TREND_ACCENT: Record<TrendCategory, { color: string; bg: string; label: st
 const LOAD_COLOR: Record<LoadRating, { dot: string; bg: string; text: string }> = {
   Light:    { dot: "#76ABAE", bg: "rgba(118, 171, 174, 0.16)", text: "#76ABAE" },
   Moderate: { dot: "#D99B43", bg: "rgba(217, 155, 67, 0.16)",  text: "#D99B43" },
-  Busy:     { dot: "#FF5722", bg: "rgba(255, 87, 34, 0.15)",   text: "#FF5722" },
+  Busy:     { dot: "#3B6FD8", bg: "rgba(59, 111, 216, 0.15)",   text: "#3B6FD8" },
 };
 
 export interface InsightsDrawerProps {
@@ -112,7 +112,7 @@ export function InsightsDrawer({
               <div>
                 <h2 className="text-lg font-bold tracking-tight">Insights & Reviews</h2>
                 <p className="text-[11px] font-medium text-[#5B6570] dark:text-[#9AA5B1]">
-                  Deterministic patterns across your schedule, fitness & budget
+                  Patterns across your schedule, fitness &amp; budget
                 </p>
               </div>
             </div>
@@ -150,7 +150,7 @@ export function InsightsDrawer({
                 >
                   {tab.label}
                   {tab.id === "trends" && activeTrends.length > 0 && (
-                    <span className="ml-1.5 inline-block w-1.5 h-1.5 rounded-full bg-[#FF5722] align-middle" />
+                    <span className="ml-1.5 inline-block w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] align-middle" />
                   )}
                 </button>
               );
@@ -286,11 +286,11 @@ export function InsightsDrawer({
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-4 py-4 border-y border-[var(--divider)]">
                   <div>
                     <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Workouts</p>
-                    <p className="text-lg font-bold tabular-nums text-[#FF5722] mt-0.5">{weekly.totalWorkouts}</p>
+                    <p className="text-lg font-bold tabular-nums text-[var(--accent-tint-fg)] mt-0.5">{weekly.totalWorkouts}</p>
                   </div>
                   <div>
                     <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Avg Protein</p>
-                    <p className="text-lg font-bold tabular-nums text-[#E67E5A] mt-0.5">
+                    <p className="text-lg font-bold tabular-nums text-[#5B8DEF] mt-0.5">
                       {weekly.avgDailyProtein}g
                     </p>
                   </div>
@@ -435,7 +435,7 @@ export function InsightsDrawer({
                 </div>
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Spending</p>
-                  <p className="text-base font-bold tabular-nums text-[#FF5722] mt-0.5">
+                  <p className="text-base font-bold tabular-nums text-[var(--accent-tint-fg)] mt-0.5">
                     ${monthly.pillars.spending.toFixed(0)}
                   </p>
                 </div>
@@ -482,7 +482,7 @@ export function InsightsDrawer({
                               className="h-full rounded-full"
                               style={{
                                 width: `${Math.min(100, cat.pct)}%`,
-                                backgroundColor: cat.pct > 100 ? "#FF5722" : cat.color,
+                                backgroundColor: cat.pct > 100 ? "#3B6FD8" : cat.color,
                               }}
                             />
                           </div>
@@ -496,8 +496,8 @@ export function InsightsDrawer({
               {/* Fitness & Habit Trajectory */}
               <div className="grid grid-cols-2 gap-4 py-4 border-y border-[var(--divider)]">
                 <div className="flex items-center gap-3">
-                  <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[#FF5722]/14">
-                    <Dumbbell size={15} className="text-[#FF5722]" />
+                  <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--accent-tint)]">
+                    <Dumbbell size={15} className="text-[var(--accent-tint-fg)]" />
                   </span>
                   <div>
                     <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Total Workouts</p>
@@ -505,8 +505,8 @@ export function InsightsDrawer({
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[#E67E5A]/16">
-                    <Flame size={15} className="text-[#E67E5A]" />
+                  <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[#5B8DEF]/16">
+                    <Flame size={15} className="text-[#5B8DEF]" />
                   </span>
                   <div>
                     <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Longest Streak</p>

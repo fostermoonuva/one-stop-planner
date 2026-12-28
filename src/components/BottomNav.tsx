@@ -48,7 +48,7 @@ export function BottomNav({ screen, onChange, onAccountClick, onAddClick, userna
             <current.icon size={16} strokeWidth={1.8} className="text-[#76ABAE]" />
             <span className="text-xs font-semibold">{current.label}</span>
             {hasInsightsDot && screen !== "insights" && (
-              <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" aria-hidden="true" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" aria-hidden="true" />
             )}
             <ChevronDown size={12} className="text-[#5B6570] dark:text-[#9AA5B1]" />
           </button>
@@ -61,7 +61,7 @@ export function BottomNav({ screen, onChange, onAccountClick, onAddClick, userna
                     <item.icon size={16} strokeWidth={1.8} className={active ? "text-[#76ABAE]" : "text-[#5B6570] dark:text-[#9AA5B1]"} />
                     <span className={`flex-1 text-xs font-semibold ${active ? "text-[#76ABAE]" : "text-[#303841] dark:text-[#EFE8DD]"}`}>{item.label}</span>
                     {item.id === "insights" && hasInsightsDot && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
                     )}
                   </button>
                 );
@@ -69,7 +69,7 @@ export function BottomNav({ screen, onChange, onAccountClick, onAddClick, userna
             </div>
           )}
         </div>
-        <button onClick={() => { setPageMenuOpen(false); onAddClick(); }} className="w-10 h-10 rounded-full flex items-center justify-center bg-[#FF5722] hover:bg-[#E64A19] text-white transition-all duration-200 active:scale-[0.97]">
+        <button onClick={() => { setPageMenuOpen(false); onAddClick(); }} className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white transition-all duration-200 active:scale-[0.97]">
           <Plus size={18} />
         </button>
       </div>

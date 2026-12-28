@@ -31,7 +31,7 @@ const NO_SPINNER =
 const FIELD_CLS =
   `w-full rounded-lg px-3 py-2 text-sm font-medium tabular-nums outline-none border transition-colors ` +
   `bg-white text-[#1C2421] border-[#D6CEC2] focus:border-[#76ABAE] ` +
-  `dark:bg-[#141A22] dark:text-[#F3F4F6] dark:border-white/15 dark:focus:border-[#76ABAE] caret-[#FF5722] ${NO_SPINNER}`;
+  `dark:bg-[#141A22] dark:text-[#F3F4F6] dark:border-white/15 dark:focus:border-[#76ABAE] caret-[var(--accent-primary)] ${NO_SPINNER}`;
 
 export function BodyProfilePanel({
   profile,
@@ -127,7 +127,7 @@ export function BodyProfilePanel({
         <div className="flex items-center gap-2 min-w-0">
           <Calculator size={14} className="text-[#76ABAE] flex-shrink-0" />
           <span className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1] truncate">
-            Body Profile &amp; TDEE Engine
+            Body Profile &amp; Daily Targets
           </span>
           {!expanded && (
             <span className="hidden sm:inline text-[11px] font-bold text-[#303841] dark:text-[#EFE8DD] tabular-nums">
@@ -340,7 +340,7 @@ export function BodyProfilePanel({
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                   Daily Target
                 </p>
-                <p className="text-xl font-bold text-[#FF5722] mt-0.5">
+                <p className="text-xl font-bold text-[var(--accent-tint-fg)] mt-0.5">
                   {targets.targetCalories} <span className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1]">kcal</span>
                 </p>
               </div>
@@ -351,7 +351,7 @@ export function BodyProfilePanel({
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                   Protein
                 </p>
-                <p className="text-base font-bold text-[#E67E5A]">{targets.protein}g</p>
+                <p className="text-base font-bold text-[#5B8DEF]">{targets.protein}g</p>
               </div>
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
@@ -381,7 +381,7 @@ export function BodyProfilePanel({
               <button
                 type="button"
                 onClick={handleApply}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white active:scale-[0.97] transition-all"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white active:scale-[0.97] transition-all"
               >
                 {applied ? (
                   <>

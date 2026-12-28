@@ -93,7 +93,7 @@ export function FocusTimerBar({
       {/* Progress bar across top */}
       <div className="h-1 bg-[#303841]/10 dark:bg-[#EFE8DD]/10">
         <div
-          className="h-full bg-[#FF5722] transition-all duration-500"
+          className="h-full bg-[var(--accent-primary)] transition-all duration-500"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -101,7 +101,7 @@ export function FocusTimerBar({
       <div className="px-4 py-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Timer size={14} className="text-[#FF5722] flex-shrink-0" />
+            <Timer size={14} className="text-[var(--accent-tint-fg)] flex-shrink-0" />
             <span className="text-xs font-bold text-[#303841] dark:text-[#EFE8DD] truncate">
               {target.title}
             </span>
@@ -118,7 +118,7 @@ export function FocusTimerBar({
             <button
               type="button"
               onClick={onClose}
-              className="w-6 h-6 rounded-full flex items-center justify-center text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722]"
+              className="w-6 h-6 rounded-full flex items-center justify-center text-[#5B6570] dark:text-[#9AA5B1] hover:text-[var(--accent-tint-fg)]"
               aria-label="Close focus timer"
             >
               <X size={13} />
@@ -135,7 +135,7 @@ export function FocusTimerBar({
             <button
               type="button"
               onClick={() => setRunning(r => !r)}
-              className="w-8 h-8 rounded-full flex items-center justify-center bg-[#FF5722] hover:bg-[#E64A19] text-white active:scale-[0.94]"
+              className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white active:scale-[0.94]"
               aria-label={running ? "Pause timer" : "Start timer"}
             >
               {running ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}

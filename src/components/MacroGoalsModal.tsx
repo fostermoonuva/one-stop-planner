@@ -85,8 +85,8 @@ export function MacroGoalsModal({ goals, onSave, onClose }: MacroGoalsModalProps
         {/* Header */}
         <div className="px-6 pt-5 pb-3.5 border-b border-[var(--divider)] flex items-center justify-between flex-shrink-0">
           <div className="flex items-center gap-2.5">
-            <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[#FF5722]/15">
-              <Target size={15} className="text-[#FF5722]" />
+            <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--accent-tint)]">
+              <Target size={15} className="text-[var(--accent-tint-fg)]" />
             </span>
             <div>
               <h3 className="text-base font-bold tracking-tight text-[#303841] dark:text-[#EFE8DD]">
@@ -162,7 +162,7 @@ export function MacroGoalsModal({ goals, onSave, onClose }: MacroGoalsModalProps
               </div>
               <div className="space-y-2.5">
                 {[
-                  { label: "Protein (4 kcal/g)", pct: pPct, color: "#E67E5A", onSlide: (v: number) => applySplitPct(v, cPct, Math.max(10, 100 - v - cPct)) },
+                  { label: "Protein (4 kcal/g)", pct: pPct, color: "#5B8DEF", onSlide: (v: number) => applySplitPct(v, cPct, Math.max(10, 100 - v - cPct)) },
                   { label: "Carbs (4 kcal/g)",   pct: cPct, color: "#D99B43", onSlide: (v: number) => applySplitPct(pPct, v, Math.max(10, 100 - pPct - v)) },
                   { label: "Fat (9 kcal/g)",     pct: fPct, color: "#76ABAE", onSlide: (v: number) => applySplitPct(pPct, Math.max(10, 100 - pPct - v), v) },
                 ].map(sl => (
@@ -177,7 +177,7 @@ export function MacroGoalsModal({ goals, onSave, onClose }: MacroGoalsModalProps
                       max={65}
                       value={sl.pct}
                       onChange={e => sl.onSlide(Number(e.target.value))}
-                      className="w-full accent-[#FF5722] cursor-pointer"
+                      className="w-full accent-[#3B6FD8] cursor-pointer"
                     />
                   </div>
                 ))}
@@ -187,7 +187,7 @@ export function MacroGoalsModal({ goals, onSave, onClose }: MacroGoalsModalProps
 
           {/* Direct Manual Target Inputs */}
           <div>
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#FF5722]">
+            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-tint-fg)]">
               Daily Calories (kcal)
             </p>
             <input
@@ -202,13 +202,13 @@ export function MacroGoalsModal({ goals, onSave, onClose }: MacroGoalsModalProps
                   applyPreset(mode, nextCal);
                 }
               }}
-              className="w-full rounded-xl px-4 py-3 text-base font-bold tabular-nums outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] focus:border-[#FF5722]"
+              className="w-full rounded-xl px-4 py-3 text-base font-bold tabular-nums outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD] focus:border-[var(--accent-primary)]"
             />
           </div>
 
           <div className="grid grid-cols-3 gap-3">
             {[
-              { label: "Protein (g)", val: protein, set: setProtein, color: "#E67E5A", pct: pPct },
+              { label: "Protein (g)", val: protein, set: setProtein, color: "#5B8DEF", pct: pPct },
               { label: "Carbs (g)",   val: carbs,   set: setCarbs,   color: "#D99B43", pct: cPct },
               { label: "Fat (g)",     val: fat,     set: setFat,     color: "#76ABAE", pct: fPct },
             ].map(m => (
@@ -273,7 +273,7 @@ export function MacroGoalsModal({ goals, onSave, onClose }: MacroGoalsModalProps
           <div className="pt-3 border-t border-[var(--divider)] flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD]">
-                Daily Hydration Goal (cups)
+                Daily Water Goal (cups)
               </p>
               <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
                 1 cup = 8 oz ({(hydrationGoalCups || 8) * 8} oz/day)
@@ -295,7 +295,7 @@ export function MacroGoalsModal({ goals, onSave, onClose }: MacroGoalsModalProps
           <button
             type="button"
             onClick={handleSave}
-            className="w-full py-3 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] transition-all active:scale-[0.98]"
+            className="w-full py-3 rounded-full font-bold text-sm text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] transition-all active:scale-[0.98]"
           >
             Save Nutrition Goals
           </button>

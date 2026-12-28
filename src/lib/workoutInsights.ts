@@ -354,7 +354,7 @@ export function getModalityBreakdown(
 
   const total = counts.lift + counts.cardio + counts.stretch + counts.sport;
   const meta: { type: WorkoutType; label: string; color: string }[] = [
-    { type: "lift",    label: "Lift",    color: "#FF5722" },
+    { type: "lift",    label: "Lift",    color: "#3B6FD8" },
     { type: "cardio",  label: "Cardio",  color: "#76ABAE" },
     { type: "stretch", label: "Stretch", color: "#7B6D8D" },
     { type: "sport",   label: "Sport",   color: "#D99B43" },

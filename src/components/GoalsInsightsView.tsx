@@ -163,7 +163,7 @@ export function GoalsInsightsView({
                   </span>
                 )}
                 {analytics.weakestDay && (
-                  <span className="inline-flex items-center gap-1 font-semibold text-[#FF5722]">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[var(--accent-tint-fg)]">
                     <Flame size={12} /> Focus: {analytics.weakestDay.label} ({analytics.weakestDay.rate}%)
                   </span>
                 )}
@@ -174,7 +174,7 @@ export function GoalsInsightsView({
               {analytics.weekdayRates.map(day => {
                 const isBest = analytics.bestDay?.dayIndex === day.dayIndex;
                 const isWeak = analytics.weakestDay?.dayIndex === day.dayIndex;
-                const barColor = isBest ? "#76ABAE" : isWeak ? "#FF5722" : "#4D6D82";
+                const barColor = isBest ? "#76ABAE" : isWeak ? "#3B6FD8" : "#4D6D82";
                 const heightPct = day.rate !== null ? Math.max(8, day.rate) : 6;
                 return (
                   <div key={day.dayIndex} className="flex flex-col items-center gap-1.5">
@@ -270,7 +270,7 @@ export function GoalsInsightsView({
                 <p className="tabular-nums">
                   Requires at least 5 Light days and 5 Busy days with scheduled habits over the past 45 days (currently{" "}
                   <strong className="text-[#76ABAE]">{analytics.workloadCorrelation.lightDays}/5 Light</strong> and{" "}
-                  <strong className="text-[#FF5722]">{analytics.workloadCorrelation.busyDays}/5 Busy</strong>).
+                  <strong className="text-[var(--accent-tint-fg)]">{analytics.workloadCorrelation.busyDays}/5 Busy</strong>).
                 </p>
               </div>
             ) : (
@@ -292,7 +292,7 @@ export function GoalsInsightsView({
                     label: "Busy Days",
                     days: analytics.workloadCorrelation.busyDays,
                     rate: analytics.workloadCorrelation.busyRate,
-                    color: "#FF5722",
+                    color: "#3B6FD8",
                   },
                 ].map(bucket => (
                   <div

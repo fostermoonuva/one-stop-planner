@@ -653,11 +653,11 @@ export function SettingsView({
 
                 <span
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]"
-                  style={{ color: syncStatus === "error" ? "#FF5722" : "#76ABAE" }}
+                  style={{ color: syncStatus === "error" ? "#3B6FD8" : "#76ABAE" }}
                 >
                   <span
                     className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: syncStatus === "error" ? "#FF5722" : "#76ABAE" }}
+                    style={{ backgroundColor: syncStatus === "error" ? "#3B6FD8" : "#76ABAE" }}
                   />
                   {syncStatus === "saving"
                     ? "Saving…"
@@ -684,7 +684,7 @@ export function SettingsView({
                     type="button"
                     onClick={handleSaveProfileName}
                     disabled={profileSaving}
-                    className="px-5 py-2.5 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white whitespace-nowrap disabled:opacity-50"
+                    className="px-5 py-2.5 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white whitespace-nowrap disabled:opacity-50"
                   >
                     {profileSaving ? "Saving…" : "Update Name"}
                   </button>
@@ -692,7 +692,7 @@ export function SettingsView({
                 {profileFeedback && (
                   <p
                     className={`text-xs font-medium ${
-                      profileFeedback.type === "ok" ? "text-[#76ABAE]" : "text-[#FF5722]"
+                      profileFeedback.type === "ok" ? "text-[#76ABAE]" : "text-[var(--accent-tint-fg)]"
                     }`}
                   >
                     {profileFeedback.msg}
@@ -745,7 +745,7 @@ export function SettingsView({
                     {emailFeedback && (
                       <p
                         className={`text-xs font-medium ${
-                          emailFeedback.type === "ok" ? "text-[#76ABAE]" : "text-[#FF5722]"
+                          emailFeedback.type === "ok" ? "text-[#76ABAE]" : "text-[var(--accent-tint-fg)]"
                         }`}
                       >
                         {emailFeedback.msg}
@@ -810,14 +810,14 @@ export function SettingsView({
                         type="button"
                         onClick={handleUpdatePassword}
                         disabled={passwordSaving}
-                        className="px-5 py-2 rounded-full text-xs font-bold bg-[#FF5722] text-white disabled:opacity-50"
+                        className="px-5 py-2 rounded-full text-xs font-bold bg-[var(--accent-primary)] text-white disabled:opacity-50"
                       >
                         {passwordSaving ? "Updating…" : "Update Password"}
                       </button>
                       {passwordFeedback && (
                         <p
                           className={`text-xs font-medium ${
-                            passwordFeedback.type === "ok" ? "text-[#76ABAE]" : "text-[#FF5722]"
+                            passwordFeedback.type === "ok" ? "text-[#76ABAE]" : "text-[var(--accent-tint-fg)]"
                           }`}
                         >
                           {passwordFeedback.msg}
@@ -842,7 +842,7 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() => setClearConfirm(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722]"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[var(--accent-tint-fg)]"
                   >
                     <Trash2 size={12} /> Clear Cache
                   </button>
@@ -858,7 +858,7 @@ export function SettingsView({
                     <button
                       type="button"
                       onClick={handleClearLocalCache}
-                      className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#FF5722] text-white"
+                      className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[var(--accent-primary)] text-white"
                     >
                       Confirm &amp; Reload
                     </button>
@@ -1146,7 +1146,7 @@ export function SettingsView({
                   className="w-full py-3 flex items-center justify-between text-left"
                 >
                   <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#303841] dark:text-[#EFE8DD]">
-                    <Dumbbell size={14} className="text-[#FF5722]" /> Fitness &amp; Nutrition Targets
+                    <Dumbbell size={14} className="text-[var(--accent-tint-fg)]" /> Fitness &amp; Nutrition Targets
                   </span>
                   {openModule === "fitness" ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                 </button>
@@ -1405,7 +1405,7 @@ export function SettingsView({
                         pushState.enabled
                           ? "bg-[#76ABAE]"
                           : pushState.permission === "denied"
-                          ? "bg-[#FF5722]/50"
+                          ? "bg-[var(--accent-tint)]"
                           : "bg-[#303841]/15 dark:bg-[#EFE8DD]/15"
                       }`}
                     >
@@ -1419,8 +1419,8 @@ export function SettingsView({
                   </div>
 
                   {pushError && (
-                    <div className="rounded-xl p-3 bg-[#FF5722]/10 border border-[#FF5722]/30">
-                      <p className="text-xs text-[#FF5722] leading-relaxed">{pushError}</p>
+                    <div className="rounded-xl p-3 bg-[var(--accent-tint)] border border-[var(--accent-primary)]/30">
+                      <p className="text-xs text-[var(--accent-tint-fg)] leading-relaxed">{pushError}</p>
                     </div>
                   )}
 
@@ -1625,7 +1625,7 @@ export function SettingsView({
                       type="button"
                       onClick={handleSave}
                       disabled={saving}
-                      className="px-6 py-2.5 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-50 active:scale-[0.98] transition-all"
+                      className="px-6 py-2.5 rounded-full font-bold text-sm text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-50 active:scale-[0.98] transition-all"
                     >
                       {saving ? "Saving…" : "Save Alert Preferences"}
                     </button>
@@ -1643,7 +1643,7 @@ export function SettingsView({
             <section id="settings-section-data" className="py-6 space-y-5 scroll-mt-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Download size={15} className="text-[#FF5722]" />
+                  <Download size={15} className="text-[var(--accent-tint-fg)]" />
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                     Data, Sync &amp; Account Actions
                   </p>
@@ -1686,7 +1686,7 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() => exportFullBackupJson(fullBackupPayload)}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white active:scale-[0.98]"
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white active:scale-[0.98]"
                   >
                     <Download size={13} /> Export Full Backup (JSON)
                   </button>
@@ -1703,14 +1703,14 @@ export function SettingsView({
                   onClick={() => exportWorkoutHistoryCsv(calWorkouts, bodyWeightLbs ?? undefined)}
                   className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE]"
                 >
-                  <Download size={13} className="text-[#FF5722]" /> Workout History (.csv)
+                  <Download size={13} className="text-[var(--accent-tint-fg)]" /> Workout History (.csv)
                 </button>
                 <button
                   type="button"
                   onClick={() => exportNutritionLogCsv(calMeals)}
                   className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE]"
                 >
-                  <Download size={13} className="text-[#E67E5A]" /> Nutrition Log (.csv)
+                  <Download size={13} className="text-[#5B8DEF]" /> Nutrition Log (.csv)
                 </button>
               </div>
 
@@ -1744,7 +1744,7 @@ export function SettingsView({
                 <button
                   type="button"
                   onClick={onSignOut}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full font-semibold text-sm bg-[#FF5722]/12 text-[#FF5722] hover:bg-[#FF5722]/20 active:scale-[0.98] transition-all"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full font-semibold text-sm bg-[var(--accent-tint)] text-[var(--accent-tint-fg)] hover:bg-[var(--accent-tint)] active:scale-[0.98] transition-all"
                 >
                   <LogOut size={15} />
                   Sign out

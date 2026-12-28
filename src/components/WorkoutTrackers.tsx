@@ -59,7 +59,7 @@ export const WORKOUT_TYPE_META: Record<
   WorkoutType,
   { label: string; icon: React.ElementType; color: string; desc: string }
 > = {
-  lift:    { label: "Lift",    icon: Dumbbell, color: "#FF5722", desc: "Sets, reps, weight & rest timer" },
+  lift:    { label: "Lift",    icon: Dumbbell, color: "#3B6FD8", desc: "Sets, reps, weight & rest timer" },
   cardio:  { label: "Cardio",  icon: Activity, color: "#76ABAE", desc: "Distance, floors, pace & RPE" },
   stretch: { label: "Stretch", icon: Sparkles, color: "#7B6D8D", desc: "Mobility feel score & holds" },
   sport:   { label: "Sport",   icon: Trophy,   color: "#D99B43", desc: "Match, pickup or practice" },
@@ -431,7 +431,7 @@ function LiftTracker({
                   <button
                     type="button"
                     onClick={() => removeExercise(ex.id)}
-                    className="p-1 text-[#FF5722]/70 hover:text-[#FF5722]"
+                    className="p-1 text-[var(--accent-tint-fg)] hover:text-[var(--accent-tint-fg)]"
                     aria-label="Remove exercise"
                   >
                     <Trash2 size={15} />
@@ -494,7 +494,7 @@ function LiftTracker({
                     normal: "#9AA5B1",
                     warmup: "#D99B43",
                     dropset: "#76ABAE",
-                    failure: "#FF5722",
+                    failure: "#3B6FD8",
                   };
                   const t = s.type || "normal";
                   return (
@@ -557,7 +557,7 @@ function LiftTracker({
                         <button
                           type="button"
                           onClick={() => deleteSet(ex.id, si)}
-                          className="p-0.5 text-[#FF5722]/60 hover:text-[#FF5722]"
+                          className="p-0.5 text-[var(--accent-tint-fg)] hover:text-[var(--accent-tint-fg)]"
                           aria-label="Delete set"
                         >
                           <X size={12} />
@@ -670,7 +670,7 @@ function LiftTracker({
                 onClick={() => setGroupFilter(mg)}
                 className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
                   groupFilter === mg
-                    ? "bg-[#FF5722]/20 border-[#FF5722] text-[#FF5722]"
+                    ? "bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-tint-fg)]"
                     : `border-[var(--divider)] ${mutedTextCls}`
                 }`}
               >
@@ -922,7 +922,7 @@ function CardioTracker({
             <p className={`text-[11px] font-semibold uppercase tracking-wider ${mutedTextCls}`}>
               Effort (RPE)
             </p>
-            <span className="text-xs font-bold text-[#FF5722] tabular-nums">
+            <span className="text-xs font-bold text-[var(--accent-tint-fg)] tabular-nums">
               {cardio.effort ? `${cardio.effort} / 10` : "Optional"}
             </span>
           </div>
@@ -934,7 +934,7 @@ function CardioTracker({
                 onClick={() => onChange({ ...cardio, effort: cardio.effort === n ? undefined : n })}
                 className={`py-1.5 rounded-lg text-[11px] font-bold tabular-nums border transition-colors ${
                   cardio.effort === n
-                    ? "bg-[#FF5722] border-[#FF5722] text-white"
+                    ? "bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white"
                     : `border-[var(--divider)] ${mutedTextCls}`
                 }`}
               >
@@ -1084,7 +1084,7 @@ function StretchTracker({
               <button
                 type="button"
                 onClick={() => removeStretch(st.id)}
-                className="p-1 text-[#FF5722]/70 hover:text-[#FF5722]"
+                className="p-1 text-[var(--accent-tint-fg)] hover:text-[var(--accent-tint-fg)]"
                 aria-label="Remove stretch"
               >
                 <Trash2 size={15} />
@@ -1849,7 +1849,7 @@ export function ActiveWorkoutOverlay({
 
           {restState.endTs !== null ? (
             <div className="flex items-center gap-1.5">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FF5722]/20 border border-[#FF5722]/45 text-[#FF5722]">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--accent-tint)] border border-[var(--accent-primary)]/30 text-[var(--accent-tint-fg)]">
                 <Timer size={13} />
                 <span className="font-mono font-bold text-sm leading-none tabular-nums">
                   Rest {fmtT(restRemainingSec)}
@@ -1865,7 +1865,7 @@ export function ActiveWorkoutOverlay({
               <button
                 type="button"
                 onClick={skipRestTimer}
-                className="px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-[#FF5722]/15 text-[#FF5722] active:scale-95 transition-transform"
+                className="px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-[var(--accent-tint)] text-[var(--accent-tint-fg)] active:scale-95 transition-transform"
               >
                 Skip
               </button>
@@ -1920,7 +1920,7 @@ export function ActiveWorkoutOverlay({
         {restState.endTs !== null && (
           <div className="absolute left-0 right-0 bottom-0 h-[3px] bg-[#26303D]">
             <div
-              className="h-full bg-[#FF5722] transition-[width] duration-200 ease-linear"
+              className="h-full bg-[var(--accent-primary)] transition-[width] duration-200 ease-linear"
               style={{ width: `${restProgressPct}%` }}
             />
           </div>
@@ -1983,7 +1983,7 @@ export function ActiveWorkoutOverlay({
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9AA5B1]">
                 Calories Burned
               </p>
-              <p className="text-sm font-bold tabular-nums text-[#E67E5A]">
+              <p className="text-sm font-bold tabular-nums text-[#5B8DEF]">
                 {activeWorkout.caloriesManual && activeWorkout.caloriesBurned !== undefined
                   ? `${activeWorkout.caloriesBurned} kcal (manual)`
                   : `Est. ~${liveEstimatedCalories} kcal`}
@@ -2100,7 +2100,7 @@ export function ActiveWorkoutOverlay({
         <button
           type="button"
           onClick={onComplete}
-          className="w-full py-3.5 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white font-bold text-base transition-all duration-200 active:scale-[0.98]"
+          className="w-full py-3.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white font-bold text-base transition-all duration-200 active:scale-[0.98]"
         >
           Finish Workout
         </button>
@@ -2109,7 +2109,7 @@ export function ActiveWorkoutOverlay({
             <button
               type="button"
               onClick={onCancel}
-              className="flex-1 py-2.5 rounded-full font-bold text-sm bg-[#FF5722]/20 text-[#FF5722] active:scale-[0.98]"
+              className="flex-1 py-2.5 rounded-full font-bold text-sm bg-[var(--accent-tint)] text-[var(--accent-tint-fg)] active:scale-[0.98]"
             >
               Discard Session
             </button>
@@ -2403,7 +2403,7 @@ export function PastWorkoutModal({
                     }
                   }}
                   placeholder="45"
-                  className="w-20 rounded-lg px-2.5 py-1.5 text-sm font-bold text-center tabular-nums outline-none border bg-white text-[#1C2421] border-[#D6CEC2] focus:border-[#76ABAE] dark:bg-[#141A22] dark:text-[#F3F4F6] dark:border-white/15 caret-[#FF5722] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  className="w-20 rounded-lg px-2.5 py-1.5 text-sm font-bold text-center tabular-nums outline-none border bg-white text-[#1C2421] border-[#D6CEC2] focus:border-[#76ABAE] dark:bg-[#141A22] dark:text-[#F3F4F6] dark:border-white/15 caret-[var(--accent-primary)] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
                 <span className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1]">min</span>
               </div>
@@ -2430,7 +2430,7 @@ export function PastWorkoutModal({
               ))}
             </div>
             {!isValidDuration && (
-              <p className="text-[11px] font-semibold text-[#FF5722]">
+              <p className="text-[11px] font-semibold text-[var(--accent-tint-fg)]">
                 End time must be after start time
               </p>
             )}
@@ -2500,7 +2500,7 @@ export function PastWorkoutModal({
                         </div>
                       ) : confirmDeleteTplId === tpl.id ? (
                         <div className="flex items-center justify-between gap-2 flex-1">
-                          <span className="text-[11px] font-semibold text-[#FF5722]">
+                          <span className="text-[11px] font-semibold text-[var(--accent-tint-fg)]">
                             Delete &ldquo;{tpl.name}&rdquo;?
                           </span>
                           <div className="flex gap-1.5">
@@ -2518,7 +2518,7 @@ export function PastWorkoutModal({
                                 if (selectedTemplateId === tpl.id) setSelectedTemplateId("");
                                 setConfirmDeleteTplId(null);
                               }}
-                              className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#FF5722] text-white"
+                              className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-primary)] text-white"
                             >
                               Delete
                             </button>
@@ -2551,7 +2551,7 @@ export function PastWorkoutModal({
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteTplId(tpl.id)}
-                                className="text-[11px] font-semibold text-[#FF5722] hover:underline"
+                                className="text-[11px] font-semibold text-[var(--accent-tint-fg)] hover:underline"
                               >
                                 Delete
                               </button>
@@ -2625,7 +2625,7 @@ export function PastWorkoutModal({
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                 Calories Burned
               </p>
-              <p className="text-sm font-bold tabular-nums text-[#E67E5A]">
+              <p className="text-sm font-bold tabular-nums text-[#5B8DEF]">
                 {caloriesManual && manualCaloriesInput.trim() !== ""
                   ? `${manualCaloriesInput} kcal (manual)`
                   : `Est. ~${estimatedCalories} kcal`}
@@ -2699,7 +2699,7 @@ export function PastWorkoutModal({
               type="button"
               disabled={!isValidDuration}
               onClick={handleSave}
-              className="flex-1 py-3 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-40 transition-all active:scale-[0.98]"
+              className="flex-1 py-3 rounded-full font-bold text-sm text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40 transition-all active:scale-[0.98]"
             >
               {isEditing ? "Save Changes" : "Save Past Workout"}
             </button>
@@ -2723,13 +2723,13 @@ export function PastWorkoutModal({
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteWorkout(true)}
-                  className="w-full py-2 rounded-full text-xs font-semibold border border-[#FF5722]/35 text-[#FF5722] hover:bg-[#FF5722]/10 transition-colors"
+                  className="w-full py-2 rounded-full text-xs font-semibold border border-[var(--accent-primary)]/30 text-[var(--accent-tint-fg)] hover:bg-[var(--accent-tint)] transition-colors"
                 >
                   Delete Workout
                 </button>
               ) : (
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-center text-[#FF5722]">
+                  <p className="text-xs font-semibold text-center text-[var(--accent-tint-fg)]">
                     Delete this workout? This cannot be undone.
                   </p>
                   <div className="flex gap-2">
@@ -2746,7 +2746,7 @@ export function PastWorkoutModal({
                         onDelete(editingWorkout.id);
                         onClose();
                       }}
-                      className="flex-1 py-2 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white"
+                      className="flex-1 py-2 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white"
                     >
                       Confirm Delete
                     </button>

@@ -118,7 +118,7 @@ export function TimeBlockPopover({
               onConfirm(customTime, durationMin);
               onClose();
             }}
-            className="w-full py-2.5 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white text-xs font-bold"
+            className="w-full py-2.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white text-xs font-bold"
           >
             Place on Schedule
           </button>

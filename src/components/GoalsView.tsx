@@ -32,7 +32,6 @@ import {
   getGoalHabitStreak,
   getGoalWindowStats,
 } from "../lib/insightsEngine";
-import { CompassStarLogo } from "./CompassStarLogo";
 import { GoalsInsightsView } from "./GoalsInsightsView";
 
 type GoalsSubTab = "goals" | "insights";
@@ -160,7 +159,7 @@ export function GoalsView({
     }
     return { synced: false, label: "" };
   };
-  const [subTab, setSubTab] = useState<GoalsSubTab>("goals");
+  const [subTab] = useState<GoalsSubTab>("goals");
   const [selectedGroupId, setSelectedGroupId] = useState<string>("all");
   const [onlyScheduledToday, setOnlyScheduledToday] = useState(false);
   const [expandedHeatmaps, setExpandedHeatmaps] = useState<Record<string, boolean>>({});
@@ -248,43 +247,11 @@ export function GoalsView({
         )}
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Segmented Sub-Tab Switcher */}
-          <div className="inline-flex rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
-            <button
-              type="button"
-              onClick={() => setSubTab("goals")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 active:scale-[0.97] ${
-                subTab === "goals"
-                  ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
-                  : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
-              }`}
-            >
-              <Target size={13} strokeWidth={1.8} className={subTab === "goals" ? "text-[#D99B43]" : ""} />
-              Goals
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab("insights")}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-150 active:scale-[0.97] ${
-                subTab === "insights"
-                  ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
-                  : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
-              }`}
-            >
-              <CompassStarLogo
-                variant="outline"
-                size={13}
-                strokeWidth={1.8}
-                className={subTab === "insights" ? "text-[#76ABAE]" : ""}
-              />
-              Insights
-            </button>
-          </div>
-
+          {/* Direct Goals view (Insights lives solely in the Insights tab) */}
           <button
             type="button"
             onClick={() => onModal("goal")}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white text-xs font-bold transition-all duration-150 active:scale-[0.97]"
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white text-xs font-bold transition-all duration-150 active:scale-[0.97]"
           >
             <Plus size={14} /> New Goal
           </button>
@@ -353,7 +320,7 @@ export function GoalsView({
               Longest Active Streak
             </p>
             <div className="flex items-center gap-1.5 mt-0.5">
-              <Flame size={15} className="text-[#FF5722]" />
+              <Flame size={15} className="text-[var(--accent-tint-fg)]" />
               <p className="text-lg font-bold tabular-nums text-[#303841] dark:text-[#EFE8DD]">
                 {longestActiveStreak} {longestActiveStreak === 1 ? "day" : "days"}
               </p>
@@ -443,7 +410,7 @@ export function GoalsView({
                 onClick={() => setOnlyScheduledToday(v => !v)}
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
                   onlyScheduledToday
-                    ? "bg-[#FF5722]/15 border-[#FF5722] text-[#FF5722]"
+                    ? "bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-tint-fg)]"
                     : "bg-[#F7F3EC] dark:bg-[#26303D] border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
                 }`}
               >
@@ -479,7 +446,7 @@ export function GoalsView({
                     setOnlyScheduledToday(false);
                   }
                 }}
-                className="px-5 py-2.5 rounded-full font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19] text-white transition-all active:scale-[0.98]"
+                className="px-5 py-2.5 rounded-full font-bold text-sm bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white transition-all active:scale-[0.98]"
               >
                 {calGoals.length === 0 ? "+ Add Goal" : "Reset Filters"}
               </button>
@@ -523,7 +490,7 @@ export function GoalsView({
                             <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-0.5">
                               {prog.summary}
                               {due && (
-                                <span className={due.overdue ? " text-[#FF5722] font-semibold" : ""}>
+                                <span className={due.overdue ? " text-[var(--accent-tint-fg)] font-semibold" : ""}>
                                   {" "}
                                   · {due.text}
                                 </span>
@@ -747,12 +714,12 @@ export function GoalsView({
                                   : `${flexProg.completed}/${flexProg.target} this week`}
                               </span>
                               <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] tabular-nums">
-                                <Flame size={10} className="text-[#FF5722]" /> {streak} wk streak
+                                <Flame size={10} className="text-[var(--accent-tint-fg)]" /> {streak} wk streak
                               </span>
                             </>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] tabular-nums">
-                              <Flame size={10} className="text-[#FF5722]" /> {streak}d · {weekStats.completed}/
+                              <Flame size={10} className="text-[var(--accent-tint-fg)]" /> {streak}d · {weekStats.completed}/
                               {weekStats.scheduled} wk
                             </span>
                           )}
@@ -769,7 +736,7 @@ export function GoalsView({
                               onStartFocus({ kind: "goal", id: goal.id, title: goal.title });
                             }}
                             title={`Focus on ${goal.title}`}
-                            className="w-8 h-8 rounded-full flex items-center justify-center bg-[#FF5722]/12 text-[#FF5722] hover:bg-[#FF5722]/22"
+                            className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--accent-tint)] text-[var(--accent-tint-fg)] hover:bg-[var(--accent-tint)]"
                           >
                             <Timer size={13} />
                           </button>

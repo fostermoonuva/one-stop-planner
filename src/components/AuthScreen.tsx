@@ -4,7 +4,7 @@ import { CompassStarLogo } from "./CompassStarLogo";
 type Mode = "signin" | "signup";
 
 const authInputCls =
-  "w-full rounded-xl px-4 py-3 text-[#303841] dark:text-[#EFE8DD] placeholder:text-[#5B6570]/65 dark:placeholder:text-[#9AA5B1]/65 text-sm outline-none border border-[rgba(48,56,65,0.12)] dark:border-[rgba(239,232,221,0.10)] bg-[#EFE8DD]/70 dark:bg-[#1B222C] focus:bg-white dark:focus:bg-[#151B23] transition-all duration-200 focus:border-[#76ABAE] dark:focus:border-[#76ABAE] caret-[#FF5722]";
+  "w-full rounded-xl px-4 py-3 text-[#303841] dark:text-[#EFE8DD] placeholder:text-[#5B6570]/65 dark:placeholder:text-[#9AA5B1]/65 text-sm outline-none border border-[rgba(48,56,65,0.12)] dark:border-[rgba(239,232,221,0.10)] bg-[#EFE8DD]/70 dark:bg-[#1B222C] focus:bg-white dark:focus:bg-[#151B23] transition-all duration-200 focus:border-[#76ABAE] dark:focus:border-[#76ABAE] caret-[var(--accent-primary)]";
 
 export function AuthScreen({
   onSignIn,
@@ -107,7 +107,7 @@ export function AuthScreen({
         </div>
 
         {error && (
-          <p className="text-sm rounded-xl px-3 py-2 bg-[#FF5722]/12 text-[#FF5722]">
+          <p className="text-sm rounded-xl px-3 py-2 bg-[var(--accent-tint)] text-[var(--accent-tint-fg)]">
             {error}
           </p>
         )}
@@ -116,7 +116,7 @@ export function AuthScreen({
           type="button"
           disabled={busy}
           onClick={() => void submit()}
-          className="w-full py-3.5 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-60 transition-all active:scale-[0.98]"
+          className="w-full py-3.5 rounded-full font-bold text-sm text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-60 transition-all active:scale-[0.98]"
         >
           {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}
         </button>

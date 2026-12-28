@@ -186,7 +186,7 @@ function getDayWorkload(
   const label =
     level === "light" ? "Light" : level === "moderate" ? "Moderate" : level === "busy" ? "Busy" : null;
   const color =
-    level === "light" ? "#76ABAE" : level === "moderate" ? "#D99B43" : level === "busy" ? "#FF5722" : null;
+    level === "light" ? "#76ABAE" : level === "moderate" ? "#D99B43" : level === "busy" ? "var(--warning)" : null;
 
   return {
     level,
@@ -287,12 +287,11 @@ export function CalendarView({
     setSection(initialSection);
   }, [initialSection]);
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
-  const [layerFilter, setLayerFilter] = useState<"all" | "events" | "goals" | "workouts" | "bills">("all");
   const [upcomingOpen, setUpcomingOpen] = useState(true);
-  const showEventsLayer = layerFilter === "all" || layerFilter === "events";
-  const showGoalsLayer = layerFilter === "all" || layerFilter === "goals";
-  const showWorkoutsLayer = layerFilter === "all" || layerFilter === "workouts";
-  const showBillsLayer = layerFilter === "all" || layerFilter === "bills";
+  const showEventsLayer = true;
+  const showGoalsLayer = true;
+  const showWorkoutsLayer = true;
+  const showBillsLayer = true;
 
   const getGoalsForDate = (d: Date, key: string) => {
     const items: { goal: CalGoal; done: boolean; isMissed: boolean; isFlex: boolean }[] = [];
@@ -607,7 +606,7 @@ export function CalendarView({
       startMin: sM,
       endMin: Math.max(eM, sM + 30),
       type: "workout",
-      color: "#FF5722",
+      color: "#3B6FD8",
       subtitle:
         w.workoutType === "cardio"
           ? w.cardio?.activity || "Cardio"
@@ -749,7 +748,7 @@ export function CalendarView({
                   setSettingsOpen(false);
                   setAddMenuOpen(o => !o);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white text-xs font-bold transition-all duration-150 active:scale-[0.97]"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white text-xs font-bold transition-all duration-150 active:scale-[0.97]"
               >
                 <Plus size={13} /> Add
               </button>
@@ -811,7 +810,7 @@ export function CalendarView({
 
                   <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
                     <span className="flex items-center gap-2 text-xs font-medium text-[#303841] dark:text-[#EFE8DD]">
-                      <Dumbbell size={13} className="text-[#FF5722]" />
+                      <Dumbbell size={13} className="text-[var(--accent-tint-fg)]" />
                       Show workouts in schedule
                     </span>
                     <input
@@ -870,7 +869,7 @@ export function CalendarView({
                     </div>
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="flex items-center gap-1.5 text-[#303841] dark:text-[#EFE8DD]">
-                        <span className="w-2 h-2 rounded-full bg-[#FF5722]" /> Busy
+                        <span className="w-2 h-2 rounded-full bg-[var(--warning)]" /> Busy
                       </span>
                       <span className="text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">&gt; 6 hrs</span>
                     </div>
@@ -919,7 +918,7 @@ export function CalendarView({
                                 <button
                                   type="button"
                                   onClick={() => onDeleteExternalFeed(f.id)}
-                                  className="text-[#5B6570] hover:text-[#FF5722]"
+                                  className="text-[#5B6570] hover:text-[var(--accent-tint-fg)]"
                                   aria-label={`Remove ${f.label}`}
                                 >
                                   <Trash2 size={11} />
@@ -945,7 +944,7 @@ export function CalendarView({
                         className="w-full rounded-lg px-2.5 py-1.5 text-[11px] outline-none border border-[var(--divider)] bg-[#EFE8DD] dark:bg-[#1B222C] text-[#303841] dark:text-[#EFE8DD]"
                       />
                       <div className="flex items-center gap-1.5">
-                        {["#4D6D82", "#76ABAE", "#7B6D8D", "#D99B43", "#E67E5A"].map(c => (
+                        {["#4D6D82", "#76ABAE", "#7B6D8D", "#D99B43", "#5B8DEF"].map(c => (
                           <button
                             key={c}
                             type="button"
@@ -1019,7 +1018,7 @@ export function CalendarView({
             {[
               ["Light", "#76ABAE"],
               ["Moderate", "#D99B43"],
-              ["Busy", "#FF5722"],
+              ["Busy", "var(--warning)"],
             ].map(([label, color]) => (
               <div key={label} className="flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
@@ -1047,37 +1046,9 @@ export function CalendarView({
         </div>
       </div>
 
-      {/* ═══ UNIFIED LAYER FILTER CHIPS ═══ */}
-      <div className="px-4 md:px-2 pb-2.5 flex-shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--divider)]">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              ["all", "All"],
-              ["events", "Events & Tasks"],
-              ["goals", "Goals"],
-              ["workouts", "Workouts"],
-              ["bills", "Bills"],
-            ] as const
-          ).map(([id, lbl]) => {
-            const active = layerFilter === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setLayerFilter(id)}
-                className={`px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                  active
-                    ? "bg-[#76ABAE]/20 border-[#76ABAE] text-[#76ABAE]"
-                    : "bg-[#F7F3EC] dark:bg-[#26303D] border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
-                }`}
-              >
-                {lbl}
-              </button>
-            );
-          })}
-        </div>
-
-        {viewMode === "month" && (
+      {/* ═══ MONTH-ONLY UPCOMING TOGGLE ═══ */}
+      {viewMode === "month" && (
+        <div className="px-4 md:px-2 pb-2.5 flex-shrink-0 flex items-center justify-end border-b border-[var(--divider)]">
           <button
             type="button"
             onClick={() => setUpcomingOpen(o => !o)}
@@ -1086,8 +1057,8 @@ export function CalendarView({
             {upcomingOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
             {upcomingOpen ? "Hide Upcoming" : "Show Upcoming"}
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* ═══ MAIN VIEW BODY ═══ */}
       <div
@@ -1124,9 +1095,10 @@ export function CalendarView({
                   const dayEvList = showEventsLayer ? (monthEventsByDay.get(dayKey) ?? []) : [];
                   const dayAllDayEv = dayEvList.filter(ev => ev.allDay || !ev.startTime);
                   const dayTimedCount = dayEvList.length - dayAllDayEv.length;
-                  const dayWorkoutsList = showWorkoutsLayer ? calWorkouts.filter(w => w.date === dayKey) : [];
-                  const dayGoalsList = showGoalsLayer ? getGoalsForDate(d, dayKey) : [];
-                  const dayBillsList = showBillsLayer ? getBillsForDate(d) : [];
+                  // Month View shows strictly Events (incl. optional US Holidays) & Tasks
+                  const dayWorkoutsList: CalWorkout[] = [];
+                  const dayGoalsList: ReturnType<typeof getGoalsForDate> = [];
+                  const dayBillsList: ReturnType<typeof getBillsForDate> = [];
                   const isSel = dayKey === dKey(selectedDate);
                   const isTod = isToday(d);
                   const info = getDayWorkload(d, calEvents, calTasks, monthEventsByDay.get(dayKey) ?? []);
@@ -1139,7 +1111,7 @@ export function CalendarView({
                       className={[
                         "relative min-h-[82px] md:min-h-[108px] lg:min-h-[126px] p-1.5 flex flex-col items-stretch justify-start border-r border-b border-[var(--divider)] transition-all duration-150 active:scale-[0.98] hover:bg-[#F7F3EC] dark:hover:bg-[#26303D] text-left",
                         isTod ? "bg-[#76ABAE]/12" : "",
-                        isSel && !isTod ? "ring-1 ring-inset ring-[#FF5722]/75" : "",
+                        isSel && !isTod ? "ring-1 ring-inset ring-[#3B6FD8]/75" : "",
                         isSel && isTod ? "ring-1 ring-inset ring-[#76ABAE]" : "",
                       ].join(" ")}
                     >
@@ -1157,7 +1129,7 @@ export function CalendarView({
                             isTod
                               ? "px-1.5 py-0.5 rounded-full bg-[#76ABAE] text-white font-bold"
                               : isSel
-                              ? "font-bold text-[#FF5722]"
+                              ? "font-bold text-[var(--accent-tint-fg)]"
                               : isPast
                               ? "text-[#5B6570]/55 dark:text-[#9AA5B1]/55"
                               : "font-medium text-[#303841] dark:text-[#EFE8DD]",
@@ -1185,7 +1157,7 @@ export function CalendarView({
                             status === "paid"
                               ? "rgba(118,171,174,0.18)"
                               : status === "overdue"
-                              ? "rgba(230,126,90,0.20)"
+                              ? "rgba(91, 141, 239,0.20)"
                               : status === "open_cycle"
                               ? "rgba(91,101,112,0.12)"
                               : "rgba(217,155,67,0.20)";
@@ -1193,7 +1165,7 @@ export function CalendarView({
                             status === "paid"
                               ? "#76ABAE"
                               : status === "overdue"
-                              ? "#E67E5A"
+                              ? "#5B8DEF"
                               : status === "open_cycle"
                               ? "#5B6570"
                               : "#D99B43";
@@ -1227,7 +1199,7 @@ export function CalendarView({
                               e.stopPropagation();
                               onOpenDetail("workout", w.id);
                             }}
-                            className="w-full inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded leading-tight truncate bg-[#FF5722]/15 text-[#FF5722]"
+                            className="w-full inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded leading-tight truncate bg-[var(--accent-tint)] text-[var(--accent-tint-fg)]"
                           >
                             <Dumbbell size={8} className="flex-shrink-0" />
                             <span className="truncate">{w.name}</span>
@@ -1247,9 +1219,9 @@ export function CalendarView({
                               backgroundColor: done
                                 ? "rgba(123,109,141,0.22)"
                                 : isMissed
-                                ? "rgba(230,126,90,0.16)"
+                                ? "rgba(91, 141, 239,0.16)"
                                 : "rgba(123,109,141,0.10)",
-                              color: done ? "#7B6D8D" : isMissed ? "#E67E5A" : "#7B6D8D",
+                              color: done ? "#7B6D8D" : isMissed ? "#5B8DEF" : "#7B6D8D",
                             }}
                           >
                             <Target size={8} className="flex-shrink-0" />
@@ -1339,9 +1311,10 @@ export function CalendarView({
                       .filter(t => taskApplies(t, day))
                       .sort((a, b) => Number(a.done) - Number(b.done) || t2m(a.dueTime) - t2m(b.dueTime))
                   : [];
-                const workouts = showWorkouts && showWorkoutsLayer ? calWorkouts.filter(w => w.date === key) : [];
-                const weekDayGoals = showGoalsLayer ? getGoalsForDate(day, key) : [];
-                const weekDayBills = showBillsLayer ? getBillsForDate(day) : [];
+                // Week View shows strictly Events (incl. optional US Holidays) & Tasks
+                const workouts: CalWorkout[] = [];
+                const weekDayGoals: ReturnType<typeof getGoalsForDate> = [];
+                const weekDayBills: ReturnType<typeof getBillsForDate> = [];
                 const totalCount =
                   allDayEvs.length +
                   timedEvs.length +
@@ -1357,7 +1330,7 @@ export function CalendarView({
                     className={[
                       "min-w-0 p-3.5 lg:p-3 flex flex-col gap-2.5 cursor-pointer transition-colors hover:bg-[#F7F3EC]/65 dark:hover:bg-[#26303D]/55 lg:min-h-[380px]",
                       isTod ? "bg-[#76ABAE]/8" : "",
-                      isSel && !isTod ? "bg-[#FF5722]/[0.04]" : "",
+                      isSel && !isTod ? "bg-[var(--accent-primary)]/[0.04]" : "",
                     ].join(" ")}
                   >
                     {/* Day header */}
@@ -1372,7 +1345,7 @@ export function CalendarView({
                             isTod
                               ? "bg-[#76ABAE] text-white"
                               : isSel
-                              ? "bg-[#FF5722]/15 text-[#FF5722] border border-[#FF5722]/40"
+                              ? "bg-[var(--accent-tint)] text-[var(--accent-tint-fg)] border border-[var(--accent-primary)]/30"
                               : "text-[#303841] dark:text-[#EFE8DD]",
                           ].join(" ")}
                         >
@@ -1406,7 +1379,7 @@ export function CalendarView({
                             status === "paid"
                               ? "#76ABAE"
                               : status === "overdue"
-                              ? "#E67E5A"
+                              ? "#5B8DEF"
                               : status === "open_cycle"
                               ? "#5B6570"
                               : "#D99B43";
@@ -1414,7 +1387,7 @@ export function CalendarView({
                             status === "paid"
                               ? "rgba(118,171,174,0.16)"
                               : status === "overdue"
-                              ? "rgba(230,126,90,0.18)"
+                              ? "rgba(91, 141, 239,0.18)"
                               : status === "open_cycle"
                               ? "transparent"
                               : "rgba(217,155,67,0.18)";
@@ -1422,7 +1395,7 @@ export function CalendarView({
                             status === "paid"
                               ? "rgba(118,171,174,0.40)"
                               : status === "overdue"
-                              ? "rgba(230,126,90,0.45)"
+                              ? "rgba(91, 141, 239,0.45)"
                               : status === "open_cycle"
                               ? "rgba(91,101,112,0.35)"
                               : "rgba(217,155,67,0.45)";
@@ -1466,14 +1439,14 @@ export function CalendarView({
                               backgroundColor: done
                                 ? "rgba(123,109,141,0.20)"
                                 : isMissed
-                                ? "rgba(230,126,90,0.14)"
+                                ? "rgba(91, 141, 239,0.14)"
                                 : "rgba(123,109,141,0.08)",
                               borderColor: done
                                 ? "rgba(123,109,141,0.45)"
                                 : isMissed
-                                ? "rgba(230,126,90,0.40)"
+                                ? "rgba(91, 141, 239,0.40)"
                                 : "rgba(123,109,141,0.30)",
-                              color: done ? "#7B6D8D" : isMissed ? "#E67E5A" : "#7B6D8D",
+                              color: done ? "#7B6D8D" : isMissed ? "#5B8DEF" : "#7B6D8D",
                             }}
                           >
                             {done ? (
@@ -1593,9 +1566,9 @@ export function CalendarView({
                               e.stopPropagation();
                               onOpenDetail("workout", w.id);
                             }}
-                            className="w-full text-left px-2.5 py-1.5 rounded-xl bg-[#FF5722]/10 border border-[#FF5722]/25 hover:border-[#FF5722] transition-colors min-w-0"
+                            className="w-full text-left px-2.5 py-1.5 rounded-xl bg-[var(--accent-tint)] border border-[var(--accent-primary)]/30 hover:border-[var(--accent-primary)] transition-colors min-w-0"
                           >
-                            <p className="text-[10px] font-semibold text-[#FF5722] tabular-nums">
+                            <p className="text-[10px] font-semibold text-[var(--accent-tint-fg)] tabular-nums">
                               {w.startTime ? m2d(t2m(w.startTime)) : "Workout"}
                             </p>
                             <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] truncate">
@@ -1634,7 +1607,7 @@ export function CalendarView({
                       onClick={() => onOpenHealth?.()}
                       className="inline-flex items-center gap-1.5 hover:text-[#303841] dark:hover:text-[#EFE8DD] transition-colors"
                     >
-                      <span className="font-semibold text-[#E67E5A]">Meals:</span>
+                      <span className="font-semibold text-[#5B8DEF]">Meals:</span>
                       <span>
                         {dayNut.totalConsumedCalories.toLocaleString()} kcal · {Math.round(dayNut.protein)}g P
                       </span>
@@ -1646,7 +1619,7 @@ export function CalendarView({
                       onClick={() => onOpenDetail("workout", dayWos[0].id)}
                       className="inline-flex items-center gap-1.5 hover:text-[#303841] dark:hover:text-[#EFE8DD] transition-colors"
                     >
-                      <span className="font-semibold text-[#FF5722]">Workout:</span>
+                      <span className="font-semibold text-[var(--accent-tint-fg)]">Workout:</span>
                       <span>{dayWos[0].name}</span>
                     </button>
                   )}
@@ -1728,7 +1701,7 @@ export function CalendarView({
                       status === "paid"
                         ? "#76ABAE"
                         : status === "overdue"
-                        ? "#E67E5A"
+                        ? "#5B8DEF"
                         : status === "open_cycle"
                         ? "#5B6570"
                         : "#D99B43";
@@ -1736,7 +1709,7 @@ export function CalendarView({
                       status === "paid"
                         ? "rgba(118,171,174,0.16)"
                         : status === "overdue"
-                        ? "rgba(230,126,90,0.18)"
+                        ? "rgba(91, 141, 239,0.18)"
                         : status === "open_cycle"
                         ? "transparent"
                         : "rgba(217,155,67,0.18)";
@@ -1744,7 +1717,7 @@ export function CalendarView({
                       status === "paid"
                         ? "rgba(118,171,174,0.45)"
                         : status === "overdue"
-                        ? "rgba(230,126,90,0.45)"
+                        ? "rgba(91, 141, 239,0.45)"
                         : status === "open_cycle"
                         ? "rgba(91,101,112,0.35)"
                         : "rgba(217,155,67,0.45)";
@@ -1784,14 +1757,14 @@ export function CalendarView({
                         backgroundColor: done
                           ? "rgba(123,109,141,0.22)"
                           : isMissed
-                          ? "rgba(230,126,90,0.14)"
+                          ? "rgba(91, 141, 239,0.14)"
                           : "rgba(123,109,141,0.08)",
                         borderColor: done
                           ? "rgba(123,109,141,0.50)"
                           : isMissed
-                          ? "rgba(230,126,90,0.40)"
+                          ? "rgba(91, 141, 239,0.40)"
                           : "rgba(123,109,141,0.32)",
-                        color: done ? "#7B6D8D" : isMissed ? "#E67E5A" : "#7B6D8D",
+                        color: done ? "#7B6D8D" : isMissed ? "#5B8DEF" : "#7B6D8D",
                       }}
                     >
                       {done ? <Check size={12} /> : <Target size={12} />}
@@ -1808,7 +1781,7 @@ export function CalendarView({
                       key={`day-uwo-${w.id}`}
                       type="button"
                       onClick={() => onOpenDetail("workout", w.id)}
-                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-bold bg-[#FF5722]/14 border-[#FF5722]/35 text-[#FF5722] transition-all active:scale-[0.98]"
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-bold bg-[var(--accent-tint)] border-[var(--accent-primary)]/30 text-[var(--accent-tint-fg)] transition-all active:scale-[0.98]"
                     >
                       <Dumbbell size={12} />
                       {w.name}
@@ -1927,7 +1900,7 @@ export function CalendarView({
                               onStartFocus({ kind: "task", id: t.id, title: t.title });
                             }}
                             title="Start Focus Timer"
-                            className="w-7 h-7 rounded-full flex items-center justify-center bg-[#FF5722]/12 text-[#FF5722] hover:bg-[#FF5722]/22 flex-shrink-0"
+                            className="w-7 h-7 rounded-full flex items-center justify-center bg-[var(--accent-tint)] text-[var(--accent-tint-fg)] hover:bg-[var(--accent-tint)] flex-shrink-0"
                           >
                             <Timer size={12} />
                           </button>
@@ -1972,6 +1945,196 @@ export function CalendarView({
                 </div>
               </div>
             </section>
+
+            {/* ── Calm Day Log Section (Goals, Workouts, Food Logs, Income & Expenses) ── */}
+            {(() => {
+              const dk = dKey(selectedDate);
+              const dayMealsList = calMeals.filter(m => m.date === dk);
+              const dayNut = getDailyNutritionTotals(dk, calMeals, alcoholLogs);
+              const dayTxs = budgetTransactions.filter(t => t.date === dk);
+              const dayGoalsList = getGoalsForDate(selectedDate, dk);
+              const dayWosList = calWorkouts.filter(w => w.date === dk);
+              const dayBillsList = getBillsForDate(selectedDate);
+
+              const hasDayLog =
+                dayGoalsList.length > 0 ||
+                dayWosList.length > 0 ||
+                dayNut.totalConsumedCalories > 0 ||
+                dayMealsList.length > 0 ||
+                dayTxs.length > 0 ||
+                dayBillsList.length > 0;
+
+              if (!hasDayLog) return null;
+
+              return (
+                <section className="pt-5 border-t border-[var(--divider)] space-y-5">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
+                    Day Log
+                  </p>
+
+                  {/* 1. Goals */}
+                  {dayGoalsList.length > 0 && (
+                    <div className="space-y-2 pb-4 border-b border-[var(--divider)]">
+                      <p className="text-xs font-semibold text-[#7B6D8D]">Goals</p>
+                      <div className="divide-y divide-[var(--divider)]">
+                        {dayGoalsList.map(({ goal, done }) => {
+                          const c = gColor(groups, goal.groupId);
+                          return (
+                            <button
+                              key={`dl-g-${goal.id}`}
+                              type="button"
+                              onClick={() => onToggleGoalLog?.(goal.id, selectedDate)}
+                              className="w-full py-2 flex items-center gap-3 text-left hover:opacity-90 transition-opacity"
+                            >
+                              <span
+                                className="w-5 h-5 rounded-full flex items-center justify-center border flex-shrink-0"
+                                style={{
+                                  backgroundColor: done ? c : "transparent",
+                                  borderColor: c,
+                                }}
+                              >
+                                {done && <Check size={11} className="text-white" strokeWidth={2.5} />}
+                              </span>
+                              <span
+                                className={`text-sm font-medium flex-1 min-w-0 ${
+                                  done ? "line-through text-[#5B6570] dark:text-[#9AA5B1]" : "text-[#303841] dark:text-[#EFE8DD]"
+                                }`}
+                              >
+                                {goal.title}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2. Workouts */}
+                  {dayWosList.length > 0 && (
+                    <div className="space-y-2 pb-4 border-b border-[var(--divider)]">
+                      <p className="text-xs font-semibold text-[var(--accent-tint-fg)]">Workouts</p>
+                      <div className="divide-y divide-[var(--divider)]">
+                        {dayWosList.map(w => (
+                          <button
+                            key={`dl-w-${w.id}`}
+                            type="button"
+                            onClick={() => onOpenDetail("workout", w.id)}
+                            className="w-full py-2 flex items-center justify-between gap-3 text-left hover:opacity-90 transition-opacity"
+                          >
+                            <span className="inline-flex items-center gap-2 text-sm font-medium text-[#303841] dark:text-[#EFE8DD]">
+                              <Dumbbell size={14} className="text-[var(--accent-tint-fg)] flex-shrink-0" />
+                              {w.name}
+                            </span>
+                            {w.startTime && (
+                              <span className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                                {m2d(t2m(w.startTime))}
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 3. Food Logs */}
+                  {(dayNut.totalConsumedCalories > 0 || dayMealsList.length > 0) && (
+                    <div className="space-y-2 pb-4 border-b border-[var(--divider)]">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-[#5B8DEF]">Food Logs</p>
+                        <button
+                          type="button"
+                          onClick={() => onOpenHealth?.()}
+                          className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1] tabular-nums hover:text-[#303841] dark:hover:text-[#EFE8DD]"
+                        >
+                          {dayNut.totalConsumedCalories.toLocaleString()} kcal · {Math.round(dayNut.protein)}P / {Math.round(dayNut.carbs)}C / {Math.round(dayNut.fat)}F
+                        </button>
+                      </div>
+                      <div className="divide-y divide-[var(--divider)]">
+                        {dayMealsList.map(m => (
+                          <button
+                            key={`dl-m-${m.id}`}
+                            type="button"
+                            onClick={() => onOpenDetail("meal", m.id)}
+                            className="w-full py-2 flex items-center justify-between gap-3 text-left hover:opacity-90 transition-opacity"
+                          >
+                            <span className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] whitespace-normal break-words">
+                              {m.name}
+                            </span>
+                            <span className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums flex-shrink-0">
+                              {m.calories} kcal · {Math.round(m.protein)}g P
+                            </span>
+                          </button>
+                        ))}
+                        {dayNut.alcoholCalories > 0 && (
+                          <div className="py-2 flex items-center justify-between gap-3 text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
+                            <span>Alcohol (standalone)</span>
+                            <span>{dayNut.alcoholCalories} kcal</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 4. Income, Expenses & Credit Card Due Dates */}
+                  {(dayTxs.length > 0 || dayBillsList.length > 0) && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-[#76ABAE]">Income &amp; Expenses</p>
+                        {onOpenBudget && (
+                          <button
+                            type="button"
+                            onClick={onOpenBudget}
+                            className="text-xs font-medium text-[#76ABAE] hover:underline"
+                          >
+                            Open Budget
+                          </button>
+                        )}
+                      </div>
+                      <div className="divide-y divide-[var(--divider)]">
+                        {dayTxs.map(t => {
+                          const isIncome = t.type === "income";
+                          return (
+                            <button
+                              key={`dl-tx-${t.id}`}
+                              type="button"
+                              onClick={() => onOpenBudget?.()}
+                              className="w-full py-2 flex items-center justify-between gap-3 text-left hover:opacity-90 transition-opacity"
+                            >
+                              <span className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] whitespace-normal break-words">
+                                {t.description || (isIncome ? "Income" : "Expense")}
+                              </span>
+                              <span
+                                className={`text-sm font-semibold tabular-nums flex-shrink-0 ${
+                                  isIncome ? "text-[#76ABAE]" : "text-[var(--accent-tint-fg)]"
+                                }`}
+                              >
+                                {isIncome ? `+${formatUsdExact(t.amount)}` : formatUsdExact(-t.amount)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                        {dayBillsList.map(bill => (
+                          <button
+                            key={`dl-bill-${bill.account.id}-${dk}`}
+                            type="button"
+                            onClick={() => onOpenBudget?.()}
+                            className="w-full py-2 flex items-center justify-between gap-3 text-left hover:opacity-90 transition-opacity"
+                          >
+                            <span className="inline-flex items-center gap-2 text-sm font-medium text-[#303841] dark:text-[#EFE8DD]">
+                              <CreditCard size={14} className="text-[#D99B43] flex-shrink-0" />
+                              {bill.account.name} due
+                            </span>
+                            <span className="text-sm font-semibold tabular-nums text-[#D99B43] flex-shrink-0">
+                              {formatUsdExact(bill.remaining)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              );
+            })()}
           </div>
         )}
       </div>
@@ -2026,8 +2189,8 @@ function DayTimeline({
           className="absolute left-0 right-0 flex items-center z-20 pointer-events-none"
           style={{ top: nowMin }}
         >
-          <span className="w-2.5 h-2.5 rounded-full bg-[#FF5722] flex-shrink-0 ml-[46px]" />
-          <div className="flex-1 h-[1.5px] bg-[#FF5722]" />
+          <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-primary)] flex-shrink-0 ml-[46px]" />
+          <div className="flex-1 h-[1.5px] bg-[var(--accent-primary)]" />
         </div>
       )}
 

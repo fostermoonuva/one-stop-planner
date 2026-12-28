@@ -36,7 +36,7 @@ const DESKTOP_SLIDES: TutorialSlide[] = [
       "Real-time cross-domain connections across all 5 pillars",
       "Keyboard-first speed with automatic Supabase sync",
     ],
-    accent: "#FF5722",
+    accent: "#3B6FD8",
     useLogo: true,
   },
   {
@@ -75,7 +75,7 @@ const DESKTOP_SLIDES: TutorialSlide[] = [
       "Quick Describe meal estimator & online food macro search",
       "Adaptive TDEE loop tailored to your 14-day weight trend",
     ],
-    accent: "#E67E5A",
+    accent: "#5B8DEF",
     Icon: Heart,
   },
   {
@@ -117,7 +117,7 @@ const MOBILE_SLIDES: TutorialSlide[] = [
       "Bottom thumb bar for your 4 core hubs + Quick-Log",
       "Use More ▾ in the top bar for Fitness, Goals, Insights & Settings",
     ],
-    accent: "#FF5722",
+    accent: "#3B6FD8",
     useLogo: true,
   },
   {
@@ -130,7 +130,7 @@ const MOBILE_SLIDES: TutorialSlide[] = [
       "2×3 large tap grid for Meals, Barcodes, Expenses & Workouts",
       "Quick +1 Cup of Water button right on Home and in the sheet",
     ],
-    accent: "#E67E5A",
+    accent: "#5B8DEF",
     Icon: Plus,
   },
   {
@@ -143,7 +143,7 @@ const MOBILE_SLIDES: TutorialSlide[] = [
       "Alert chime, vibration & notification when rest finishes",
       "Quick +30s and Skip buttons right in the sticky header",
     ],
-    accent: "#FF5722",
+    accent: "#3B6FD8",
     Icon: Dumbbell,
   },
   {
@@ -358,7 +358,7 @@ export function AppTutorialModal({ onClose, onComplete }: AppTutorialModalProps)
                   setStepIndex(i => Math.min(slides.length - 1, i + 1));
                 }
               }}
-              className="min-h-[42px] px-5 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white inline-flex items-center gap-1.5 active:scale-95 transition-all"
+              className="min-h-[42px] px-5 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white inline-flex items-center gap-1.5 active:scale-95 transition-all"
             >
               {isLast ? "Get Started" : "Next"}
               {!isLast && <ArrowRight size={13} />}

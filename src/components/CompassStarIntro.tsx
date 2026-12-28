@@ -19,7 +19,7 @@ interface PillarIcon {
 }
 
 const PILLARS: PillarIcon[] = [
-  { id: "calendar",  Icon: Calendar, angleDeg: -90, colorClass: "text-[#FF5722]" },
+  { id: "calendar",  Icon: Calendar, angleDeg: -90, colorClass: "text-[var(--accent-tint-fg)]" },
   { id: "fitness",   Icon: Dumbbell, angleDeg: -18, colorClass: "text-[#76ABAE]" },
   { id: "nutrition", Icon: Heart,    angleDeg: 54,  colorClass: "text-[#303841] dark:text-[#4D6D82]" },
   { id: "goals",     Icon: Target,   angleDeg: 126, colorClass: "text-[#D99B43]" },
@@ -218,7 +218,7 @@ export function CompassStarIntro({ onComplete }: CompassStarIntroProps) {
           {(phase === "title" || phase === "exit") && charCount > 0 && (
             <span
               aria-hidden="true"
-              className="inline-block w-[2.5px] h-[0.9em] ml-1 align-middle rounded-full bg-[#FF5722] animate-blink-cursor"
+              className="inline-block w-[2.5px] h-[0.9em] ml-1 align-middle rounded-full bg-[var(--accent-primary)] animate-blink-cursor"
             />
           )}
         </h1>

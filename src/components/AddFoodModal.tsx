@@ -7,6 +7,7 @@ import { CustomTimePicker } from "./ui/CustomTimePicker";
 import type { CalMeal, MealType } from "../app/App";
 import { dKey, nowHHMM, uid } from "../app/App";
 import { generateUuid } from "../lib/plannerStorage";
+import { getDefaultMealTypeByTime } from "../lib/formatters";
 import type { AlcoholLog } from "../lib/nutritionEngine";
 import {
   type FoodItem,
@@ -58,7 +59,7 @@ const SERVING_PRESETS = [0.5, 1, 1.5, 2];
 
 export function AddFoodModal({
   selectedDate,
-  initialMealType = "breakfast",
+  initialMealType,
   calMeals,
   userFoods,
   savedMeals,
@@ -83,7 +84,7 @@ export function AddFoodModal({
   const [qdSaveMeal, setQdSaveMeal] = useState(false);
   const [qdLogAlcohol, setQdLogAlcohol] = useState(true);
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [mealType, setMealType] = useState<MealType>(initialMealType);
+  const [mealType, setMealType] = useState<MealType>(() => initialMealType ?? getDefaultMealTypeByTime());
   const [date, setDate] = useState(dKey(selectedDate));
   const [time, setTime] = useState(nowHHMM());
 
@@ -346,8 +347,8 @@ export function AddFoodModal({
         <div className="px-6 pt-5 pb-3.5 border-b border-[var(--divider)] space-y-3 flex-shrink-0">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[#E67E5A]/15">
-                <Utensils size={15} className="text-[#E67E5A]" />
+              <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[#5B8DEF]/15">
+                <Utensils size={15} className="text-[#5B8DEF]" />
               </span>
               <div>
                 <h3 className="text-base font-bold tracking-tight text-[#303841] dark:text-[#EFE8DD]">
@@ -378,7 +379,7 @@ export function AddFoodModal({
                   onClick={() => setMealType(slot)}
                   className={`py-1.5 rounded-full text-xs font-semibold capitalize border transition-colors ${
                     mealType === slot
-                      ? "bg-[#E67E5A]/20 border-[#E67E5A] text-[#E67E5A]"
+                      ? "bg-[#5B8DEF]/20 border-[#5B8DEF] text-[#5B8DEF]"
                       : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
                   }`}
                 >
@@ -470,7 +471,7 @@ export function AddFoodModal({
                   onClick={() => setServings(p)}
                   className={`px-3 py-1 rounded-full text-xs font-bold tabular-nums border ${
                     servings === p
-                      ? "bg-[#FF5722]/20 border-[#FF5722] text-[#FF5722]"
+                      ? "bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-tint-fg)]"
                       : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
                   }`}
                 >
@@ -511,15 +512,15 @@ export function AddFoodModal({
               return (
                 <div className="sticky bottom-0 px-6 py-3 border-t border-[var(--divider)] bg-[#EFE8DD]/95 dark:bg-[#1B222C]/95 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3 text-xs font-bold tabular-nums">
-                    <span className="text-[#FF5722]">{s.calories} kcal</span>
-                    <span className="text-[#E67E5A]">{s.protein}g P</span>
+                    <span className="text-[var(--accent-tint-fg)]">{s.calories} kcal</span>
+                    <span className="text-[#5B8DEF]">{s.protein}g P</span>
                     <span className="text-[#D99B43]">{s.carbs}g C</span>
                     <span className="text-[#76ABAE]">{s.fat}g F</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => logFoodItem(stagedFood, effMult, Boolean(stagedOnlineSource))}
-                    className="px-5 py-2 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white active:scale-[0.97] transition-all"
+                    className="px-5 py-2 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white active:scale-[0.97] transition-all"
                   >
                     + Add to {mealType}
                   </button>
@@ -741,7 +742,7 @@ export function AddFoodModal({
                       type="button"
                       onClick={() => void handleEstimate()}
                       disabled={qdLoading || qdDesc.trim().length < 2}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white disabled:opacity-45 active:scale-[0.97] transition-all"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white disabled:opacity-45 active:scale-[0.97] transition-all"
                     >
                       {qdLoading ? (
                         <>
@@ -756,7 +757,7 @@ export function AddFoodModal({
                   </div>
 
                   {qdError && (
-                    <div className="rounded-xl p-3 bg-[#FF5722]/10 border border-[#FF5722]/30 text-xs text-[#FF5722]">
+                    <div className="rounded-xl p-3 bg-[var(--accent-tint)] border border-[var(--accent-primary)]/30 text-xs text-[var(--accent-tint-fg)]">
                       {qdError}
                     </div>
                   )}
@@ -856,11 +857,11 @@ export function AddFoodModal({
                     <div className="grid grid-cols-4 gap-2 py-2.5 rounded-xl bg-[#EFE8DD]/70 dark:bg-[#1B222C]/70 px-3 tabular-nums text-center">
                       <div>
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Calories</p>
-                        <p className="text-sm font-bold text-[#FF5722]">{totals.calories}</p>
+                        <p className="text-sm font-bold text-[var(--accent-tint-fg)]">{totals.calories}</p>
                       </div>
                       <div>
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Protein</p>
-                        <p className="text-sm font-bold text-[#E67E5A]">{totals.protein}g</p>
+                        <p className="text-sm font-bold text-[#5B8DEF]">{totals.protein}g</p>
                       </div>
                       <div>
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Carbs</p>
@@ -927,7 +928,7 @@ export function AddFoodModal({
                       type="button"
                       onClick={handleLogEstimated}
                       disabled={checkedItems.length === 0}
-                      className="w-full py-2.5 rounded-full text-sm font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white disabled:opacity-45 active:scale-[0.98] transition-all"
+                      className="w-full py-2.5 rounded-full text-sm font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white disabled:opacity-45 active:scale-[0.98] transition-all"
                     >
                       Log to {slotLabel} ({checkedItems.length} item{checkedItems.length === 1 ? "" : "s"})
                     </button>
@@ -954,7 +955,7 @@ export function AddFoodModal({
                   onClick={() => setScannerOpen(true)}
                   title="Scan Barcode"
                   aria-label="Scan Barcode"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[#FF5722] hover:bg-[#FF5722]/12 active:scale-95 transition-all"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[var(--accent-tint-fg)] hover:bg-[var(--accent-tint)] active:scale-95 transition-all"
                 >
                   <Camera size={16} />
                 </button>
@@ -1038,7 +1039,7 @@ export function AddFoodModal({
                               <button
                                 type="button"
                                 onClick={() => logSavedMeal(meal)}
-                                className="px-3 py-1 rounded-full text-xs font-semibold bg-[#FF5722] text-white active:scale-[0.96] flex-shrink-0"
+                                className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--accent-primary)] text-white active:scale-[0.96] flex-shrink-0"
                               >
                                 + Add
                               </button>
@@ -1070,7 +1071,7 @@ export function AddFoodModal({
                             )}
                           </p>
                           <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-0.5">
-                            {item.servingUnit} · <span className="text-[#FF5722] font-medium">{item.calories} kcal</span> · {item.protein}g P · {item.carbs}g C · {item.fat}g F
+                            {item.servingUnit} · <span className="text-[var(--accent-tint-fg)] font-medium">{item.calories} kcal</span> · {item.protein}g P · {item.carbs}g C · {item.fat}g F
                           </p>
                         </button>
                         <button
@@ -1137,9 +1138,9 @@ export function AddFoodModal({
                   onClick={() => setScannerOpen(true)}
                   title="Scan Barcode"
                   aria-label="Scan Barcode"
-                  className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#FF5722] flex-shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[var(--accent-primary)] flex-shrink-0"
                 >
-                  <Camera size={15} className="text-[#FF5722]" />
+                  <Camera size={15} className="text-[var(--accent-tint-fg)]" />
                   <span className="hidden sm:inline">Scan</span>
                 </button>
               </div>
@@ -1175,8 +1176,8 @@ export function AddFoodModal({
               )}
 
               {!onlineLoading && onlineError && (
-                <div className="p-4 rounded-2xl border border-[#FF5722]/30 bg-[#FF5722]/10 space-y-2 text-xs">
-                  <p className="font-semibold text-[#FF5722]">{onlineError}</p>
+                <div className="p-4 rounded-2xl border border-[var(--accent-primary)]/30 bg-[var(--accent-tint)] space-y-2 text-xs">
+                  <p className="font-semibold text-[var(--accent-tint-fg)]">{onlineError}</p>
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -1228,7 +1229,7 @@ export function AddFoodModal({
                             {parsedOnline.hasExplicitQuantity
                               ? `${parsedOnline.quantity} ${parsedOnline.unit}`
                               : `${item.servingSize} ${item.servingUnit}`}{" "}
-                            · <span className="text-[#FF5722] font-semibold">{pCal} cal</span> · {pPro}P · {pCarb}C · {pFat}F
+                            · <span className="text-[var(--accent-tint-fg)] font-semibold">{pCal} cal</span> · {pPro}P · {pCarb}C · {pFat}F
                           </p>
                         </button>
                         <button
@@ -1304,7 +1305,7 @@ export function AddFoodModal({
                     <button
                       type="button"
                       onClick={() => logFoodItem(item, 1)}
-                      className="px-3 py-1 rounded-full text-xs font-bold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#FF5722] hover:border-[#FF5722] active:scale-[0.96] flex-shrink-0"
+                      className="px-3 py-1 rounded-full text-xs font-bold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[var(--accent-tint-fg)] hover:border-[var(--accent-primary)] active:scale-[0.96] flex-shrink-0"
                     >
                       + 1×
                     </button>
@@ -1325,7 +1326,7 @@ export function AddFoodModal({
                   <button
                     type="button"
                     onClick={() => setTab("custom")}
-                    className="px-4 py-1.5 rounded-full text-xs font-bold bg-[#FF5722] text-white"
+                    className="px-4 py-1.5 rounded-full text-xs font-bold bg-[var(--accent-primary)] text-white"
                   >
                     + Create Custom Food
                   </button>
@@ -1394,7 +1395,7 @@ export function AddFoodModal({
                     <div key={meal.id} className="py-3 flex items-center justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <BookmarkCheck size={13} className="text-[#E67E5A]" />
+                          <BookmarkCheck size={13} className="text-[#5B8DEF]" />
                           <p className="text-sm font-bold text-[#303841] dark:text-[#EFE8DD] truncate">
                             {meal.name}
                           </p>
@@ -1402,14 +1403,14 @@ export function AddFoodModal({
                         <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] truncate mt-0.5">
                           {meal.items.map(i => `${i.servings}× ${i.name}`).join(" + ")}
                         </p>
-                        <p className="text-[11px] font-semibold tabular-nums text-[#FF5722] mt-0.5">
+                        <p className="text-[11px] font-semibold tabular-nums text-[var(--accent-tint-fg)] mt-0.5">
                           {totals.cal} kcal · {totals.pro}P · {totals.carb}C · {totals.fat}F
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => logSavedMeal(meal)}
-                        className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white active:scale-[0.97] flex-shrink-0"
+                        className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white active:scale-[0.97] flex-shrink-0"
                       >
                         + Add Meal
                       </button>
@@ -1462,11 +1463,11 @@ export function AddFoodModal({
 
               <div className="grid grid-cols-4 gap-2">
                 <div>
-                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#FF5722]">Calories</p>
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-tint-fg)]">Calories</p>
                   <input type="number" min={0} value={customCal} onChange={e => setCustomCal(e.target.value)} placeholder="0" className={inputCls} />
                 </div>
                 <div>
-                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#E67E5A]">Protein</p>
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[#5B8DEF]">Protein</p>
                   <input type="number" min={0} value={customPro} onChange={e => setCustomPro(e.target.value)} placeholder="0" className={inputCls} />
                 </div>
                 <div>
@@ -1510,7 +1511,7 @@ export function AddFoodModal({
                 type="button"
                 disabled={!customName.trim()}
                 onClick={handleSaveCustom}
-                className="w-full py-3 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-40 transition-all active:scale-[0.98]"
+                className="w-full py-3 rounded-full font-bold text-sm text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40 transition-all active:scale-[0.98]"
               >
                 Save to My Foods & Log to {mealType}
               </button>

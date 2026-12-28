@@ -187,7 +187,7 @@ export function WorkoutInsightsView({
       {/* ── 1. Routine & Busy-Day Consistency Strip ── */}
       <section className="pt-4 space-y-4">
         <div className="flex items-center gap-2">
-          <Flame size={15} className="text-[#FF5722]" />
+          <Flame size={15} className="text-[var(--accent-tint-fg)]" />
           <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
             Routine & Busy-Day Consistency
           </p>
@@ -196,7 +196,7 @@ export function WorkoutInsightsView({
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 py-4 border-y border-[var(--divider)]">
           <div>
             <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">7d Workouts</p>
-            <p className="text-xl font-bold tabular-nums text-[#FF5722] mt-0.5">
+            <p className="text-xl font-bold tabular-nums text-[var(--accent-tint-fg)] mt-0.5">
               {consistency.workoutsLast7Days}
             </p>
           </div>
@@ -208,7 +208,7 @@ export function WorkoutInsightsView({
           </div>
           <div>
             <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Est. Calories Burned</p>
-            <p className="text-xl font-bold tabular-nums text-[#E67E5A] mt-0.5">
+            <p className="text-xl font-bold tabular-nums text-[#5B8DEF] mt-0.5">
               ~{consistency.caloriesLast7Days.toLocaleString()}
             </p>
             <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
@@ -236,15 +236,15 @@ export function WorkoutInsightsView({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-[#303841] dark:text-[#EFE8DD] flex items-center gap-1.5">
-                <Calendar size={13} className="text-[#FF5722]" /> Busy Calendar Days ({consistency.busyDaysCompleted}/{consistency.busyDaysCount})
+                <Calendar size={13} className="text-[var(--accent-tint-fg)]" /> Busy Calendar Days ({consistency.busyDaysCompleted}/{consistency.busyDaysCount})
               </span>
-              <span className="font-bold tabular-nums text-[#FF5722]">
+              <span className="font-bold tabular-nums text-[var(--accent-tint-fg)]">
                 {consistency.busyCompletionRate}%
               </span>
             </div>
             <div className="h-2 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden">
               <div
-                className="h-full rounded-full bg-[#FF5722]"
+                className="h-full rounded-full bg-[var(--accent-primary)]"
                 style={{ width: `${consistency.busyCompletionRate}%` }}
               />
             </div>
@@ -275,7 +275,7 @@ export function WorkoutInsightsView({
           <div className="flex items-center gap-2">
             <Activity size={15} className="text-[#76ABAE]" />
             <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-              Modality Breakdown
+              Workout Types
             </p>
           </div>
           <div className="inline-flex rounded-full p-0.5 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
@@ -328,7 +328,7 @@ export function WorkoutInsightsView({
       <section className="pt-6 border-t border-[var(--divider)] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Dumbbell size={15} className="text-[#FF5722]" />
+            <Dumbbell size={15} className="text-[var(--accent-tint-fg)]" />
             <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
               Lift Progression & Stagnation
             </p>
@@ -344,7 +344,7 @@ export function WorkoutInsightsView({
                     : liftProgression.trend === "Stagnant"
                     ? "rgba(217, 155, 67, 0.2)"
                     : liftProgression.trend === "Decreasing"
-                    ? "rgba(255, 87, 34, 0.16)"
+                    ? "rgba(59, 111, 216, 0.16)"
                     : "rgba(91, 101, 112, 0.16)",
                 color:
                   liftProgression.trend === "Increasing"
@@ -352,7 +352,7 @@ export function WorkoutInsightsView({
                     : liftProgression.trend === "Stagnant"
                     ? "#D99B43"
                     : liftProgression.trend === "Decreasing"
-                    ? "#FF5722"
+                    ? "#3B6FD8"
                     : "#9AA5B1",
               }}
             >
@@ -418,7 +418,7 @@ export function WorkoutInsightsView({
                   label: p.dateLabel,
                   value: p[liftMetric],
                 }))}
-                color="#FF5722"
+                color="#3B6FD8"
                 unit="lb"
               />
             )}
@@ -556,7 +556,7 @@ export function WorkoutInsightsView({
                 st.status === "Improving"
                   ? "#76ABAE"
                   : st.status === "Tight"
-                  ? "#FF5722"
+                  ? "#3B6FD8"
                   : "#D99B43";
               return (
                 <div key={st.key} className="py-3 flex items-center justify-between gap-3">

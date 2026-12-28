@@ -55,7 +55,7 @@ export function MobileQuickLogSheet({
       label: "Log Meal",
       sub: "Search or describe",
       Icon: Utensils,
-      color: "#E67E5A",
+      color: "#5B8DEF",
       onClick: () => {
         onClose();
         onLogMeal();
@@ -88,7 +88,7 @@ export function MobileQuickLogSheet({
       label: "Workout",
       sub: "Start or log session",
       Icon: Dumbbell,
-      color: "#FF5722",
+      color: "#3B6FD8",
       onClick: () => {
         onClose();
         onStartWorkout();
@@ -120,11 +120,11 @@ export function MobileQuickLogSheet({
 
   const intentMeta = parsed
     ? parsed.intent === "expense"
-      ? { label: "Expense", color: "#FF5722", Icon: Wallet }
+      ? { label: "Expense", color: "#3B6FD8", Icon: Wallet }
       : parsed.intent === "event"
       ? { label: "Event", color: "#4D6D82", Icon: Calendar }
       : parsed.intent === "food"
-      ? { label: "Food", color: "#E67E5A", Icon: Utensils }
+      ? { label: "Food", color: "#5B8DEF", Icon: Utensils }
       : { label: "Task", color: "#76ABAE", Icon: Check }
     : null;
 
@@ -163,8 +163,8 @@ export function MobileQuickLogSheet({
         <div className="p-4 space-y-4">
           {/* Smart Quick-Capture Input */}
           <div className="space-y-2">
-            <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] focus-within:border-[#FF5722]">
-              <Command size={16} className="text-[#FF5722] flex-shrink-0" />
+            <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] focus-within:border-[var(--accent-primary)]">
+              <Command size={16} className="text-[var(--accent-tint-fg)] flex-shrink-0" />
               <input
                 type="text"
                 value={text}
@@ -176,14 +176,14 @@ export function MobileQuickLogSheet({
                   }
                 }}
                 placeholder='e.g. "Chipotle $14 food" or "Dentist Fri 2pm"'
-                style={{ caretColor: "#FF5722" }}
+                style={{ caretColor: "#3B6FD8" }}
                 className="flex-1 bg-transparent text-base text-[#303841] dark:text-[#EFE8DD] placeholder:text-[#5B6570]/65 dark:placeholder:text-[#9AA5B1]/65 outline-none"
               />
               {parsed && (
                 <button
                   type="button"
                   onClick={submitQuickCapture}
-                  className="px-3 py-1.5 rounded-full text-xs font-bold bg-[#FF5722] text-white flex-shrink-0 active:scale-95 transition-transform"
+                  className="px-3 py-1.5 rounded-full text-xs font-bold bg-[var(--accent-primary)] text-white flex-shrink-0 active:scale-95 transition-transform"
                 >
                   Log
                 </button>

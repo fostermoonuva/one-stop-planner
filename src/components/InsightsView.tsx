@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { formatCurrency } from "../lib/formatters";
 import {
   TrendingUp,
   Calendar,
@@ -108,7 +109,7 @@ const WEEKDAY_OPTIONS = [
 
 const TREND_ACCENT: Record<TrendCategory, { color: string; bg: string; label: string }> = {
   fitness:  { color: "#76ABAE", bg: "rgba(118, 171, 174, 0.16)", label: "Fitness" },
-  budget:   { color: "#FF5722", bg: "rgba(255, 87, 34, 0.14)",  label: "Budget" },
+  budget:   { color: "#3B6FD8", bg: "rgba(59, 111, 216, 0.14)",  label: "Budget" },
   schedule: { color: "#4D6D82", bg: "rgba(77, 109, 130, 0.16)", label: "Schedule" },
   cross:    { color: "#7B6D8D", bg: "rgba(123, 109, 141, 0.18)", label: "Cross-Domain" },
 };
@@ -116,7 +117,7 @@ const TREND_ACCENT: Record<TrendCategory, { color: string; bg: string; label: st
 const LOAD_STYLE: Record<LoadRating, { dot: string; bg: string; text: string }> = {
   Light:    { dot: "#76ABAE", bg: "rgba(118, 171, 174, 0.16)", text: "#76ABAE" },
   Moderate: { dot: "#D99B43", bg: "rgba(217, 155, 67, 0.16)",  text: "#D99B43" },
-  Busy:     { dot: "#FF5722", bg: "rgba(255, 87, 34, 0.15)",   text: "#FF5722" },
+  Busy:     { dot: "#3B6FD8", bg: "rgba(59, 111, 216, 0.15)",   text: "#3B6FD8" },
 };
 
 export interface InsightsViewProps {
@@ -245,10 +246,9 @@ export default function InsightsView({
         <div className="inline-flex rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
           {(
             [
-              { id: "trends",  label: "Trends" },
+              { id: "trends",  label: "Actionable Now" },
               { id: "weekly",  label: "Weekly" },
               { id: "monthly", label: "Monthly" },
-              { id: "coach",   label: "AI Coach" },
             ] as { id: InsightsSubTab; label: string }[]
           ).map(tab => {
             const active = activeTab === tab.id;
@@ -266,7 +266,7 @@ export default function InsightsView({
               >
                 <span>{tab.label}</span>
                 {tab.id === "trends" && activeTrends.length > 0 && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#FF5722]" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
                 )}
               </button>
             );
@@ -347,7 +347,7 @@ export default function InsightsView({
                     </p>
                     <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] leading-relaxed max-w-2xl">
                       {readiness.daysNeededForBaseline > 0
-                        ? `Log ${readiness.daysNeededForBaseline} more day${readiness.daysNeededForBaseline === 1 ? "" : "s"} across workouts, meals, schedule, and spending to reach the 5-day minimum per comparison bucket (>= 15% difference).`
+                        ? `Log ${readiness.daysNeededForBaseline} more day${readiness.daysNeededForBaseline === 1 ? "" : "s"} across workouts, meals, schedule, and spending to reach 5 days in each group (at least 15% difference).`
                         : "None of your recent metrics deviate by >= 15% across comparison buckets, or active alerts have been snoozed."}
                     </p>
                   </div>
@@ -356,7 +356,7 @@ export default function InsightsView({
                 {/* Progress Bar */}
                 <div className="max-w-xl space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
-                    <span>Minimum bucket readiness</span>
+                    <span>Data readiness</span>
                     <span>{baselinePct}%</span>
                   </div>
                   <div className="h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden">
@@ -437,11 +437,11 @@ export default function InsightsView({
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-5 py-5 border-y border-[var(--divider)]">
                   <div>
                     <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Workouts</p>
-                    <p className="text-xl font-bold tabular-nums text-[#FF5722] mt-0.5">{weekly.totalWorkouts}</p>
+                    <p className="text-xl font-bold tabular-nums text-[var(--accent-tint-fg)] mt-0.5">{weekly.totalWorkouts}</p>
                   </div>
                   <div>
                     <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Avg Daily Protein</p>
-                    <p className="text-xl font-bold tabular-nums text-[#E67E5A] mt-0.5">{weekly.avgDailyProtein}g</p>
+                    <p className="text-xl font-bold tabular-nums text-[#5B8DEF] mt-0.5">{weekly.avgDailyProtein}g</p>
                   </div>
                   <div>
                     <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Avg Daily Calories</p>
@@ -453,7 +453,7 @@ export default function InsightsView({
                   </div>
                   <div>
                     <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Total Spent</p>
-                    <p className="text-xl font-bold tabular-nums text-[#303841] dark:text-[#EFE8DD] mt-0.5">${weekly.totalSpent.toFixed(0)}</p>
+                    <p className="text-xl font-semibold tabular-nums text-[var(--text-primary)] mt-0.5">{formatCurrency(weekly.totalSpent)}</p>
                   </div>
                   <div>
                     <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Highest Score Day</p>
@@ -553,8 +553,8 @@ export default function InsightsView({
                         <span
                           className="px-2.5 py-0.5 rounded-full text-[11px] font-bold flex-shrink-0 tabular-nums"
                           style={{
-                            backgroundColor: r.mood >= 4 ? "rgba(118,171,174,0.18)" : r.mood === 3 ? "rgba(217,155,67,0.18)" : "rgba(255,87,34,0.15)",
-                            color: r.mood >= 4 ? "#76ABAE" : r.mood === 3 ? "#D99B43" : "#FF5722",
+                            backgroundColor: r.mood >= 4 ? "rgba(118,171,174,0.18)" : r.mood === 3 ? "rgba(217,155,67,0.18)" : "rgba(59, 111, 216,0.15)",
+                            color: r.mood >= 4 ? "#76ABAE" : r.mood === 3 ? "#D99B43" : "#3B6FD8",
                           }}
                         >
                           Mood {r.mood}/5
@@ -603,30 +603,36 @@ export default function InsightsView({
               </div>
             </div>
 
-            {/* 4 Financial Pillars */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-5 border-y border-[var(--divider)]">
+            {/* 5 Financial Summary Figures (Taxes & Invest separated) */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 py-5 border-y border-[var(--divider)]">
               <div>
-                <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Income</p>
-                <p className="text-xl font-bold tabular-nums text-[#76ABAE] mt-0.5">
-                  ${monthly.pillars.income.toFixed(0)}
+                <p className="text-xs text-[var(--text-secondary)]">Income</p>
+                <p className="text-xl font-semibold tabular-nums text-[#76ABAE] mt-0.5">
+                  {formatCurrency(monthly.pillars.income)}
                 </p>
               </div>
               <div>
-                <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Spending</p>
-                <p className="text-xl font-bold tabular-nums text-[#FF5722] mt-0.5">
-                  ${monthly.pillars.spending.toFixed(0)}
+                <p className="text-xs text-[var(--text-secondary)]">Spending</p>
+                <p className="text-xl font-semibold tabular-nums text-[var(--accent-tint-fg)] mt-0.5">
+                  {formatCurrency(monthly.pillars.spending)}
                 </p>
               </div>
               <div>
-                <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Invest</p>
-                <p className="text-xl font-bold tabular-nums text-[#7B6D8D] mt-0.5">
-                  ${monthly.pillars.invest.toFixed(0)}
+                <p className="text-xs text-[var(--text-secondary)]">Taxes</p>
+                <p className="text-xl font-semibold tabular-nums text-[#D99B43] mt-0.5">
+                  {formatCurrency(monthly.pillars.taxes)}
                 </p>
               </div>
               <div>
-                <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Saving</p>
-                <p className="text-xl font-bold tabular-nums text-[#4D6D82] mt-0.5">
-                  ${monthly.pillars.saving.toFixed(0)}
+                <p className="text-xs text-[var(--text-secondary)]">Invest</p>
+                <p className="text-xl font-semibold tabular-nums text-[#7B6D8D] mt-0.5">
+                  {formatCurrency(monthly.pillars.invest)}
+                </p>
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <p className="text-xs text-[var(--text-secondary)]">Monthly Net</p>
+                <p className="text-xl font-semibold tabular-nums text-[#4D6D82] dark:text-[#76ABAE] mt-0.5">
+                  {formatCurrency(monthly.pillars.saving)}
                 </p>
               </div>
             </div>
@@ -661,7 +667,7 @@ export default function InsightsView({
                               className="h-full rounded-full"
                               style={{
                                 width: `${Math.min(100, cat.pct)}%`,
-                                backgroundColor: cat.pct > 100 ? "#FF5722" : cat.color,
+                                backgroundColor: cat.pct > 100 ? "#3B6FD8" : cat.color,
                               }}
                             />
                           </div>
@@ -680,8 +686,8 @@ export default function InsightsView({
                   </p>
                   <div className="grid grid-cols-2 gap-4 py-4 border-y border-[var(--divider)]">
                     <div className="flex items-center gap-3">
-                      <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[#FF5722]/14">
-                        <Dumbbell size={15} className="text-[#FF5722]" />
+                      <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[var(--accent-tint)]">
+                        <Dumbbell size={15} className="text-[var(--accent-tint-fg)]" />
                       </span>
                       <div>
                         <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Workouts</p>
@@ -689,8 +695,8 @@ export default function InsightsView({
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[#E67E5A]/16">
-                        <Flame size={15} className="text-[#E67E5A]" />
+                      <span className="w-8 h-8 rounded-full flex items-center justify-center bg-[#5B8DEF]/16">
+                        <Flame size={15} className="text-[#5B8DEF]" />
                       </span>
                       <div>
                         <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Longest Streak</p>
@@ -747,7 +753,7 @@ export default function InsightsView({
                   <button
                     type="button"
                     onClick={handleClearCoachChat}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722] transition-colors"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold text-[#5B6570] dark:text-[#9AA5B1] hover:text-[var(--accent-tint-fg)] transition-colors"
                   >
                     <Trash2 size={12} /> Clear Chat
                   </button>
@@ -778,7 +784,7 @@ export default function InsightsView({
                       <div
                         className={`max-w-[85%] rounded-2xl px-4 py-3 ${
                           msg.role === "user"
-                            ? "bg-[#FF5722] text-white text-sm"
+                            ? "bg-[var(--accent-primary)] text-white text-sm"
                             : "bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD]"
                         }`}
                       >
@@ -798,7 +804,7 @@ export default function InsightsView({
                 )}
 
                 {coachError && (
-                  <div className="rounded-xl p-3 bg-[#FF5722]/10 border border-[#FF5722]/30 text-xs text-[#FF5722]">
+                  <div className="rounded-xl p-3 bg-[var(--accent-tint)] border border-[var(--accent-primary)]/30 text-xs text-[var(--accent-tint-fg)]">
                     {coachError}
                   </div>
                 )}
@@ -823,7 +829,7 @@ export default function InsightsView({
                 <button
                   type="submit"
                   disabled={coachLoading || !coachInput.trim()}
-                  className="w-10 h-10 rounded-full flex items-center justify-center bg-[#FF5722] hover:bg-[#E64A19] text-white disabled:opacity-40 transition-all active:scale-[0.95] flex-shrink-0"
+                  className="w-10 h-10 rounded-full flex items-center justify-center bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white disabled:opacity-40 transition-all active:scale-[0.95] flex-shrink-0"
                   aria-label="Send message"
                 >
                   <Send size={15} />
@@ -877,7 +883,7 @@ export default function InsightsView({
                     <span className="text-[#5B6570] dark:text-[#9AA5B1]">Food budget left</span>
                     <span
                       className="font-semibold"
-                      style={{ color: snapshot.foodBudget.isOverPace ? "#E67E5A" : "#76ABAE" }}
+                      style={{ color: snapshot.foodBudget.isOverPace ? "#5B8DEF" : "#76ABAE" }}
                     >
                       {snapshot.foodBudget.hasBudget
                         ? `$${snapshot.foodBudget.remaining.toFixed(0)} ($${snapshot.foodBudget.safeDailySpend.toFixed(0)}/day)`

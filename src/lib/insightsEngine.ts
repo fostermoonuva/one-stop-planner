@@ -16,6 +16,7 @@ import type {
 } from "../components/BudgetView";
 import type { NutritionGoals } from "../data/commonFoods";
 import { eventOccursOnDate } from "./recurrence";
+import { loadAppPreferences } from "./appPreferences";
 import type { SleepLog, WeightLog } from "./healthTypes";
 import {
   computeFoodBudgetStatus,
@@ -198,6 +199,7 @@ export interface MonthlyOverviewResult {
   pillars: {
     income: number;
     spending: number;
+    taxes: number;
     invest: number;
     saving: number;
   };
@@ -1587,13 +1589,17 @@ export function formatSlashDateRange(startDateStr: string, endDateStr: string): 
 
 export function getWeeklyOverview(
   dataset: InsightsDataset,
-  referenceDate = new Date()
+  referenceDate = new Date(),
+  startOfWeek?: "sunday" | "monday"
 ): WeeklyOverviewResult {
   const today = new Date(referenceDate);
   today.setHours(0, 0, 0, 0);
-  const startDate = shiftDate(today, -6);
+  const weekStartPref = startOfWeek ?? loadAppPreferences().startOfWeek;
+  const dowOffset = weekStartPref === "monday" ? (today.getDay() + 6) % 7 : today.getDay();
+  const startDate = shiftDate(today, -dowOffset);
+  const endDate = shiftDate(startDate, 6);
   const startDateStr = toDateKey(startDate);
-  const endDateStr = toDateKey(today);
+  const endDateStr = toDateKey(endDate);
   const rangeLabel = formatSlashDateRange(startDateStr, endDateStr);
 
   const totalWorkouts = dataset.calWorkouts.filter(
@@ -1719,32 +1725,55 @@ export function getMonthlyOverview(
   const monthTx = dataset.budgetTransactions.filter(t => t.date.startsWith(monthKey));
   const accounts = dataset.accounts ?? [];
 
-  const income = monthTx
-    .filter(t => t.type === "income")
-    .reduce((s, t) => s + t.amount, 0);
+  const isTaxTx = (t: BudgetTransaction): boolean => {
+    if (t.transferSubtype === "tax_withholding") return true;
+    const desc = (t.description || "").toLowerCase();
+    const catName = t.categoryId
+      ? (dataset.categories?.find(c => c.id === t.categoryId)?.name || "").toLowerCase()
+      : "";
+    return (
+      desc.includes("tax") ||
+      desc.includes("withhold") ||
+      desc.includes("irs") ||
+      catName.includes("tax") ||
+      catName.includes("withhold")
+    );
+  };
 
-  const spending = monthTx
-    .filter(t => t.type === "expense")
-    .reduce((s, t) => s + t.amount, 0);
+  let income = 0;
+  let spending = 0;
+  let taxes = 0;
+  let invest = 0;
+  let savingsTransfers = 0;
 
-  const invest = monthTx
-    .filter(t => t.type === "transfer" && t.toAccountId)
-    .filter(t => accounts.find(a => a.id === t.toAccountId)?.type === "investment")
-    .reduce((s, t) => s + t.amount, 0);
-
-  const savingsTransfers = monthTx
-    .filter(t => t.type === "transfer")
-    .reduce((sum, t) => {
+  for (const t of monthTx) {
+    const amt = Number(t.amount) || 0;
+    if (t.type === "income") {
+      income += amt;
+    } else if (t.type === "transfer") {
+      if (t.transferSubtype === "tax_withholding") {
+        taxes += amt;
+      } else if (
+        t.transferSubtype === "investment_tba" ||
+        t.transferSubtype === "investment_other"
+      ) {
+        invest += amt;
+      } else if (t.toAccountId && accounts.find(a => a.id === t.toAccountId)?.type === "investment") {
+        invest += amt;
+      }
       const fromAcc = accounts.find(a => a.id === t.fromAccountId);
       const toAcc = accounts.find(a => a.id === t.toAccountId);
       const isFromSav = fromAcc?.type === "hysa" || fromAcc?.type === "savings";
       const isToSav = toAcc?.type === "hysa" || toAcc?.type === "savings";
-      if (isToSav && !isFromSav) return sum + t.amount;
-      if (isFromSav && !isToSav) return sum - t.amount;
-      return sum;
-    }, 0);
+      if (isToSav && !isFromSav) savingsTransfers += amt;
+      else if (isFromSav && !isToSav) savingsTransfers -= amt;
+    } else if (t.type === "expense") {
+      if (isTaxTx(t)) taxes += amt;
+      else spending += amt;
+    }
+  }
 
-  const saving = income - spending - invest + savingsTransfers;
+  const saving = income - spending - taxes - invest + savingsTransfers;
 
   // Top 3 spending categories
   const resolvedCats = resolveMonthCategories(
@@ -1816,7 +1845,7 @@ export function getMonthlyOverview(
   return {
     monthKey,
     monthLabel,
-    pillars: { income, spending, invest, saving },
+    pillars: { income, spending, taxes, invest, saving },
     topCategories,
     totalWorkouts,
     longestHabitStreak,

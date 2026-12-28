@@ -243,7 +243,7 @@ export function CustomDatePicker({
                   outOfRange
                     ? "opacity-25 cursor-not-allowed line-through text-[#5B6570]/60 dark:text-[#9AA5B1]/50"
                     : isSelected
-                    ? "bg-[#FF5722] text-white font-bold shadow-sm"
+                    ? "bg-[var(--accent-primary)] text-white font-bold shadow-sm"
                     : isTod
                     ? "ring-1.5 ring-[#76ABAE] text-[#76ABAE] font-bold hover:bg-[#76ABAE]/15"
                     : "text-[#303841] dark:text-[#EFE8DD] font-medium hover:bg-[#F7F3EC] dark:hover:bg-[#26303D]",
@@ -277,7 +277,7 @@ export function CustomDatePicker({
                 onChange("");
                 setOpen(false);
               }}
-              className="px-3 py-1 rounded-full text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722] transition-colors"
+              className="px-3 py-1 rounded-full text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] hover:text-[var(--accent-tint-fg)] transition-colors"
             >
               Clear
             </button>

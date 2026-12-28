@@ -278,7 +278,7 @@ export default function ExecutiveCommandCenter({
     ...workoutsOnDay.map(w => ({
       id: w.id, title: w.name,
       startMin: t2m(w.startTime), endMin: t2m(w.endTime) || t2m(w.startTime) + 60,
-      type: "workout" as const, color: "#FF5722", done: false,
+      type: "workout" as const, color: "#3B6FD8", done: false,
     })),
     ...timedTasks.filter(t => !t.done).map(t => ({
       id: t.id, title: t.title,
@@ -445,7 +445,7 @@ export default function ExecutiveCommandCenter({
   const loadBadgeColors: Record<LoadRating, { text: string; bg: string }> = {
     Light:    { text: "#76ABAE", bg: "rgba(118, 171, 174, 0.16)" },
     Moderate: { text: "#D99B43", bg: "rgba(217, 155, 67, 0.16)" },
-    Busy:     { text: "#FF5722", bg: "rgba(255, 87, 34, 0.15)" },
+    Busy:     { text: "var(--warning)", bg: "var(--warning-tint)" },
   };
 
   // ── Toggle task & check pop animation ────────────────────────────────────────
@@ -558,72 +558,47 @@ export default function ExecutiveCommandCenter({
             </div>
           </div>
 
-          {/* 3-Metric Daily Pulse Strip */}
-          <div className="grid grid-cols-3 gap-2">
+          {/* 3-Metric Daily Summary Line (Flat, tabular-nums, zero nested cards) */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 py-2.5 border-y border-[var(--divider)] text-xs tabular-nums">
             <button
               type="button"
               onClick={() => onNavigate?.("nutrition")}
-              className="p-3 rounded-2xl bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-left active:scale-[0.98] transition-transform"
+              className="text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
             >
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Cal Left</p>
-              <p className="text-base font-bold tabular-nums text-[#E67E5A] mt-0.5">{mobileCalLeft}</p>
+              <span className="font-semibold text-[var(--text-primary)]">{mobileCalLeft.toLocaleString()}</span> kcal left
             </button>
             <button
               type="button"
               onClick={() => onNavigate?.("goals")}
-              className="p-3 rounded-2xl bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-left active:scale-[0.98] transition-transform"
+              className="text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
             >
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Done</p>
-              <p className="text-base font-bold tabular-nums text-[#76ABAE] mt-0.5">
-                {completedTasks + completedGoals}/{totalTasks + activeGoals}
-              </p>
+              <span className="font-semibold text-[var(--text-primary)]">{completedTasks + completedGoals}/{totalTasks + activeGoals}</span> done
             </button>
             <button
               type="button"
               onClick={() => onNavigate?.("budget")}
-              className="p-3 rounded-2xl bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-left active:scale-[0.98] transition-transform"
+              className="text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors privacy-blur"
             >
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Budget</p>
-              <p className={`text-base font-bold tabular-nums mt-0.5 privacy-blur ${totalRemaining >= 0 ? "text-[#4D6D82] dark:text-[#76ABAE]" : "text-[#FF5722]"}`}>
-                {formatUsdWhole(totalRemaining)}
-              </p>
+              <span className="font-semibold text-[var(--text-primary)]">{formatUsdWhole(totalRemaining)}</span> budget left
             </button>
           </div>
         </div>
 
-        {/* 2. 1-Tap Quick-Log Row */}
-        <div className="-mx-4 px-4 overflow-x-auto flex items-center gap-2" style={{ scrollbarWidth: "none" }}>
-          <button
-            type="button"
-            onClick={() => onModal?.("meal")}
-            className="min-h-[44px] px-3.5 rounded-full bg-[#E67E5A]/15 border border-[#E67E5A]/30 text-[#E67E5A] text-xs font-bold flex items-center gap-1.5 flex-shrink-0 active:scale-95 transition-transform"
-          >
-            <Plus size={14} /> Meal
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate?.("budget")}
-            className="min-h-[44px] px-3.5 rounded-full bg-[#76ABAE]/15 border border-[#76ABAE]/30 text-[#4D6D82] dark:text-[#76ABAE] text-xs font-bold flex items-center gap-1.5 flex-shrink-0 active:scale-95 transition-transform"
-          >
-            <Plus size={14} /> Expense
-          </button>
-          <button
-            type="button"
-            onClick={() => onModal?.("startWorkout")}
-            className="min-h-[44px] px-3.5 rounded-full bg-[#FF5722]/15 border border-[#FF5722]/30 text-[#FF5722] text-xs font-bold flex items-center gap-1.5 flex-shrink-0 active:scale-95 transition-transform"
-          >
-            <Dumbbell size={14} /> Workout
-          </button>
-          {onUpdateHydration && (
+        {/* 2. Instant One-Tap Water (Other actions live inside the bottom + sheet) */}
+        {onUpdateHydration && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-[var(--text-secondary)] tabular-nums">
+              Water: <strong className="font-semibold text-[var(--text-primary)]">{mobileWaterCups}/{mobileWaterGoal}</strong> cups
+            </span>
             <button
               type="button"
               onClick={() => onUpdateHydration(dKey(selectedDate), mobileWaterCups + 1, mobileWaterGoal)}
-              className="min-h-[44px] px-3.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] text-xs font-bold flex items-center gap-1.5 flex-shrink-0 active:scale-95 transition-transform tabular-nums"
+              className="btn-secondary min-h-[40px] px-3.5 text-xs flex items-center gap-1.5 active:scale-95 tabular-nums"
             >
-              <Droplets size={14} className="text-[#76ABAE]" /> +1 Water ({mobileWaterCups})
+              <Droplets size={14} className="text-[#76ABAE]" /> +1 Water
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* 3. Today's Action List (Compact) */}
         <div className="space-y-4">
@@ -895,7 +870,7 @@ export default function ExecutiveCommandCenter({
               <span className="w-2 h-2 rounded-full bg-[#76ABAE]" />
               Daily Score {dailyScore}%
             </span>
-            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[#FF5722] tabular-nums">
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-tint-fg)] tabular-nums">
               <Flame size={13} />
               {activeStreak}d streak
             </span>
@@ -1006,7 +981,7 @@ export default function ExecutiveCommandCenter({
                 </div>
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Budget Guardrail</p>
-                  <p className="text-xs font-semibold text-[#FF5722] tabular-nums mt-0.5 truncate">
+                  <p className="text-xs font-semibold text-[var(--accent-tint-fg)] tabular-nums mt-0.5 truncate">
                     {dailyBrief.budgetAlertText ?? "On budget"}
                   </p>
                 </div>
@@ -1090,13 +1065,13 @@ export default function ExecutiveCommandCenter({
                   </div>
                   <div>
                     <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Spent Today</p>
-                    <p className="text-sm font-bold tabular-nums text-[#FF5722]">
-                      ${dailyBrief.scorecard.spentToday.toFixed(0)}
+                    <p className="text-sm font-bold tabular-nums text-[var(--accent-tint-fg)]">
+                      {formatUsdWhole(dailyBrief.scorecard.spentToday)}
                     </p>
                   </div>
                   <div>
                     <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Nutrition</p>
-                    <p className="text-sm font-bold tabular-nums text-[#E67E5A]">
+                    <p className="text-sm font-bold tabular-nums text-[#5B8DEF]">
                       {dailyBrief.scorecard.proteinToday}g / {dailyBrief.scorecard.caloriesToday} cal
                     </p>
                   </div>
@@ -1251,7 +1226,7 @@ export default function ExecutiveCommandCenter({
                           )}
                         </p>
                       </div>
-                      <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] capitalize flex-shrink-0">
+                      <span className="text-xs text-[var(--text-secondary)] capitalize flex-shrink-0">
                         {item.type}
                       </span>
                     </div>
@@ -1320,7 +1295,7 @@ export default function ExecutiveCommandCenter({
                           type="button"
                           onClick={e => { e.stopPropagation(); onStartFocus({ kind: "task", id: t.id, title: t.title }); }}
                           title="Start Focus Timer"
-                          className="p-1.5 rounded-full text-[#FF5722] hover:bg-[#FF5722]/15 flex-shrink-0"
+                          className="p-1.5 rounded-lg text-[var(--accent-tint-fg)] hover:bg-[var(--accent-tint)] flex-shrink-0"
                         >
                           <Timer size={12} />
                         </button>
@@ -1367,11 +1342,11 @@ export default function ExecutiveCommandCenter({
                   {remainingWorkouts.map(w => (
                     <div key={w.id} onClick={() => onDetail("workout", w.id)}
                       className="w-full flex items-center gap-3 py-3 text-left cursor-pointer group">
-                      <span className="w-4 h-4 rounded-full bg-[#FF5722]/18 flex items-center justify-center flex-shrink-0">
-                        <Dumbbell size={10} className="text-[#FF5722]" />
+                      <span className="w-4 h-4 rounded-full bg-[var(--accent-tint)] flex items-center justify-center flex-shrink-0">
+                        <Dumbbell size={10} className="text-[var(--accent-tint-fg)]" />
                       </span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#FF5722] transition-colors truncate">{w.name}</p>
+                        <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[var(--accent-tint-fg)] transition-colors truncate">{w.name}</p>
                         <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
                           {m2d(t2m(w.startTime))} – {m2d(t2m(w.endTime))}
                         </p>
@@ -1453,7 +1428,7 @@ export default function ExecutiveCommandCenter({
             <div className="pt-6 border-t border-[var(--divider)]">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <Flame size={16} className="text-[#E67E5A]" />
+                  <Flame size={16} className="text-[#5B8DEF]" />
                   <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                     Habit Streaks
                   </p>
@@ -1504,7 +1479,7 @@ export default function ExecutiveCommandCenter({
                               type="button"
                               onClick={e => { e.stopPropagation(); onStartFocus({ kind: "goal", id: goal.id, title: goal.title }); }}
                               title="Start Focus Timer"
-                              className="w-7 h-7 rounded-full flex items-center justify-center bg-[#FF5722]/12 text-[#FF5722] hover:bg-[#FF5722]/22"
+                              className="w-7 h-7 rounded-lg flex items-center justify-center bg-[var(--accent-tint)] text-[var(--accent-tint-fg)] hover:opacity-90"
                             >
                               <Timer size={12} />
                             </button>
@@ -1525,7 +1500,7 @@ export default function ExecutiveCommandCenter({
                             );
                           })()}
                           {streak > 0 && (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold tabular-nums px-2.5 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#E67E5A]">
+                            <span className="inline-flex items-center gap-1 text-xs font-semibold tabular-nums px-2.5 py-0.5 rounded-full bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B8DEF]">
                               <Flame size={11} /> {streak}{isFlexibleWeeklyGoal(goal) ? " wk" : "d"}
                             </span>
                           )}
@@ -1557,7 +1532,7 @@ export default function ExecutiveCommandCenter({
             {/* Fitness & Nutrition */}
             <div>
               <div className="flex items-center gap-2 mb-4">
-                <Dumbbell size={16} className="text-[#FF5722]" />
+                <Dumbbell size={16} className="text-[var(--accent-tint-fg)]" />
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                   Fitness & Nutrition
                 </p>
@@ -1570,12 +1545,12 @@ export default function ExecutiveCommandCenter({
                   onClick={() => onModal?.("meal")}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE] active:scale-[0.97] transition-all duration-150"
                 >
-                  <Plus size={13} className="text-[#E67E5A]" /> Log Meal
+                  <Plus size={13} className="text-[#5B8DEF]" /> Log Meal
                 </button>
                 <button
                   type="button"
                   onClick={() => activeWorkout ? onNavigate?.("fitness") : onModal?.("startWorkout")}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white active:scale-[0.97] transition-all duration-150"
+                  className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs active:scale-[0.97]"
                 >
                   <Play size={12} fill="currentColor" /> {activeWorkout ? "Resume Workout" : "Start Workout"}
                 </button>
@@ -1600,7 +1575,7 @@ export default function ExecutiveCommandCenter({
                         : `${m2d(t2m(workoutsOnDay[0].startTime))} – ${m2d(t2m(workoutsOnDay[0].endTime))}`}
                     </p>
                   </div>
-                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FF5722]/15 text-[#FF5722] flex-shrink-0">
+                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-[var(--accent-tint)] text-[var(--accent-tint-fg)] flex-shrink-0">
                     {activeWorkout ? "Live" : "Done"}
                   </span>
                 </div>
@@ -1609,14 +1584,14 @@ export default function ExecutiveCommandCenter({
               {/* Nutrition bars */}
               <div className="space-y-3.5">
                 <div>
-                  <MacroBar label="Calories" value={totCal} target={CAL_TARGET} color="#FF5722" animateReady={animateReady} />
+                  <MacroBar label="Calories" value={totCal} target={CAL_TARGET} color="#3B6FD8" animateReady={animateReady} />
                   {alcoholCalToday > 0 && (
                     <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums mt-1">
                       incl. {alcoholCalToday.toLocaleString()} kcal from alcohol
                     </p>
                   )}
                 </div>
-                <MacroBar label="Protein"  value={totPro}  target={PRO_TARGET}  color="#E67E5A" animateReady={animateReady} />
+                <MacroBar label="Protein"  value={totPro}  target={PRO_TARGET}  color="#5B8DEF" animateReady={animateReady} />
                 <MacroBar label="Carbs"    value={totCarb} target={CARB_TARGET} color="#D99B43" animateReady={animateReady} />
                 <MacroBar label="Fat"      value={totFat}  target={FAT_TARGET}  color="#76ABAE" animateReady={animateReady} />
               </div>
@@ -1680,11 +1655,11 @@ export default function ExecutiveCommandCenter({
                 </div>
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Spent</p>
-                  <p className="font-bold tabular-nums text-[#FF5722] text-base mt-0.5 privacy-blur">{formatUsdWhole(totalSpent)}</p>
+                  <p className="font-bold tabular-nums text-[var(--accent-tint-fg)] text-base mt-0.5 privacy-blur">{formatUsdWhole(totalSpent)}</p>
                 </div>
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Left</p>
-                  <p className={`font-bold tabular-nums text-base mt-0.5 privacy-blur ${totalRemaining >= 0 ? "text-[#4D6D82] dark:text-[#76ABAE]" : "text-[#FF5722]"}`}>
+                  <p className={`font-bold tabular-nums text-base mt-0.5 privacy-blur ${totalRemaining >= 0 ? "text-[var(--text-primary)]" : "text-[var(--warning)]"}`}>
                     {formatUsdWhole(totalRemaining)}
                   </p>
                 </div>
@@ -1722,7 +1697,7 @@ export default function ExecutiveCommandCenter({
                           <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }} />
                           <span className="text-[#303841] dark:text-[#EFE8DD] text-xs font-semibold truncate">{cat.name}</span>
                         </div>
-                        <span className={`text-xs font-semibold tabular-nums flex-shrink-0 privacy-blur ${cat.isOver ? "text-[#FF5722]" : "text-[#5B6570] dark:text-[#9AA5B1]"}`}>
+                        <span className={`text-xs font-semibold tabular-nums flex-shrink-0 privacy-blur ${cat.isOver ? "text-[var(--warning)]" : "text-[var(--text-secondary)]"}`}>
                           {formatUsdWhole(cat.spent)} / {formatUsdWhole(cat.monthlyCap)}
                         </span>
                       </div>
@@ -1731,7 +1706,7 @@ export default function ExecutiveCommandCenter({
                           className="h-1.5 rounded-full"
                           style={{
                             width: animateReady ? `${cat.percent}%` : "0%",
-                            backgroundColor: cat.isOver ? "#FF5722" : cat.color,
+                            backgroundColor: cat.isOver ? "var(--warning)" : cat.color,
                             transition: "width 750ms cubic-bezier(0.22, 1, 0.36, 1)",
                           }}
                         />

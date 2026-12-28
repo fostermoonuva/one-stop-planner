@@ -1,4 +1,5 @@
 import { AlertTriangle, CreditCard, TrendingUp, PieChart } from "lucide-react";
+import { formatCurrency, formatCurrencyWhole } from "../lib/formatters";
 
 export interface VarianceRow {
   id: string;
@@ -65,7 +66,7 @@ export function BudgetInsightsPanel({
 
   const allocationSegments = [
     { key: "fixedPct" as const, label: "Fixed", color: "#4D6D82" },
-    { key: "flexiblePct" as const, label: "Flexible", color: "#FF5722" },
+    { key: "flexiblePct" as const, label: "Flexible", color: "#3B6FD8" },
     { key: "taxPct" as const, label: "Taxes", color: "#D99B43" },
     { key: "investPct" as const, label: "Invest", color: "#7B6D8D" },
     { key: "netPct" as const, label: "Net Surplus", color: "#76ABAE" },
@@ -76,7 +77,7 @@ export function BudgetInsightsPanel({
       {/* 1. Pacing Watchlist */}
       <section className="space-y-3">
         <div className="flex items-center gap-2">
-          <AlertTriangle size={15} className="text-[#FF5722]" />
+          <AlertTriangle size={15} className="text-[var(--accent-tint-fg)]" />
           <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
             Pacing Watchlist · {monthLabel}
           </p>
@@ -91,9 +92,9 @@ export function BudgetInsightsPanel({
             {watchlist.slice(0, 3).map(item => {
               const badgeColor =
                 item.status === "over-budget"
-                  ? "#FF5722"
+                  ? "#3B6FD8"
                   : item.status === "over-pace"
-                  ? "#E67E5A"
+                  ? "#5B8DEF"
                   : "#D99B43";
               const badgeLabel =
                 item.status === "over-budget"
@@ -121,15 +122,15 @@ export function BudgetInsightsPanel({
                   <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums leading-relaxed">
                     {item.status === "over-budget" ? (
                       <>
-                        At <strong className="text-[#FF5722]">{item.pctSpent}%</strong> —{" "}
-                        <strong className="text-[#FF5722]">${Math.abs(item.remaining).toFixed(0)}</strong> over cap.
+                        At <strong className="text-[var(--accent-tint-fg)]">{item.pctSpent}%</strong> —{" "}
+                        <strong className="text-[var(--accent-tint-fg)]">{formatCurrencyWhole(Math.abs(item.remaining))}</strong> over cap.
                       </>
                     ) : (
                       <>
                         At <strong style={{ color: badgeColor }}>{item.pctSpent}%</strong> with{" "}
                         <strong>{item.daysLeft} day{item.daysLeft === 1 ? "" : "s"}</strong> left — keep it under{" "}
                         <strong className="text-[#303841] dark:text-[#EFE8DD]">
-                          ${Math.max(0, item.dailyCap).toFixed(0)}/day
+                          {formatCurrencyWhole(Math.max(0, item.dailyCap))}/day
                         </strong>{" "}
                         to finish on budget.
                       </>
@@ -155,8 +156,8 @@ export function BudgetInsightsPanel({
             <span className="inline-flex items-center gap-1.5 text-[#76ABAE]">
               <span className="w-2.5 h-2 rounded-sm bg-[#76ABAE]" /> Under Budget
             </span>
-            <span className="inline-flex items-center gap-1.5 text-[#FF5722]">
-              <span className="w-2.5 h-2 rounded-sm bg-[#FF5722]" /> Over Budget
+            <span className="inline-flex items-center gap-1.5 text-[var(--accent-tint-fg)]">
+              <span className="w-2.5 h-2 rounded-sm bg-[var(--accent-primary)]" /> Over Budget
             </span>
           </div>
         </div>
@@ -196,7 +197,7 @@ export function BudgetInsightsPanel({
                     <div className="w-1/2 flex justify-start pl-0.5">
                       {isOver && (
                         <div
-                          className="h-2.5 rounded-r-full bg-[#FF5722] transition-all duration-500"
+                          className="h-2.5 rounded-r-full bg-[var(--accent-primary)] transition-all duration-500"
                           style={{ width: `${pctWidth}%` }}
                         />
                       )}
@@ -205,10 +206,10 @@ export function BudgetInsightsPanel({
 
                   <div className="sm:col-span-3 flex items-center justify-end gap-2 text-xs tabular-nums">
                     <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
-                      ${row.actual.toFixed(0)}/${row.expected.toFixed(0)}
+                      {formatCurrencyWhole(row.actual)}/{formatCurrencyWhole(row.expected)}
                     </span>
-                    <span className="font-bold" style={{ color: isOver ? "#FF5722" : "#76ABAE" }}>
-                      {isOver ? `+$${row.variance.toFixed(0)}` : `-$${Math.abs(row.variance).toFixed(0)}`}
+                    <span className="font-bold" style={{ color: isOver ? "#3B6FD8" : "#76ABAE" }}>
+                      {isOver ? `+${formatCurrencyWhole(row.variance)}` : formatCurrencyWhole(-Math.abs(row.variance))}
                     </span>
                   </div>
                 </div>
@@ -289,7 +290,7 @@ export function BudgetInsightsPanel({
         {/* Credit Card Statement Snapshot */}
         <div className="space-y-4">
           <div className="flex items-center gap-2">
-            <CreditCard size={15} className="text-[#E67E5A]" />
+            <CreditCard size={15} className="text-[#5B8DEF]" />
             <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
               Credit Card Statement Snapshot
             </p>
@@ -304,14 +305,14 @@ export function BudgetInsightsPanel({
               <div className="grid grid-cols-2 gap-4 tabular-nums">
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Charges This Month</p>
-                  <p className="text-lg font-bold text-[#FF5722]">
-                    ${creditSnapshot.totalChargesThisMonth.toFixed(2)}
+                  <p className="text-lg font-bold text-[var(--accent-tint-fg)]">
+                    {formatCurrency(creditSnapshot.totalChargesThisMonth)}
                   </p>
                 </div>
                 <div>
                   <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Payments Made</p>
                   <p className="text-lg font-bold text-[#76ABAE]">
-                    ${creditSnapshot.totalPaymentsThisMonth.toFixed(2)}
+                    {formatCurrency(creditSnapshot.totalPaymentsThisMonth)}
                   </p>
                 </div>
               </div>
@@ -324,7 +325,7 @@ export function BudgetInsightsPanel({
                     style={{
                       color:
                         creditSnapshot.utilizationPct >= 30
-                          ? "#FF5722"
+                          ? "#3B6FD8"
                           : creditSnapshot.utilizationPct >= 15
                           ? "#D99B43"
                           : "#76ABAE",
@@ -343,7 +344,7 @@ export function BudgetInsightsPanel({
                       width: `${Math.min(100, Math.max(0, creditSnapshot.utilizationPct))}%`,
                       backgroundColor:
                         creditSnapshot.utilizationPct >= 30
-                          ? "#FF5722"
+                          ? "#3B6FD8"
                           : creditSnapshot.utilizationPct >= 15
                           ? "#D99B43"
                           : "#76ABAE",
@@ -355,7 +356,7 @@ export function BudgetInsightsPanel({
               <div className="flex items-center justify-between text-xs tabular-nums pt-1">
                 <span className="text-[#5B6570] dark:text-[#9AA5B1]">Remaining Balance to Pay Off</span>
                 <span className="font-bold text-[#303841] dark:text-[#EFE8DD]">
-                  ${creditSnapshot.totalCurrentBalance.toFixed(2)}
+                  {formatCurrency(creditSnapshot.totalCurrentBalance)}
                 </span>
               </div>
             </div>

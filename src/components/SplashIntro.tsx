@@ -105,7 +105,7 @@ export function SplashIntro({ onComplete }: SplashIntroProps) {
           <span>{TITLE_TEXT.slice(0, charCount)}</span>
           <span
             aria-hidden="true"
-            className="inline-block w-[3px] h-[0.92em] ml-1.5 align-middle rounded-full bg-[#FF5722] animate-blink-cursor"
+            className="inline-block w-[3px] h-[0.92em] ml-1.5 align-middle rounded-full bg-[var(--accent-primary)] animate-blink-cursor"
           />
         </h1>
         <p className="mt-4 text-xs font-medium tracking-wider uppercase text-[#5B6570] dark:text-[#9AA5B1] opacity-70">

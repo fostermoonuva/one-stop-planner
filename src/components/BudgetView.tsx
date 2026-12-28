@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
 import { getActiveCreditStatement, formatMonthDay } from "../lib/creditStatements";
+import { formatDisplayDate } from "../lib/formatters";
 import {
   BudgetInsightsPanel,
   type AllocationMix,
@@ -443,7 +444,7 @@ export default function BudgetView({
   onSaveRecurring,
   onDeleteRecurring,
 }: BudgetViewProps) {
-  const [budgetSubTab, setBudgetSubTab] = useState<"overview" | "insights">("overview");
+  const _budgetSubTab: "overview" = "overview"; void _budgetSubTab;
   const [expandedCatId, setExpandedCatId] = useState<string | null>(null);
   const [showPlanTargets, setShowPlanTargets] = useState(false);
   const [showRecurringModal, setShowRecurringModal] = useState(false);
@@ -1004,11 +1005,11 @@ export default function BudgetView({
   const getFlexPaceStatus = (spent: number, budget: number) => {
     if (budget <= 0) return { label: "No Cap", color: "#5B6570", status: "on-track" as const };
     const spentPct = (spent / budget) * 100;
-    if (spent > budget) return { label: "Over Budget", color: "#FF5722", status: "over-budget" as const };
+    if (spent > budget) return { label: "Over Budget", color: "var(--warning)", status: "over-budget" as const };
     const diff = spentPct - monthElapsedInfo.elapsedPct;
     if (diff <= 5) return { label: "On Track", color: "#76ABAE", status: "on-track" as const };
     if (diff <= 15) return { label: "Watch", color: "#D99B43", status: "watch" as const };
-    return { label: "Over Pace", color: "#FF5722", status: "over-pace" as const };
+    return { label: "Over Pace", color: "#3B6FD8", status: "over-pace" as const };
   };
 
   const getFixedBillStatus = (spent: number, budget: number) => {
@@ -1664,7 +1665,7 @@ export default function BudgetView({
   };
 
   const flowTypeColors: Record<FlowType, { bg: string; text: string; label: string }> = {
-    spending: { bg: "rgba(255,87,34,.14)", text: "#FF5722", label: "Spending" },
+    spending: { bg: "rgba(59, 111, 216,.14)", text: "#3B6FD8", label: "Spending" },
     saving: { bg: "rgba(77,109,130,.16)", text: "#4D6D82", label: "Saving" },
     investing: { bg: "rgba(123,109,141,.16)", text: "#7B6D8D", label: "Investing" },
     income: { bg: "rgba(118,171,174,.18)", text: "#76ABAE", label: "Income" },
@@ -1705,23 +1706,7 @@ export default function BudgetView({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {/* Overview | Insights Sub-Tab Switcher */}
-            <div className="inline-flex rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
-              {(["overview", "insights"] as const).map(tab => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setBudgetSubTab(tab)}
-                  className={`px-3.5 py-1 rounded-full text-xs font-semibold capitalize transition-all ${
-                    budgetSubTab === tab
-                      ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
-                      : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
-                  }`}
-                >
-                  {tab}
-                </button>
-              ))}
-            </div>
+            {/* Direct main Budget workspace (Insights lives solely in the Insights tab) */}
             <button
               type="button"
               onClick={() => setShowRecurringModal(true)}
@@ -1757,7 +1742,7 @@ export default function BudgetView({
       {/* Scrollable Content Area */}
       <div className="flex-1 overflow-y-auto px-4 md:px-2 pb-4 md:pb-6" style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
 
-        {budgetSubTab === "insights" ? (
+        {false ? (
           <BudgetInsightsPanel
             monthLabel={`${MONTH_NAMES[currentMonth.getMonth()]} ${currentMonth.getFullYear()}`}
             varianceRows={varianceRows}
@@ -1817,8 +1802,8 @@ export default function BudgetView({
                 <span
                   className="text-[11px] font-bold px-2.5 py-0.5 rounded-full tabular-nums privacy-blur"
                   style={{
-                    backgroundColor: pillars.netDelta >= 0 ? "rgba(118,171,174,0.18)" : "rgba(230,126,90,0.20)",
-                    color: pillars.netDelta >= 0 ? "#76ABAE" : "#E67E5A",
+                    backgroundColor: pillars.netDelta >= 0 ? "rgba(118,171,174,0.18)" : "rgba(91, 141, 239,0.20)",
+                    color: pillars.netDelta >= 0 ? "#76ABAE" : "#5B8DEF",
                   }}
                 >
                   {pillars.netDelta >= 0 ? `+${formatUsdExact(pillars.netDelta)} ahead` : `${formatUsdExact(pillars.netDelta)} behind`}
@@ -1843,7 +1828,7 @@ export default function BudgetView({
                     onClick={() => updateMonthPlanMeta({ includePrevDeficit: !monthPlanTargets.includePrevDeficit })}
                     className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition-colors ${
                       monthPlanTargets.includePrevDeficit
-                        ? "bg-[#E67E5A]/20 border-[#E67E5A] text-[#E67E5A]"
+                        ? "bg-[#5B8DEF]/20 border-[#5B8DEF] text-[#5B8DEF]"
                         : "bg-[#F7F3EC] dark:bg-[#26303D] border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
                     }`}
                   >
@@ -1855,7 +1840,7 @@ export default function BudgetView({
               <div className="flex flex-wrap items-baseline gap-3">
                 <p
                   className="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums privacy-blur"
-                  style={{ color: pillars.actualNet >= 0 ? "#76ABAE" : "#FF5722" }}
+                  style={{ color: pillars.actualNet >= 0 ? "#76ABAE" : "var(--warning)" }}
                 >
                   {formatUsdExact(pillars.actualNet)}
                 </p>
@@ -1887,7 +1872,7 @@ export default function BudgetView({
                 </div>
                 <div className="text-right text-xs tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
                   <span>Remaining </span>
-                  <strong style={{ color: overallFlexRemaining >= 0 ? "#76ABAE" : "#FF5722" }}>
+                  <strong style={{ color: overallFlexRemaining >= 0 ? "#76ABAE" : "var(--warning)" }}>
                     {formatUsdExact(overallFlexRemaining)}
                   </strong>
                 </div>
@@ -1946,9 +1931,9 @@ export default function BudgetView({
 
             <div className="space-y-1 lg:pl-5">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                <TrendingDown size={13} className="text-[#FF5722]" /> Discretionary
+                <TrendingDown size={13} className="text-[var(--accent-tint-fg)]" /> Discretionary
               </div>
-              <p className="text-lg font-bold tabular-nums text-[#FF5722] privacy-blur">{formatUsdExact(pillars.actualFlexible)}</p>
+              <p className="text-lg font-bold tabular-nums text-[var(--accent-tint-fg)] privacy-blur">{formatUsdExact(pillars.actualFlexible)}</p>
               <p className="text-[11px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1] privacy-blur">
                 Exp. {formatUsdExact(pillars.expectedFlexible)}
               </p>
@@ -2009,18 +1994,18 @@ export default function BudgetView({
             ))}
             {negativeBalanceAlerts.map(acc => (
               <div key={acc.id} className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-2 text-[#FF5722] font-semibold">
+                <span className="flex items-center gap-2 text-[var(--accent-tint-fg)] font-semibold">
                   <AlertTriangle size={13} /> Negative Balance: {acc.name}
                 </span>
-                <span className="font-bold tabular-nums text-[#FF5722]">${acc.currentBalance.toFixed(2)}</span>
+                <span className="font-bold tabular-nums text-[var(--accent-tint-fg)]">${acc.currentBalance.toFixed(2)}</span>
               </div>
             ))}
             {overspentCategories.slice(0, 3).map(cat => (
               <div key={cat.monthlyId} className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-2 text-[#FF5722] font-semibold">
+                <span className="flex items-center gap-2 text-[var(--accent-tint-fg)] font-semibold">
                   <AlertTriangle size={13} /> Over Budget: {cat.name}
                 </span>
-                <span className="font-bold tabular-nums text-[#FF5722]">${cat.over.toFixed(2)} over</span>
+                <span className="font-bold tabular-nums text-[var(--accent-tint-fg)]">${cat.over.toFixed(2)} over</span>
               </div>
             ))}
           </div>
@@ -2050,7 +2035,7 @@ export default function BudgetView({
                 </div>
                 <div>
                   <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">Credit Used</p>
-                  <p className="font-bold tabular-nums text-base text-[#FF5722] mt-0.5 privacy-blur">${creditUsedTotal.toFixed(2)}</p>
+                  <p className="font-bold tabular-nums text-base text-[var(--accent-tint-fg)] mt-0.5 privacy-blur">${creditUsedTotal.toFixed(2)}</p>
                 </div>
               </div>
 
@@ -2074,7 +2059,7 @@ export default function BudgetView({
                       stmt?.status === "paid"
                         ? "#76ABAE"
                         : stmt?.status === "overdue"
-                        ? "#E67E5A"
+                        ? "#5B8DEF"
                         : "#D99B43";
                     const stmtDueLabel = stmt ? formatMonthDay(stmt.dueDate) : "";
 
@@ -2112,17 +2097,17 @@ export default function BudgetView({
                         <div className="flex items-center justify-between gap-3">
                           <div className="min-w-0 flex items-center gap-2">
                             <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{
-                              backgroundColor: account.type === "credit" ? "#FF5722" :
+                              backgroundColor: account.type === "credit" ? "#3B6FD8" :
                                              account.type === "investment" ? "#7B6D8D" :
                                              account.type === "hysa" ? "#76ABAE" :
                                              account.type === "savings" ? "#4D6D82" : "#76ABAE"
                             }} />
                             <span className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium group-hover:text-[#76ABAE] transition-colors truncate">{account.name}</span>
                             <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] capitalize">{account.type}</span>
-                            {isNegative && <AlertTriangle size={12} className="text-[#FF5722]" />}
+                            {isNegative && <AlertTriangle size={12} className="text-[var(--accent-tint-fg)]" />}
                           </div>
                           <div className="flex items-center gap-2.5 flex-shrink-0">
-                            <span className="text-sm font-bold tabular-nums privacy-blur" style={{ color: account.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
+                            <span className="text-sm font-bold tabular-nums privacy-blur" style={{ color: account.currentBalance >= 0 ? "#76ABAE" : "#3B6FD8" }}>
                               {account.currentBalance < 0 ? "-" : ""}${Math.abs(account.currentBalance).toFixed(2)}
                             </span>
                             <button
@@ -2161,7 +2146,7 @@ export default function BudgetView({
                                   <button
                                     type="button"
                                     onClick={handlePayStatement}
-                                    className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FF5722]/15 text-[#FF5722] hover:bg-[#FF5722]/25 transition-colors"
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--accent-tint)] text-[var(--accent-tint-fg)] hover:bg-[var(--accent-tint)] transition-colors"
                                   >
                                     Pay Statement
                                   </button>
@@ -2205,7 +2190,7 @@ export default function BudgetView({
               </p>
               <div className="flex items-center justify-between">
                 <span className="text-[#5B6570] dark:text-[#9AA5B1]">Cash Net</span>
-                <span className={`font-bold privacy-blur ${netBalance >= 0 ? "text-[#76ABAE]" : "text-[#FF5722]"}`}>
+                <span className={`font-bold privacy-blur ${netBalance >= 0 ? "text-[#76ABAE]" : "text-[var(--accent-tint-fg)]"}`}>
                   ${netBalance.toFixed(2)}
                 </span>
               </div>
@@ -2217,7 +2202,7 @@ export default function BudgetView({
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[#5B6570] dark:text-[#9AA5B1]">Projected Spend</span>
-                <span className={`font-bold privacy-blur ${spendingAnalytics.projected > spendingAnalytics.totalBudget && spendingAnalytics.totalBudget > 0 ? "text-[#FF5722]" : "text-[#76ABAE]"}`}>
+                <span className={`font-bold privacy-blur ${spendingAnalytics.projected > spendingAnalytics.totalBudget && spendingAnalytics.totalBudget > 0 ? "text-[var(--accent-tint-fg)]" : "text-[#76ABAE]"}`}>
                   ${spendingAnalytics.projected.toFixed(2)}
                 </span>
               </div>
@@ -2297,7 +2282,7 @@ export default function BudgetView({
                               <div className="relative w-full h-2 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-visible">
                                 <div
                                   className="h-2 rounded-full transition-all duration-500"
-                                  style={{ width: `${percent}%`, backgroundColor: st.status === "over-budget" ? "#FF5722" : cat.color }}
+                                  style={{ width: `${percent}%`, backgroundColor: st.status === "over-budget" ? "var(--warning)" : cat.color }}
                                 />
                                 {monthElapsedInfo.elapsedPct > 0 && monthElapsedInfo.elapsedPct < 100 && (
                                   <div
@@ -2308,7 +2293,7 @@ export default function BudgetView({
                               </div>
                               <div className="flex items-center justify-between text-[10px] tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
                                 <span>{catTxs.length} transaction{catTxs.length === 1 ? "" : "s"}</span>
-                                <span style={{ color: remaining >= 0 ? "#76ABAE" : "#FF5722" }} className="font-semibold">
+                                <span style={{ color: remaining >= 0 ? "#76ABAE" : "var(--warning)" }} className="font-semibold">
                                   {remaining >= 0 ? `${formatUsdExact(remaining)} left` : `${formatUsdExact(Math.abs(remaining))} over`}
                                 </span>
                               </div>
@@ -2329,7 +2314,7 @@ export default function BudgetView({
                                       <span className="truncate text-[#5B6570] dark:text-[#9AA5B1]">
                                         {tx.date.slice(5)} · <strong className="text-[#303841] dark:text-[#EFE8DD]">{tx.description || "Expense"}</strong>
                                       </span>
-                                      <span className="font-bold tabular-nums text-[#FF5722] flex-shrink-0">
+                                      <span className="font-bold tabular-nums text-[var(--accent-tint-fg)] flex-shrink-0">
                                         ${tx.amount.toFixed(2)}
                                       </span>
                                     </button>
@@ -2538,13 +2523,13 @@ export default function BudgetView({
                             style={{
                               backgroundColor:
                                 status === "overdue"
-                                  ? "rgba(230,126,90,0.20)"
+                                  ? "rgba(91, 141, 239,0.20)"
                                   : status === "due_today"
                                   ? "rgba(217,155,67,0.20)"
                                   : "rgba(91,101,112,0.14)",
                               color:
                                 status === "overdue"
-                                  ? "#E67E5A"
+                                  ? "#5B8DEF"
                                   : status === "due_today"
                                   ? "#D99B43"
                                   : "#5B6570",
@@ -2597,7 +2582,7 @@ export default function BudgetView({
                   </option>
                 ))}
               </select>
-              <button onClick={() => setShowAddTransaction(true)} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white text-xs font-bold active:scale-[0.98] transition-all">
+              <button onClick={() => setShowAddTransaction(true)} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white text-xs font-bold active:scale-[0.98] transition-all">
                 <Plus size={13} /> Add Transaction
               </button>
             </div>
@@ -2663,11 +2648,11 @@ export default function BudgetView({
                     className="py-3.5 flex items-center justify-between gap-4 cursor-pointer group"
                   >
                     <div className="flex items-center gap-3 flex-1 min-w-0">
-                      <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: isTransfer ? "rgba(77,109,130,.15)" : isExpense ? "rgba(255,87,34,.12)" : "rgba(118,171,174,.18)" }}>
+                      <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: isTransfer ? "rgba(77,109,130,.15)" : isExpense ? "rgba(59, 111, 216,.12)" : "rgba(118,171,174,.18)" }}>
                         {isTransfer ? (
                           <ArrowRight size={15} className="text-[#4D6D82]" />
                         ) : isExpense ? (
-                          <TrendingDown size={15} className="text-[#FF5722]" />
+                          <TrendingDown size={15} className="text-[var(--accent-tint-fg)]" />
                         ) : (
                           <TrendingUp size={15} className="text-[#76ABAE]" />
                         )}
@@ -2695,7 +2680,7 @@ export default function BudgetView({
                               style={
                                 (category?.categoryType ?? "flexible") === "fixed" || Boolean(t.recurringId)
                                   ? { backgroundColor: "rgba(77,109,130,0.16)", color: "#4D6D82" }
-                                  : { backgroundColor: "rgba(255,87,34,0.12)", color: "#FF5722" }
+                                  : { backgroundColor: "rgba(59, 111, 216,0.12)", color: "#3B6FD8" }
                               }
                             >
                               {(category?.categoryType ?? "flexible") === "fixed" || Boolean(t.recurringId)
@@ -2738,12 +2723,12 @@ export default function BudgetView({
                               {t.isCreditPaid ? "Paid" : "Unpaid"}
                             </span>
                           )}
-                          <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">{t.date}</span>
+                          <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">{formatDisplayDate(t.date)}</span>
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-2.5 flex-shrink-0">
-                      <span className="font-bold tabular-nums text-sm" style={{ color: isTransfer ? "#4D6D82" : isExpense ? "#FF5722" : "#76ABAE" }}>
+                      <span className="font-bold tabular-nums text-sm" style={{ color: isTransfer ? "#4D6D82" : isExpense ? "#3B6FD8" : "#76ABAE" }}>
                         {isExpense ? "-" : ""}${t.amount.toFixed(2)}
                       </span>
                       <button
@@ -2843,7 +2828,7 @@ export default function BudgetView({
                   <span>− Fixed Bills</span>
                   <span>{formatUsdExact(-pillars.expectedFixed)}</span>
                 </div>
-                <div className="flex justify-between text-[#FF5722]">
+                <div className="flex justify-between text-[var(--accent-tint-fg)]">
                   <span>− Discretionary</span>
                   <span>{formatUsdExact(-pillars.expectedFlexible)}</span>
                 </div>
@@ -2857,7 +2842,7 @@ export default function BudgetView({
                 </div>
                 <div className="flex justify-between pt-2 border-t border-[var(--divider)] text-sm font-bold text-[#303841] dark:text-[#EFE8DD]">
                   <span>Expected Net</span>
-                  <span style={{ color: pillars.expectedNet >= 0 ? "#76ABAE" : "#FF5722" }}>
+                  <span style={{ color: pillars.expectedNet >= 0 ? "#76ABAE" : "var(--warning)" }}>
                     {formatUsdExact(pillars.expectedNet)}
                   </span>
                 </div>
@@ -2867,7 +2852,7 @@ export default function BudgetView({
             <button
               type="button"
               onClick={() => setShowPlanTargets(false)}
-              className="w-full py-3 rounded-full text-white font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19]"
+              className="w-full py-3 rounded-full text-white font-bold text-sm bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)]"
             >
               Done
             </button>
@@ -2955,7 +2940,7 @@ export default function BudgetView({
                         <button
                           type="button"
                           onClick={() => onDeleteRecurring(r.id)}
-                          className="px-2 py-1 rounded-full text-[10px] font-semibold text-[#FF5722] hover:bg-[#FF5722]/10"
+                          className="px-2 py-1 rounded-full text-[10px] font-semibold text-[var(--accent-tint-fg)] hover:bg-[var(--accent-tint)]"
                         >
                           Delete
                         </button>
@@ -3075,7 +3060,7 @@ export default function BudgetView({
                           onClick={() => setRecDraft(d => ({ ...d, dayOfWeek: idx }))}
                           className={`py-2 rounded-full text-xs font-bold border transition-colors ${
                             active
-                              ? "bg-[#FF5722] border-[#FF5722] text-white"
+                              ? "bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white"
                               : "border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#5B6570] dark:text-[#9AA5B1]"
                           }`}
                         >
@@ -3143,7 +3128,7 @@ export default function BudgetView({
               <button
                 type="button"
                 onClick={handleSaveRecurringDraft}
-                className="w-full py-3 rounded-full text-white font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19]"
+                className="w-full py-3 rounded-full text-white font-bold text-sm bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)]"
               >
                 {recDraft.id ? "Save Changes" : "+ Save Recurring Item"}
               </button>
@@ -3166,12 +3151,12 @@ export default function BudgetView({
             <div>
               <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs font-semibold uppercase tracking-wider mb-2">Color</p>
               <div className="flex flex-wrap gap-2">
-                {["#76ABAE", "#7B6D8D", "#4D6D82", "#FF5722", "#E67E5A", "#D99B43", "#5B6570", "#303841"].map(c => (
+                {["#76ABAE", "#7B6D8D", "#4D6D82", "#3B6FD8", "#5B8DEF", "#D99B43", "#5B6570", "#303841"].map(c => (
                   <button key={c} onClick={() => setNewCategoryColor(c)} className="w-8 h-8 rounded-full" style={{ backgroundColor: c, outline: newCategoryColor === c ? "3px solid #76ABAE" : "none", outlineOffset: 2 }} />
                 ))}
               </div>
             </div>
-            <button onClick={handleAddCategory} className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19] transition-all duration-200 active:scale-[0.98]">Add Category</button>
+            <button onClick={handleAddCategory} className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] transition-all duration-200 active:scale-[0.98]">Add Category</button>
           </div>
         </div>
       )}
@@ -3192,9 +3177,9 @@ export default function BudgetView({
                 <div className="grid grid-cols-2 gap-2.5">
                   <button 
                     onClick={() => { setNewTransactionType("expense"); setNewTransactionStep(2); }}
-                    className="p-4 rounded-xl text-left border border-[var(--divider)] bg-[#FF5722]/10 hover:border-[#FF5722]/50 transition-all"
+                    className="p-4 rounded-xl text-left border border-[var(--divider)] bg-[var(--accent-tint)] hover:border-[var(--accent-primary)]/30 transition-all"
                   >
-                    <TrendingDown size={22} className="text-[#FF5722] mb-2" />
+                    <TrendingDown size={22} className="text-[var(--accent-tint-fg)] mb-2" />
                     <p className="text-[#303841] dark:text-[#EFE8DD] font-bold text-sm">Expense</p>
                     <p className="text-[#5B6570] dark:text-[#9AA5B1] text-[11px]">Money spent</p>
                   </button>
@@ -3330,8 +3315,8 @@ export default function BudgetView({
                             onClick={() => setNewTransactionAccount(acc.id)} 
                             className="py-2.5 rounded-full text-xs font-semibold border border-[var(--divider)]"
                             style={{ 
-                              backgroundColor: newTransactionAccount === acc.id ? "rgba(255,87,34,.18)" : "transparent", 
-                              color: newTransactionAccount === acc.id ? "#FF5722" : "var(--text-secondary)" 
+                              backgroundColor: newTransactionAccount === acc.id ? "rgba(59, 111, 216,.18)" : "transparent", 
+                              color: newTransactionAccount === acc.id ? "#3B6FD8" : "var(--text-secondary)" 
                             }}
                           >
                             {acc.name}
@@ -3450,7 +3435,7 @@ export default function BudgetView({
                           ))}
                       </div>
                       {newTransactionFromAccount && newTransactionToAccount && newTransactionFromAccount === newTransactionToAccount && (
-                        <p className="text-[#FF5722] mt-2 text-xs font-semibold">From and To accounts must be different</p>
+                        <p className="text-[var(--accent-tint-fg)] mt-2 text-xs font-semibold">From and To accounts must be different</p>
                       )}
                     </div>
 
@@ -3534,7 +3519,7 @@ export default function BudgetView({
                 <CustomDatePicker value={newTransactionDate} onChange={setNewTransactionDate} />
                 <button 
                   onClick={handleAddTransaction} 
-                  className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19] transition-all duration-200 active:scale-[0.98]"
+                  className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] transition-all duration-200 active:scale-[0.98]"
                 >
                   Add Transaction
                 </button>
@@ -3566,7 +3551,7 @@ export default function BudgetView({
                 />
                 <button 
                   onClick={handleAddCategory}
-                  className="px-4 py-2 rounded-full text-white font-bold text-xs bg-[#FF5722] disabled:opacity-40"
+                  className="px-4 py-2 rounded-full text-white font-bold text-xs bg-[var(--accent-primary)] disabled:opacity-40"
                   disabled={!newCategoryName.trim()}
                 >
                   Create
@@ -3659,7 +3644,7 @@ export default function BudgetView({
                       </div>
                       <button 
                         onClick={() => handleRemoveFromMonth(cat.monthlyId)}
-                        className="w-7 h-7 rounded-full flex items-center justify-center bg-[#FF5722]/12 text-[#FF5722]"
+                        className="w-7 h-7 rounded-full flex items-center justify-center bg-[var(--accent-tint)] text-[var(--accent-tint-fg)]"
                       >
                         <X size={12} />
                       </button>
@@ -3715,7 +3700,7 @@ export default function BudgetView({
               />
               <button 
                 onClick={handleSaveCategoryGroupSet} 
-                className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[#FF5722] disabled:opacity-40" 
+                className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[var(--accent-primary)] disabled:opacity-40" 
                 disabled={currentMonthCategories.length === 0}
               >
                 Save Template ({currentMonthCategories.length} categories)
@@ -3747,7 +3732,7 @@ export default function BudgetView({
                       <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs capitalize">{account.type}</p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm tabular-nums" style={{ color: account.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
+                      <span className="font-bold text-sm tabular-nums" style={{ color: account.currentBalance >= 0 ? "#76ABAE" : "#3B6FD8" }}>
                         ${account.currentBalance.toFixed(2)}
                       </span>
                       <button
@@ -3815,7 +3800,7 @@ export default function BudgetView({
                   )}
                 </div>
               )}
-              <button onClick={handleAddAccount} className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19] transition-all duration-200 active:scale-[0.98]">Add Account</button>
+              <button onClick={handleAddAccount} className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] transition-all duration-200 active:scale-[0.98]">Add Account</button>
             </div>
           </div>
         </div>
@@ -3850,7 +3835,7 @@ export default function BudgetView({
                     <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs capitalize">{selectedAccount.type}</p>
                   </div>
                   <div className="text-right">
-                    <p className="font-bold text-lg tabular-nums" style={{ color: selectedAccount.currentBalance >= 0 ? "#76ABAE" : "#FF5722" }}>
+                    <p className="font-bold text-lg tabular-nums" style={{ color: selectedAccount.currentBalance >= 0 ? "#76ABAE" : "#3B6FD8" }}>
                       ${selectedAccount.currentBalance.toFixed(2)}
                     </p>
                     {selectedAccount.type === "credit" && selectedAccount.creditLimit && (
@@ -3861,10 +3846,10 @@ export default function BudgetView({
                 
                 {/* Negative Balance Warning */}
                 {selectedAccount.type !== "credit" && selectedAccount.currentBalance < 0 && (
-                  <div className="mt-2 p-2.5 rounded-xl bg-[#FF5722]/10 border border-[#FF5722]/30">
+                  <div className="mt-2 p-2.5 rounded-xl bg-[var(--accent-tint)] border border-[var(--accent-primary)]/30">
                     <div className="flex items-center gap-2">
-                      <AlertTriangle size={15} className="text-[#FF5722]" />
-                      <p className="font-semibold text-xs text-[#FF5722]">Warning: Account balance is under $0.</p>
+                      <AlertTriangle size={15} className="text-[var(--accent-tint-fg)]" />
+                      <p className="font-semibold text-xs text-[var(--accent-tint-fg)]">Warning: Account balance is under $0.</p>
                     </div>
                   </div>
                 )}
@@ -3903,7 +3888,7 @@ export default function BudgetView({
                           </p>
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
-                          <span className="font-bold text-sm tabular-nums" style={{ color: isIncomingHere ? "#76ABAE" : "#FF5722" }}>
+                          <span className="font-bold text-sm tabular-nums" style={{ color: isIncomingHere ? "#76ABAE" : "#3B6FD8" }}>
                             {isIncomingHere ? "+" : "-"}${t.amount.toFixed(2)}
                           </span>
                           <button
@@ -4079,7 +4064,7 @@ export default function BudgetView({
               type="button"
               disabled={!editingAccount.name.trim()}
               onClick={handleSaveEditedAccount}
-              className="w-full py-3.5 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-40 transition-all duration-200 active:scale-[0.98]"
+              className="w-full py-3.5 rounded-full font-bold text-sm text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40 transition-all duration-200 active:scale-[0.98]"
             >
               Save Changes
             </button>
@@ -4090,13 +4075,13 @@ export default function BudgetView({
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteAccount(true)}
-                  className="w-full py-2.5 rounded-full text-xs font-semibold border border-[#FF5722]/35 text-[#FF5722] hover:bg-[#FF5722]/10 transition-colors"
+                  className="w-full py-2.5 rounded-full text-xs font-semibold border border-[var(--accent-primary)]/30 text-[var(--accent-tint-fg)] hover:bg-[var(--accent-tint)] transition-colors"
                 >
                   Delete Account
                 </button>
               ) : (
                 <div className="space-y-2.5">
-                  <p className="text-xs font-semibold text-center text-[#FF5722]">
+                  <p className="text-xs font-semibold text-center text-[var(--accent-tint-fg)]">
                     Delete {editingAccount.name || "this account"}? This cannot be undone.
                   </p>
                   <div className="flex gap-2">
@@ -4110,7 +4095,7 @@ export default function BudgetView({
                     <button
                       type="button"
                       onClick={handleConfirmDeleteAccount}
-                      className="flex-1 py-2.5 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white"
+                      className="flex-1 py-2.5 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white"
                     >
                       Confirm Delete
                     </button>
@@ -4354,7 +4339,7 @@ export default function BudgetView({
                 type="button"
                 disabled={!canSaveTx}
                 onClick={() => handleUpdateTransaction(editingTransaction)}
-                className="w-full py-3.5 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-40 transition-all duration-200 active:scale-[0.98]"
+                className="w-full py-3.5 rounded-full font-bold text-sm text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40 transition-all duration-200 active:scale-[0.98]"
               >
                 Save Changes
               </button>
@@ -4365,13 +4350,13 @@ export default function BudgetView({
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteTx(true)}
-                    className="w-full py-2.5 rounded-full text-xs font-semibold border border-[#FF5722]/35 text-[#FF5722] hover:bg-[#FF5722]/10 transition-colors"
+                    className="w-full py-2.5 rounded-full text-xs font-semibold border border-[var(--accent-primary)]/30 text-[var(--accent-tint-fg)] hover:bg-[var(--accent-tint)] transition-colors"
                   >
                     Delete Transaction
                   </button>
                 ) : (
                   <div className="space-y-2.5">
-                    <p className="text-xs font-semibold text-center text-[#FF5722]">
+                    <p className="text-xs font-semibold text-center text-[var(--accent-tint-fg)]">
                       Delete this transaction? Account balances will adjust once.
                     </p>
                     <div className="flex gap-2">
@@ -4385,7 +4370,7 @@ export default function BudgetView({
                       <button
                         type="button"
                         onClick={() => handleDeleteTransactionWithReversal(editingTransaction.id)}
-                        className="flex-1 py-2.5 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white"
+                        className="flex-1 py-2.5 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white"
                       >
                         Confirm Delete
                       </button>

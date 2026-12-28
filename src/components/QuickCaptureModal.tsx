@@ -24,11 +24,11 @@ export function QuickCaptureModal({
 
   const intentMeta = parsed
     ? parsed.intent === "expense"
-      ? { label: "Expense", color: "#FF5722", Icon: Wallet }
+      ? { label: "Expense", color: "#3B6FD8", Icon: Wallet }
       : parsed.intent === "event"
       ? { label: "Event", color: "#4D6D82", Icon: Calendar }
       : parsed.intent === "food"
-      ? { label: "Food Search", color: "#E67E5A", Icon: Utensils }
+      ? { label: "Food Search", color: "#5B8DEF", Icon: Utensils }
       : { label: "Task", color: "#76ABAE", Icon: Check }
     : null;
 
@@ -42,7 +42,7 @@ export function QuickCaptureModal({
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[var(--divider)]">
-          <Command size={16} className="text-[#FF5722] flex-shrink-0" />
+          <Command size={16} className="text-[var(--accent-tint-fg)] flex-shrink-0" />
           <input
             type="text"
             autoFocus
@@ -56,7 +56,7 @@ export function QuickCaptureModal({
               }
             }}
             placeholder='Try "Chipotle $14.50 food", "Dentist Fri 2pm", "todo: email advisor", or "log 2 cups cheerios"'
-            style={{ caretColor: "#FF5722" }}
+            style={{ caretColor: "#3B6FD8" }}
             className="flex-1 bg-transparent text-sm text-[#303841] dark:text-[#EFE8DD] placeholder:text-[#5B6570]/60 dark:placeholder:text-[#9AA5B1]/60 outline-none"
           />
           <button
@@ -95,7 +95,7 @@ export function QuickCaptureModal({
               <button
                 type="button"
                 onClick={submit}
-                className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white flex-shrink-0"
+                className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white flex-shrink-0"
               >
                 Enter ↵
               </button>
@@ -103,7 +103,7 @@ export function QuickCaptureModal({
           ) : (
             <div className="grid grid-cols-2 gap-2 text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
               <div className="px-3 py-2 rounded-xl border border-[var(--divider)]">
-                <strong className="text-[#FF5722]">Expense:</strong> Chipotle $14.50 food
+                <strong className="text-[var(--accent-tint-fg)]">Expense:</strong> Chipotle $14.50 food
               </div>
               <div className="px-3 py-2 rounded-xl border border-[var(--divider)]">
                 <strong className="text-[#4D6D82]">Event:</strong> Dentist Fri 2pm
@@ -112,7 +112,7 @@ export function QuickCaptureModal({
                 <strong className="text-[#76ABAE]">Task:</strong> todo: email advisor
               </div>
               <div className="px-3 py-2 rounded-xl border border-[var(--divider)]">
-                <strong className="text-[#E67E5A]">Food:</strong> log 2 cups oats
+                <strong className="text-[#5B8DEF]">Food:</strong> log 2 cups oats
               </div>
             </div>
           )}

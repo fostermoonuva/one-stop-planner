@@ -321,9 +321,9 @@ export function EventFormBody({
   );
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col max-h-[calc(85vh-64px)]">
       {/* Scrollable Sheet Body */}
-      <div className="space-y-0 divide-y divide-[var(--divider)]">
+      <div className="flex-1 overflow-y-auto pb-8 space-y-0 divide-y divide-[var(--divider)]" style={{ scrollbarWidth: "none" }}>
         {/* 1. Title Hero Input */}
         <div className="pb-4">
           <input
@@ -341,8 +341,8 @@ export function EventFormBody({
               }
             }}
             autoFocus
-            style={{ caretColor: "#FF5722" }}
-            className="w-full bg-transparent text-xl font-bold tracking-tight text-[#303841] dark:text-[#EFE8DD] placeholder:text-[#5B6570]/50 dark:placeholder:text-[#9AA5B1]/50 pb-2 border-b border-[var(--divider)] focus:border-[#FF5722] outline-none transition-colors"
+            style={{ caretColor: "#3B6FD8" }}
+            className="w-full bg-transparent text-xl font-bold tracking-tight text-[#303841] dark:text-[#EFE8DD] placeholder:text-[#5B6570]/50 dark:placeholder:text-[#9AA5B1]/50 pb-2 border-b border-[var(--divider)] focus:border-[var(--accent-primary)] outline-none transition-colors"
           />
         </div>
 
@@ -526,7 +526,7 @@ export function EventFormBody({
                       className={[
                         "px-3 py-1.5 rounded-full text-xs font-semibold border transition-all",
                         repeatEndType === val
-                          ? "bg-[#FF5722]/15 border-[#FF5722] text-[#FF5722]"
+                          ? "bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-tint-fg)]"
                           : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]",
                       ].join(" ")}
                     >
@@ -617,14 +617,14 @@ export function EventFormBody({
             placeholder="Add location or link"
             value={location}
             onChange={e => setLocation(e.target.value)}
-            style={{ caretColor: "#FF5722" }}
+            style={{ caretColor: "#3B6FD8" }}
             className="flex-1 bg-transparent text-sm text-[#303841] dark:text-[#EFE8DD] placeholder:text-[#5B6570]/60 dark:placeholder:text-[#9AA5B1]/60 outline-none py-1"
           />
           {location && (
             <button
               type="button"
               onClick={() => setLocation("")}
-              className="text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722]"
+              className="text-[#5B6570] dark:text-[#9AA5B1] hover:text-[var(--accent-tint-fg)]"
               aria-label="Clear location"
             >
               <X size={13} />
@@ -684,7 +684,7 @@ export function EventFormBody({
                       type="button"
                       onClick={() => removeAlertOption(opt)}
                       aria-label={`Remove ${lbl} alert`}
-                      className="hover:text-[#FF5722] transition-colors"
+                      className="hover:text-[var(--accent-tint-fg)] transition-colors"
                     >
                       <X size={11} />
                     </button>
@@ -703,7 +703,7 @@ export function EventFormBody({
             placeholder="Add notes..."
             value={notes}
             onChange={e => setNotes(e.target.value)}
-            style={{ caretColor: "#FF5722", resize: "none" }}
+            style={{ caretColor: "#3B6FD8", resize: "none" }}
             className="flex-1 bg-transparent text-sm text-[#303841] dark:text-[#EFE8DD] placeholder:text-[#5B6570]/60 dark:placeholder:text-[#9AA5B1]/60 outline-none leading-relaxed"
           />
         </div>
@@ -711,13 +711,13 @@ export function EventFormBody({
 
       {/* Validation Error */}
       {validationError && (
-        <div className="mt-2 px-3.5 py-2 rounded-xl bg-[#FF5722]/12 border border-[#FF5722]/30 text-xs font-semibold text-[#FF5722]">
+        <div className="mt-2 px-3.5 py-2 rounded-lg bg-[var(--warning-tint)] border border-[var(--warning)]/30 text-xs font-semibold text-[var(--warning)]">
           {validationError}
         </div>
       )}
 
-      {/* 8. Sticky/Bottom Action Bar */}
-      <div className="sticky bottom-0 pt-3 pb-1 mt-3 border-t border-[var(--divider)] bg-[#EFE8DD]/95 dark:bg-[#1B222C]/95 backdrop-blur-sm space-y-2.5">
+      {/* 8. Bottom Action Bar (Anchored outside scroll area with safe-area padding) */}
+      <div className="flex-shrink-0 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] mt-2 border-t border-[var(--divider)] bg-[var(--modal-bg)] space-y-2.5">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
@@ -731,7 +731,7 @@ export function EventFormBody({
             onClick={handleSubmit}
             className="flex-[1.5] py-3 rounded-full text-sm font-bold text-white transition-all duration-200 active:scale-[0.98]"
             style={{
-              backgroundColor: title.trim() ? "#FF5722" : "rgba(255,87,34,0.4)",
+              backgroundColor: title.trim() ? "#3B6FD8" : "rgba(59, 111, 216,0.4)",
             }}
           >
             {mode === "edit" ? "Save Changes" : "Save Event"}
@@ -744,13 +744,13 @@ export function EventFormBody({
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
-                className="w-full py-2 rounded-full text-xs font-semibold text-[#FF5722] hover:bg-[#FF5722]/10 flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full py-2 rounded-lg text-xs font-semibold text-[var(--warning)] hover:bg-[var(--warning-tint)] flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Trash2 size={12} /> Delete Event
               </button>
             ) : (
-              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FF5722]/10 border border-[#FF5722]/30">
-                <span className="text-xs font-semibold text-[#FF5722]">
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--warning-tint)] border border-[var(--warning)]/30">
+                <span className="text-xs font-semibold text-[var(--warning)]">
                   Delete this event?
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -764,7 +764,7 @@ export function EventFormBody({
                   <button
                     type="button"
                     onClick={() => onDelete(initialEvent.id)}
-                    className="px-3 py-1 rounded-full text-xs font-bold bg-[#FF5722] text-white"
+                    className="px-3 py-1 rounded-lg text-xs font-bold bg-[var(--warning)] text-white"
                   >
                     Confirm Delete
                   </button>
@@ -813,10 +813,7 @@ export function EventFormModal({
             <X size={13} className="text-[#5B6570] dark:text-[#9AA5B1]" />
           </button>
         </div>
-        <div
-          className="px-6 pt-4 pb-4 overflow-y-auto max-h-[85vh]"
-          style={{ scrollbarWidth: "none" }}
-        >
+        <div className="px-6 pt-4 overflow-hidden flex-1 flex flex-col">
           <EventFormBody
             mode="create"
             selectedDate={selectedDate}

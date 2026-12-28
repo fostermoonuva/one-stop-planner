@@ -1,9 +1,7 @@
 import { useState, useEffect } from "react";
 import { Dumbbell, Play, Calendar, MoreHorizontal } from "lucide-react";
-import { CompassStarLogo } from "./CompassStarLogo";
 import type { CalMeal, CalWorkout, CalEvent, CalTask, ActiveWO } from "../app/App";
 import { isToday, t2m, m2d, fmtT, MF } from "../app/App";
-import { WorkoutInsightsView } from "./WorkoutInsightsView";
 import { WORKOUT_TYPE_META } from "./WorkoutTrackers";
 import { formatCardioMetrics, formatLateralityLabel } from "../lib/exerciseLibrary";
 import { resolveWorkoutCalories } from "../lib/calorieEstimator";
@@ -11,7 +9,6 @@ import type { NutritionGoals } from "../data/commonFoods";
 import type { SleepLog } from "../lib/healthTypes";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-type WorkoutsInternalTab = "sessions" | "insights";
 
 interface FitnessViewProps {
   selectedDate: Date;
@@ -67,7 +64,7 @@ function WorkoutsSubView({
         </div>
         <div className="flex gap-2">
           <button onClick={() => onModal("startWorkout")}
-            className="flex items-center gap-2 px-4 py-2 rounded-full font-bold text-xs bg-[#FF5722] hover:bg-[#E64A19] text-white transition-all duration-200 active:scale-[0.98]">
+            className="flex items-center gap-2 px-4 py-2 rounded-full font-bold text-xs bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white transition-all duration-200 active:scale-[0.98]">
             <Play size={12} fill="currentColor" /> Start
           </button>
           <button onClick={() => onModal("pastWorkout")}
@@ -80,7 +77,7 @@ function WorkoutsSubView({
       <div className="flex-1 overflow-y-auto px-4 md:px-2 pb-4 md:pb-6 space-y-4" style={{ scrollbarWidth: "none" }}>
         {/* Active workout banner */}
         {activeWorkout && (
-          <button onClick={onResumeWorkout} className="w-full py-3.5 border-y border-[#FF5722]/30 text-left transition-all duration-200 active:scale-[0.98]">
+          <button onClick={onResumeWorkout} className="w-full py-3.5 border-y border-[var(--accent-primary)]/30 text-left transition-all duration-200 active:scale-[0.98]">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: `${activeMeta.color}20` }}>
                 <activeMeta.icon size={16} style={{ color: activeMeta.color }} />
@@ -114,7 +111,7 @@ function WorkoutsSubView({
         {sorted.length === 0 && !activeWorkout && (
           <div className="flex flex-col items-center justify-center py-12 gap-4 text-center">
             <div className="w-16 h-16 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
-              <Dumbbell size={28} className="text-[#FF5722]" />
+              <Dumbbell size={28} className="text-[var(--accent-tint-fg)]" />
             </div>
             <div>
               <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold text-sm">No workouts yet</p>
@@ -122,7 +119,7 @@ function WorkoutsSubView({
             </div>
             <div className="flex gap-2">
               <button onClick={() => onModal("startWorkout")}
-                className="px-6 py-2.5 rounded-full font-bold text-sm bg-[#FF5722] hover:bg-[#E64A19] text-white transition-all duration-200 active:scale-[0.98]">
+                className="px-6 py-2.5 rounded-full font-bold text-sm bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white transition-all duration-200 active:scale-[0.98]">
                 Start First Workout
               </button>
               <button onClick={() => onModal("pastWorkout")}
@@ -164,25 +161,40 @@ function WorkoutsSubView({
             const calEst = resolveWorkoutCalories(w, bodyWeightLbs);
 
             return (
-              <div key={w.id} onClick={() => onDetail("workout", w.id)} className="p-4 rounded-2xl border border-[var(--divider)] bg-[#F7F3EC]/50 dark:bg-[#26303D]/40 hover:border-[#76ABAE]/50 cursor-pointer group transition-colors">
-                <div className="flex items-start justify-between mb-2 gap-3">
+              <div key={w.id} onClick={() => onDetail("workout", w.id)} className="p-4 rounded-xl border border-[var(--divider)] bg-[var(--card-bg)] hover:border-[#76ABAE]/50 cursor-pointer group transition-colors">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between mb-2 gap-2.5">
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full flex-shrink-0"
-                        style={{ backgroundColor: `${meta.color}1F`, color: meta.color }}
-                      >
-                        {meta.label}
-                      </span>
-                      <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold text-sm truncate group-hover:text-[#76ABAE] transition-colors">{w.name}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md flex-shrink-0"
+                          style={{ backgroundColor: `${meta.color}1F`, color: meta.color }}
+                        >
+                          {meta.label}
+                        </span>
+                        <p className="text-[var(--text-primary)] font-semibold text-sm truncate group-hover:text-[#76ABAE] transition-colors">{w.name}</p>
+                      </div>
+                      {onEditWorkout && (
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            onEditWorkout(w);
+                          }}
+                          aria-label={`Edit ${w.name}`}
+                          className="sm:hidden w-8 h-8 rounded-lg flex items-center justify-center border border-[var(--divider)] text-[var(--text-secondary)] flex-shrink-0"
+                        >
+                          <MoreHorizontal size={13} />
+                        </button>
+                      )}
                     </div>
-                    <p className="text-[#5B6570] dark:text-[#9AA5B1] tabular-nums text-xs mt-1">{label} · {m2d(t2m(w.startTime))} – {m2d(t2m(w.endTime))}</p>
+                    <p className="text-[var(--text-secondary)] tabular-nums text-xs mt-1 whitespace-nowrap">{label} · {m2d(t2m(w.startTime))} – {m2d(t2m(w.endTime))}</p>
                   </div>
-                  <div className="flex items-center gap-2.5 flex-shrink-0 tabular-nums">
+                  <div className="flex flex-wrap items-center gap-2 flex-shrink-0 tabular-nums">
                     {wType === "lift" && (
                       <>
                         <span className="text-xs text-[#76ABAE] font-semibold">{doneSets}/{totalSets} sets</span>
-                        <span className="text-xs text-[#E67E5A] font-semibold">{volume} lb</span>
+                        <span className="text-xs text-[#5B8DEF] font-semibold">{volume} lb</span>
                       </>
                     )}
                     {wType === "cardio" && w.cardio && (
@@ -193,7 +205,7 @@ function WorkoutsSubView({
                           <span className="text-xs text-[#76ABAE] font-semibold">{w.cardio.floors} fl</span>
                         ) : null}
                         {cardioCalc?.paceLabel && (
-                          <span className="text-xs text-[#E67E5A] font-semibold">{cardioCalc.paceLabel}</span>
+                          <span className="text-xs text-[#5B8DEF] font-semibold">{cardioCalc.paceLabel}</span>
                         )}
                       </>
                     )}
@@ -209,10 +221,10 @@ function WorkoutsSubView({
                         <span className="text-xs text-[#76ABAE] font-semibold">{w.sport.intensity}/10</span>
                       </>
                     )}
-                    <span className="text-xs font-semibold tabular-nums text-[#E67E5A]">
+                    <span className="text-xs font-semibold tabular-nums text-[#5B8DEF]">
                       {calEst.isManual ? `${calEst.calories} kcal` : `~${calEst.calories} kcal`}
                     </span>
-                    <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#FF5722]">{dur}m</span>
+                    <span className="rounded-md px-2 py-0.5 text-[11px] font-semibold border border-[var(--divider)] text-[var(--text-primary)]">{dur}m</span>
                     {onEditWorkout && (
                       <button
                         type="button"
@@ -221,7 +233,7 @@ function WorkoutsSubView({
                           onEditWorkout(w);
                         }}
                         aria-label={`Edit ${w.name}`}
-                        className="w-7 h-7 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#76ABAE] transition-colors"
+                        className="hidden sm:flex w-7 h-7 rounded-lg items-center justify-center border border-[var(--divider)] text-[var(--text-secondary)] hover:text-[#76ABAE] transition-colors"
                       >
                         <MoreHorizontal size={12} />
                       </button>
@@ -279,7 +291,7 @@ function WorkoutElapsed({
   }, [pausedAt]);
   const effectiveNow = pausedAt ? new Date(pausedAt).getTime() : Date.now();
   const secs = Math.floor((effectiveNow - new Date(startedAt).getTime() - accumulatedPausedMs) / 1000);
-  return <span className="text-sm font-mono font-bold tabular-nums text-[#FF5722]">{fmtT(Math.max(0, secs))}</span>;
+  return <span className="text-sm font-mono font-bold tabular-nums text-[var(--accent-tint-fg)]">{fmtT(Math.max(0, secs))}</span>;
 }
 
 // ─── Main Fitness View ────────────────────────────────────────────────────────
@@ -288,8 +300,8 @@ export default function FitnessView({
   setSelectedDate: _setSelectedDate, 
   calMeals: _calMeals, 
   calWorkouts, 
-  calEvents = [],
-  calTasks = [],
+  calEvents: _calEvents = [],
+  calTasks: _calTasks = [],
   activeWorkout, 
   onModal, 
   onResumeWorkout, 
@@ -299,8 +311,6 @@ export default function FitnessView({
   nutritionGoals: _nutritionGoals,
   embedded = false,
 }: FitnessViewProps) {
-  const [workoutsTab, setWorkoutsTab] = useState<WorkoutsInternalTab>("sessions");
-
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header with Workouts | Insights switcher */}
@@ -312,53 +322,20 @@ export default function FitnessView({
           </div>
         )}
         
-        {/* Segmented Pill Control */}
-        <div className="inline-flex rounded-full p-1 bg-[#E5DDD0] dark:bg-[#151B23] border border-[var(--divider)]">
-          <button
-            type="button"
-            onClick={() => setWorkoutsTab("sessions")}
-            className={`flex items-center gap-2 px-4 py-1.5 rounded-full font-semibold text-xs transition-all duration-150 active:scale-[0.97] ${
-              workoutsTab === "sessions"
-                ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
-                : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
-            }`}>
-            <Dumbbell size={14} strokeWidth={1.8} className={workoutsTab === "sessions" ? "text-[#FF5722]" : ""} />
-            Sessions
-          </button>
-          <button
-            type="button"
-            onClick={() => setWorkoutsTab("insights")}
-            className={`flex items-center gap-2 px-4 py-1.5 rounded-full font-semibold text-xs transition-all duration-150 active:scale-[0.97] ${
-              workoutsTab === "insights"
-                ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
-                : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
-            }`}>
-            <CompassStarLogo variant="outline" size={14} strokeWidth={1.8} className={workoutsTab === "insights" ? "text-[#76ABAE]" : ""} />
-            Insights
-          </button>
-        </div>
+        {/* Direct Sessions view (Insights lives solely in the Insights tab) */}
       </div>
 
       {/* Tab Content (Fitness stays focused on training) */}
-      <div key={workoutsTab} className="flex-1 overflow-hidden mt-1 animate-view-fade flex flex-col">
-        {workoutsTab === "sessions" ? (
-          <WorkoutsSubView 
-            calWorkouts={calWorkouts}
-            activeWorkout={activeWorkout}
-            onModal={onModal}
-            onResumeWorkout={onResumeWorkout}
-            onDetail={onDetail}
-            onEditWorkout={onEditWorkout}
-            bodyWeightLbs={bodyWeightLbs}
-          />
-        ) : (
-          <WorkoutInsightsView
-            calWorkouts={calWorkouts}
-            calEvents={calEvents}
-            calTasks={calTasks}
-            bodyWeightLbs={bodyWeightLbs}
-          />
-        )}
+      <div className="flex-1 overflow-hidden mt-1 animate-view-fade flex flex-col">
+        <WorkoutsSubView
+          calWorkouts={calWorkouts}
+          activeWorkout={activeWorkout}
+          onModal={onModal}
+          onResumeWorkout={onResumeWorkout}
+          onDetail={onDetail}
+          onEditWorkout={onEditWorkout}
+          bodyWeightLbs={bodyWeightLbs}
+        />
       </div>
     </div>
   );

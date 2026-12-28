@@ -272,7 +272,7 @@ export function AccountMenu({
           </div>
           <div>
             <p className="text-[#303841] dark:text-[#EFE8DD] font-semibold capitalize">@{username}</p>
-            <p className="text-xs mt-0.5" style={{ color: syncStatus === "error" ? "#FF5722" : "#76ABAE" }}>
+            <p className="text-xs mt-0.5" style={{ color: syncStatus === "error" ? "#3B6FD8" : "#76ABAE" }}>
               {syncStatus === "saving"
                 ? "Saving…"
                 : syncStatus === "error"
@@ -300,7 +300,7 @@ export function AccountMenu({
                   pushState.enabled
                     ? "bg-[#76ABAE]"
                     : pushState.permission === "denied"
-                    ? "bg-[#FF5722]/50"
+                    ? "bg-[var(--accent-tint)]"
                     : "bg-[#303841]/15 dark:bg-[#EFE8DD]/15"
                 }`}
               >
@@ -315,8 +315,8 @@ export function AccountMenu({
 
             {/* iOS Permission Error Banner */}
             {pushError && (
-              <div className="rounded-xl p-3 mb-2 bg-[#FF5722]/10 border border-[#FF5722]/30">
-                <p className="text-xs text-[#FF5722] leading-relaxed">
+              <div className="rounded-xl p-3 mb-2 bg-[var(--accent-tint)] border border-[var(--accent-primary)]/30">
+                <p className="text-xs text-[var(--accent-tint-fg)] leading-relaxed">
                   {pushError}
                 </p>
               </div>
@@ -482,7 +482,7 @@ export function AccountMenu({
                 type="button"
                 onClick={handleSave}
                 disabled={saving}
-                className="w-full py-3 rounded-full font-bold text-sm text-white bg-[#FF5722] hover:bg-[#E64A19] disabled:opacity-50 active:scale-[0.98] transition-all"
+                className="w-full py-3 rounded-full font-bold text-sm text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-50 active:scale-[0.98] transition-all"
               >
                 {saving ? "Saving…" : "Save Preferences"}
               </button>
@@ -512,7 +512,7 @@ export function AccountMenu({
             onSignOut();
             onClose();
           }}
-          className="w-full flex items-center justify-center gap-2 py-3 rounded-full font-semibold text-sm bg-[#FF5722]/12 text-[#FF5722] hover:bg-[#FF5722]/20 active:scale-[0.98] transition-all"
+          className="w-full flex items-center justify-center gap-2 py-3 rounded-full font-semibold text-sm bg-[var(--accent-tint)] text-[var(--accent-tint-fg)] hover:bg-[var(--accent-tint)] active:scale-[0.98] transition-all"
         >
           <LogOut size={16} />
           Sign out

@@ -182,7 +182,7 @@ export function NutritionInsightsView({
     return (
       <div className="flex flex-col items-center justify-center py-16 px-4 text-center gap-3">
         <div className="w-14 h-14 rounded-full flex items-center justify-center bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)]">
-          <TrendingUp size={24} className="text-[#E67E5A]" />
+          <TrendingUp size={24} className="text-[#5B8DEF]" />
         </div>
         <p className="text-sm font-semibold text-[#303841] dark:text-[#EFE8DD]">
           No nutrition insights yet
@@ -214,7 +214,7 @@ export function NutritionInsightsView({
       {/* Range Toggle Header */}
       <div className="pt-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Flame size={15} className="text-[#FF5722]" />
+          <Flame size={15} className="text-[var(--accent-tint-fg)]" />
           <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
             Calorie & Protein Consistency ({analytics.loggedDaysCount} logged day{analytics.loggedDaysCount === 1 ? "" : "s"})
           </p>
@@ -243,13 +243,13 @@ export function NutritionInsightsView({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-[var(--divider)]">
           <div>
             <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Avg Daily Calories</p>
-            <p className="text-xl font-bold tabular-nums text-[#FF5722] mt-0.5">
+            <p className="text-xl font-bold tabular-nums text-[var(--accent-tint-fg)] mt-0.5">
               {analytics.avgDailyCalories}
             </p>
           </div>
           <div>
             <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">Avg Daily Protein</p>
-            <p className="text-xl font-bold tabular-nums text-[#E67E5A] mt-0.5">
+            <p className="text-xl font-bold tabular-nums text-[#5B8DEF] mt-0.5">
               {analytics.avgDailyProtein}g
             </p>
           </div>
@@ -291,7 +291,7 @@ export function NutritionInsightsView({
                 onClick={() => setChartMetric("calories")}
                 className={`px-3 py-1 rounded-full text-[11px] font-semibold ${
                   chartMetric === "calories"
-                    ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#FF5722]"
+                    ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[var(--accent-tint-fg)]"
                     : "text-[#5B6570] dark:text-[#9AA5B1]"
                 }`}
               >
@@ -302,7 +302,7 @@ export function NutritionInsightsView({
                 onClick={() => setChartMetric("protein")}
                 className={`px-3 py-1 rounded-full text-[11px] font-semibold ${
                   chartMetric === "protein"
-                    ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#E67E5A]"
+                    ? "bg-[#F7F3EC] dark:bg-[#26303D] text-[#5B8DEF]"
                     : "text-[#5B6570] dark:text-[#9AA5B1]"
                 }`}
               >
@@ -319,7 +319,7 @@ export function NutritionInsightsView({
               value: chartMetric === "calories" ? d.calories : d.protein,
             }))}
             target={chartMetric === "calories" ? goals.calories : goals.protein}
-            color={chartMetric === "calories" ? "#FF5722" : "#E67E5A"}
+            color={chartMetric === "calories" ? "#3B6FD8" : "#5B8DEF"}
             unit={chartMetric === "calories" ? "kcal" : "g"}
             extraSeries={
               chartMetric === "calories" && showNetAndBurn
@@ -443,7 +443,7 @@ export function NutritionInsightsView({
       <section className="pt-6 border-t border-[var(--divider)] grid grid-cols-1 lg:grid-cols-2 gap-8">
         <div className="space-y-4">
           <div className="flex items-center gap-2">
-            <Target size={15} className="text-[#E67E5A]" />
+            <Target size={15} className="text-[#5B8DEF]" />
             <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
               Actual vs. Target Macro Split
             </p>
@@ -458,7 +458,7 @@ export function NutritionInsightsView({
                 </span>
               </div>
               <div className="h-3 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden flex">
-                <div style={{ width: `${analytics.macroSplit.actual.proteinPct}%`, backgroundColor: "#E67E5A" }} />
+                <div style={{ width: `${analytics.macroSplit.actual.proteinPct}%`, backgroundColor: "#5B8DEF" }} />
                 <div style={{ width: `${analytics.macroSplit.actual.carbsPct}%`, backgroundColor: "#D99B43" }} />
                 <div style={{ width: `${analytics.macroSplit.actual.fatPct}%`, backgroundColor: "#76ABAE" }} />
               </div>
@@ -472,7 +472,7 @@ export function NutritionInsightsView({
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden flex opacity-80">
-                <div style={{ width: `${analytics.macroSplit.target.proteinPct}%`, backgroundColor: "#E67E5A" }} />
+                <div style={{ width: `${analytics.macroSplit.target.proteinPct}%`, backgroundColor: "#5B8DEF" }} />
                 <div style={{ width: `${analytics.macroSplit.target.carbsPct}%`, backgroundColor: "#D99B43" }} />
                 <div style={{ width: `${analytics.macroSplit.target.fatPct}%`, backgroundColor: "#76ABAE" }} />
               </div>
@@ -491,11 +491,11 @@ export function NutritionInsightsView({
                 <div className="flex items-center justify-between text-xs tabular-nums">
                   <span className="font-semibold text-[#303841] dark:text-[#EFE8DD]">{slot.label}</span>
                   <span className="text-[#5B6570] dark:text-[#9AA5B1]">
-                    <strong className="text-[#FF5722]">{slot.caloriesPct}% cal</strong> · <strong className="text-[#E67E5A]">{slot.proteinPct}% pro</strong>
+                    <strong className="text-[var(--accent-tint-fg)]">{slot.caloriesPct}% cal</strong> · <strong className="text-[#5B8DEF]">{slot.proteinPct}% pro</strong>
                   </span>
                 </div>
                 <div className="h-1.5 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden">
-                  <div className="h-full rounded-full bg-[#FF5722]" style={{ width: `${slot.caloriesPct}%` }} />
+                  <div className="h-full rounded-full bg-[var(--accent-primary)]" style={{ width: `${slot.caloriesPct}%` }} />
                 </div>
               </div>
             ))}
@@ -507,7 +507,7 @@ export function NutritionInsightsView({
       <section className="pt-6 border-t border-[var(--divider)] grid grid-cols-1 lg:grid-cols-2 gap-8">
         <div className="space-y-3">
           <div className="flex items-center gap-2">
-            <Award size={14} className="text-[#E67E5A]" />
+            <Award size={14} className="text-[#5B8DEF]" />
             <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
               Top Protein Drivers
             </p>
@@ -521,7 +521,7 @@ export function NutritionInsightsView({
                   <span className="font-semibold text-[#303841] dark:text-[#EFE8DD] truncate">
                     {i + 1}. {f.name}
                   </span>
-                  <span className="tabular-nums text-[#E67E5A] font-bold flex-shrink-0">
+                  <span className="tabular-nums text-[#5B8DEF] font-bold flex-shrink-0">
                     {f.totalProtein}g total ({f.count}×)
                   </span>
                 </div>
@@ -575,12 +575,12 @@ export function NutritionInsightsView({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 py-4 border-y border-[var(--divider)]">
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[#303841] dark:text-[#EFE8DD]">
-                <Dumbbell size={14} className="text-[#FF5722]" /> Workout Days vs. Rest Days
+                <Dumbbell size={14} className="text-[var(--accent-tint-fg)]" /> Workout Days vs. Rest Days
               </div>
               <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
                 Workout days ({corr.workoutDays}):{" "}
-                <strong className="text-[#FF5722]">{corr.workoutAvgCal ?? "—"} kcal</strong> ·{" "}
-                <strong className="text-[#E67E5A]">{corr.workoutProteinHitRate ?? "—"}% protein hit</strong>
+                <strong className="text-[var(--accent-tint-fg)]">{corr.workoutAvgCal ?? "—"} kcal</strong> ·{" "}
+                <strong className="text-[#5B8DEF]">{corr.workoutProteinHitRate ?? "—"}% protein hit</strong>
               </p>
               <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
                 Rest days ({corr.restDays}):{" "}
@@ -595,7 +595,7 @@ export function NutritionInsightsView({
               </div>
               <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
                 Busy days ({corr.busyDays}):{" "}
-                <strong className="text-[#FF5722]">{corr.busyProteinHitRate ?? "—"}% protein hit</strong> ·{" "}
+                <strong className="text-[var(--accent-tint-fg)]">{corr.busyProteinHitRate ?? "—"}% protein hit</strong> ·{" "}
                 <strong className="text-[#D99B43]">{corr.busyCalAccuracy ?? "—"}% cal accuracy</strong>
               </p>
               <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">

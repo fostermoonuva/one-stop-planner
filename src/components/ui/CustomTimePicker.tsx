@@ -234,7 +234,7 @@ export function CustomTimePicker({
                   setDraft("");
                   setOpen(false);
                 }}
-                className="w-full py-1.5 text-[11px] font-semibold text-[#FF5722] border-t border-[#D6CEC2] dark:border-white/15 hover:bg-[#FF5722]/10"
+                className="w-full py-1.5 text-[11px] font-semibold text-[var(--accent-tint-fg)] border-t border-[#D6CEC2] dark:border-white/15 hover:bg-[var(--accent-tint)]"
               >
                 Clear
               </button>
@@ -292,7 +292,7 @@ export function CustomTimePicker({
               setOpen(false);
             }
           }}
-          className={`flex-1 min-w-0 bg-transparent outline-none tabular-nums font-medium caret-[#FF5722] text-[#1C2421] dark:text-[#F3F4F6] placeholder:text-[#5B6570]/60 dark:placeholder:text-[#9AA5B1]/60 ${
+          className={`flex-1 min-w-0 bg-transparent outline-none tabular-nums font-medium caret-[var(--accent-primary)] text-[#1C2421] dark:text-[#F3F4F6] placeholder:text-[#5B6570]/60 dark:placeholder:text-[#9AA5B1]/60 ${
             compact ? "px-2 py-1.5 text-base md:text-xs" : "px-2.5 py-2 text-base md:text-sm"
           }`}
         />

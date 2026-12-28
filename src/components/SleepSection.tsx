@@ -165,7 +165,7 @@ export function SleepSection({
               ? "#76ABAE"
               : log.hours >= 6
               ? "#D99B43"
-              : "#FF5722";
+              : "#3B6FD8";
             return (
               <button
                 key={key}
@@ -274,7 +274,7 @@ export function SleepSection({
             <button
               type="button"
               onClick={handleSave}
-              className="w-full py-3 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white font-bold text-sm"
+              className="w-full py-3 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white font-bold text-sm"
             >
               Save Sleep Log
             </button>

@@ -171,7 +171,7 @@ export function BarcodeScannerModal({
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Camera size={16} className="text-[#FF5722]" />
+            <Camera size={16} className="text-[var(--accent-tint-fg)]" />
             <h3 className="text-sm font-bold text-[#303841] dark:text-[#EFE8DD]">
               Scan Barcode
             </h3>
@@ -198,7 +198,7 @@ export function BarcodeScannerModal({
               autoPlay
               className="w-full h-full object-cover"
             />
-            <div className="absolute inset-x-8 top-1/2 -translate-y-1/2 h-24 rounded-xl border-2 border-[#FF5722]/85 pointer-events-none" />
+            <div className="absolute inset-x-8 top-1/2 -translate-y-1/2 h-24 rounded-xl border-2 border-[var(--accent-primary)]/30 pointer-events-none" />
           </div>
         )}
 
@@ -227,7 +227,7 @@ export function BarcodeScannerModal({
         </div>
 
         {errorMsg && (
-          <div className="p-3 rounded-xl bg-[#FF5722]/12 border border-[#FF5722]/30 text-xs font-semibold text-[#FF5722]">
+          <div className="p-3 rounded-lg bg-[var(--warning-tint)] border border-[var(--warning)]/30 text-xs font-semibold text-[var(--warning)]">
             {errorMsg}
           </div>
         )}
@@ -252,7 +252,7 @@ export function BarcodeScannerModal({
               type="button"
               disabled={loadingLookup || manualCode.replace(/\D/g, "").length < 6}
               onClick={() => void handleBarcodeLookup(manualCode.trim())}
-              className="px-4 py-2 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white disabled:opacity-40"
+              className="px-4 py-2 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white disabled:opacity-40"
             >
               Find
             </button>

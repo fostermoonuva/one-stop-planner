@@ -19,7 +19,7 @@ import {
 import { CustomDatePicker } from "./ui/CustomDatePicker";
 import { DEFAULT_HYDRATION_GOAL_CUPS, type HydrationLog, type WeightLog } from "../lib/healthTypes";
 import { getDailyNutritionTotals, type AlcoholLog } from "../lib/nutritionEngine";
-import { CompassStarOutlineIcon } from "./CompassStarLogo";
+import { getDefaultMealTypeByTime } from "../lib/formatters";
 import type { CalEvent, CalMeal, CalTask, CalWorkout, MealType } from "../app/App";
 import { addDays, dKey, isToday, nowHHMM, uid, MF } from "../app/App";
 import {
@@ -361,7 +361,6 @@ export function NutritionView({
               [
                 { id: "daily_log", label: "Daily Log",    icon: Utensils },
                 { id: "library",   label: "Food Library", icon: BookOpen },
-                { id: "insights",  label: "Insights",     icon: CompassStarOutlineIcon },
               ] as { id: NutritionInternalTab; label: string; icon: React.ElementType }[]
             ).map(tab => {
               const active = subTab === tab.id;
@@ -377,7 +376,7 @@ export function NutritionView({
                       : "text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#303841] dark:hover:text-[#EFE8DD]"
                   }`}
                 >
-                  <Icon size={14} strokeWidth={1.8} className={active ? "text-[#E67E5A]" : ""} />
+                  <Icon size={14} strokeWidth={1.8} className={active ? "text-[#5B8DEF]" : ""} />
                   {tab.label}
                 </button>
               );
@@ -394,8 +393,8 @@ export function NutritionView({
             </button>
             <button
               type="button"
-              onClick={() => setAddModalSlot("breakfast")}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white text-xs font-bold active:scale-[0.97] transition-all"
+              onClick={() => setAddModalSlot(getDefaultMealTypeByTime())}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white text-xs font-bold active:scale-[0.97] transition-all"
             >
               <Plus size={13} /> Add Food
             </button>
@@ -447,11 +446,7 @@ export function NutritionView({
               </button>
             </div>
 
-            <span className="text-xs font-semibold tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
-              {calRemaining >= 0
-                ? `${calRemaining} kcal remaining`
-                : `${Math.abs(calRemaining)} kcal over goal`}
-            </span>
+            <span className="sr-only" />
           </div>
 
           {/* Daily Calorie Equation Strip + Comparison Bar */}
@@ -461,7 +456,7 @@ export function NutritionView({
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                   Consumed
                 </p>
-                <p className="text-lg sm:text-xl font-bold tabular-nums text-[#FF5722]">
+                <p className="text-lg sm:text-xl font-bold tabular-nums text-[var(--accent-tint-fg)]">
                   {totCal.toLocaleString()}
                   <span className="text-[11px] font-medium text-[#5B6570] dark:text-[#9AA5B1] ml-1">kcal</span>
                 </p>
@@ -504,7 +499,7 @@ export function NutritionView({
                       Goal: <strong className="text-[#303841] dark:text-[#EFE8DD]">{nutritionGoals.calories.toLocaleString()} kcal</strong>
                       {countBurnTowardGoal ? " (net)" : " (gross)"}
                     </span>
-                    <span className="font-semibold" style={{ color: calRemaining >= 0 ? "#76ABAE" : "#FF5722" }}>
+                    <span className="font-semibold" style={{ color: calRemaining >= 0 ? "#76ABAE" : "#3B6FD8" }}>
                       {calRemaining >= 0
                         ? `${calRemaining.toLocaleString()} remaining`
                         : `${Math.abs(calRemaining).toLocaleString()} over`}
@@ -514,7 +509,7 @@ export function NutritionView({
                     <div className="h-2 rounded-full bg-[#303841]/10 dark:bg-[#EFE8DD]/10 overflow-hidden flex">
                       <div
                         className="h-full rounded-full transition-all duration-500"
-                        style={{ width: `${consumedW}%`, backgroundColor: "#FF5722" }}
+                        style={{ width: `${consumedW}%`, backgroundColor: "#3B6FD8" }}
                         title={`Consumed: ${totCal} kcal`}
                       />
                     </div>
@@ -533,7 +528,7 @@ export function NutritionView({
             {/* Macro Progress Bars */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-[var(--divider)]">
               {[
-                { label: "Protein", val: totPro,  target: nutritionGoals.protein, unit: "g", color: "#E67E5A" },
+                { label: "Protein", val: totPro,  target: nutritionGoals.protein, unit: "g", color: "#5B8DEF" },
                 { label: "Carbs",   val: totCarb, target: nutritionGoals.carbs,   unit: "g", color: "#D99B43" },
                 { label: "Fat",     val: totFat,  target: nutritionGoals.fat,     unit: "g", color: "#76ABAE" },
               ].map(m => {
@@ -651,8 +646,8 @@ export function NutritionView({
                       </span>
                       {items.length > 0 && (
                         <span className="text-xs font-semibold tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
-                          · <span className="text-[#FF5722]">{subCal} kcal</span> ·{" "}
-                          <span className="text-[#E67E5A]">{subPro}g P</span>
+                          · <span className="text-[var(--accent-tint-fg)]">{subCal} kcal</span> ·{" "}
+                          <span className="text-[#5B8DEF]">{subPro}g P</span>
                         </span>
                       )}
                     </button>
@@ -673,9 +668,9 @@ export function NutritionView({
                       <button
                         type="button"
                         onClick={() => setAddModalSlot(sec.id)}
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#FF5722]"
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[var(--accent-primary)]"
                       >
-                        <Plus size={11} className="text-[#FF5722]" /> Add
+                        <Plus size={11} className="text-[var(--accent-tint-fg)]" /> Add
                       </button>
                     </div>
                   </div>
@@ -730,7 +725,7 @@ export function NutritionView({
                                     {m.description && (
                                       <span className="text-[#5B6570] dark:text-[#9AA5B1]">{m.description}</span>
                                     )}
-                                    <span className="font-semibold text-[#E67E5A]">{m.protein}P</span>
+                                    <span className="font-semibold text-[#5B8DEF]">{m.protein}P</span>
                                     <span className="font-semibold text-[#D99B43]">{m.carbs}C</span>
                                     <span className="font-semibold text-[#76ABAE]">{m.fat}F</span>
                                   </div>
@@ -760,14 +755,14 @@ export function NutritionView({
                                     </button>
                                   </div>
 
-                                  <span className="font-bold tabular-nums text-[#FF5722] text-sm w-12 text-right">
+                                  <span className="font-bold tabular-nums text-[var(--accent-tint-fg)] text-sm w-12 text-right">
                                     {m.calories}
                                   </span>
 
                                   <button
                                     type="button"
                                     onClick={() => onDeleteMeal(m.id)}
-                                    className="p-1 text-[#FF5722]/60 hover:text-[#FF5722] transition-colors"
+                                    className="p-1 text-[var(--accent-tint-fg)] hover:text-[var(--accent-tint-fg)] transition-colors"
                                     aria-label={`Delete ${m.name}`}
                                   >
                                     <Trash2 size={13} />
@@ -852,13 +847,13 @@ export function NutritionView({
                             {bi.servings}× {bi.name} ({bi.servingUnit})
                           </span>
                           <div className="flex items-center gap-2">
-                            <span className="tabular-nums text-[#FF5722]">
+                            <span className="tabular-nums text-[var(--accent-tint-fg)]">
                               {Math.round(bi.baseCalories * bi.servings)} cal
                             </span>
                             <button
                               type="button"
                               onClick={() => setBuilderItems(prev => prev.filter((_, i) => i !== idx))}
-                              className="text-[#FF5722]"
+                              className="text-[var(--accent-tint-fg)]"
                             >
                               <Trash2 size={12} />
                             </button>
@@ -908,7 +903,7 @@ export function NutritionView({
                     type="button"
                     disabled={!builderName.trim() || builderItems.length === 0}
                     onClick={handleSaveBuilderMeal}
-                    className="w-full py-2.5 rounded-full text-xs font-bold bg-[#FF5722] text-white disabled:opacity-40"
+                    className="w-full py-2.5 rounded-full text-xs font-bold bg-[var(--accent-primary)] text-white disabled:opacity-40"
                   >
                     Save Meal Combo ({builderItems.length} items)
                   </button>
@@ -933,7 +928,7 @@ export function NutritionView({
                       <div key={meal.id} className="py-3.5 flex items-center justify-between gap-3">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <BookmarkCheck size={14} className="text-[#E67E5A]" />
+                            <BookmarkCheck size={14} className="text-[#5B8DEF]" />
                             <p className="text-sm font-bold text-[#303841] dark:text-[#EFE8DD] truncate">
                               {meal.name}
                             </p>
@@ -941,7 +936,7 @@ export function NutritionView({
                           <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] truncate mt-0.5">
                             {meal.items.map(i => `${i.servings}× ${i.name}`).join(" + ")}
                           </p>
-                          <p className="text-xs font-semibold tabular-nums text-[#FF5722] mt-0.5">
+                          <p className="text-xs font-semibold tabular-nums text-[var(--accent-tint-fg)] mt-0.5">
                             {tot.cal} kcal · {tot.pro}g protein
                           </p>
                         </div>
@@ -956,7 +951,7 @@ export function NutritionView({
                           <button
                             type="button"
                             onClick={() => onDeleteSavedMeal(meal.id)}
-                            className="p-1.5 text-[#FF5722]/60 hover:text-[#FF5722]"
+                            className="p-1.5 text-[var(--accent-tint-fg)] hover:text-[var(--accent-tint-fg)]"
                             aria-label={`Delete ${meal.name}`}
                           >
                             <Trash2 size={14} />
@@ -988,7 +983,7 @@ export function NutritionView({
                     onClick={() => setLibraryCategory(cat)}
                     className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
                       libraryCategory === cat
-                        ? "bg-[#FF5722]/18 border-[#FF5722] text-[#FF5722]"
+                        ? "bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-tint-fg)]"
                         : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
                     }`}
                   >
@@ -1008,7 +1003,7 @@ export function NutritionView({
                         )}
                       </p>
                       <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
-                        {item.category} · {item.servingUnit} · <span className="text-[#FF5722] font-semibold">{item.calories} cal</span> · {item.protein}P · {item.carbs}C · {item.fat}F
+                        {item.category} · {item.servingUnit} · <span className="text-[var(--accent-tint-fg)] font-semibold">{item.calories} cal</span> · {item.protein}P · {item.carbs}C · {item.fat}F
                       </p>
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
@@ -1023,7 +1018,7 @@ export function NutritionView({
                         <button
                           type="button"
                           onClick={() => onDeleteUserFood(item.id)}
-                          className="p-1 text-[#FF5722]/60 hover:text-[#FF5722]"
+                          className="p-1 text-[var(--accent-tint-fg)] hover:text-[var(--accent-tint-fg)]"
                           aria-label={`Delete ${item.name}`}
                         >
                           <Trash2 size={13} />
@@ -1118,7 +1113,7 @@ export function NutritionView({
             <button
               type="button"
               onClick={submitWeightLog}
-              className="w-full py-3 rounded-full bg-[#FF5722] hover:bg-[#E64A19] text-white font-bold text-sm"
+              className="w-full py-3 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white font-bold text-sm"
             >
               Save Weight
             </button>

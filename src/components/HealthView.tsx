@@ -36,6 +36,7 @@ import {
   type BodyProfile,
 } from "../lib/nutritionEngine";
 import { generateUuid } from "../lib/plannerStorage";
+import { formatCurrencyWhole } from "../lib/formatters";
 import {
   DEFAULT_HYDRATION_GOAL_CUPS,
   SLEEP_QUALITY_LABELS,
@@ -68,8 +69,8 @@ export interface HealthViewProps extends NutritionViewProps {
 }
 
 const MOOD_META: Record<1 | 2 | 3 | 4 | 5, { label: string; color: string; bg: string }> = {
-  1: { label: "Low",     color: "#FF5722", bg: "rgba(255, 87, 34, 0.14)" },
-  2: { label: "Drained", color: "#E67E5A", bg: "rgba(230, 126, 90, 0.14)" },
+  1: { label: "Low",     color: "#3B6FD8", bg: "rgba(59, 111, 216, 0.14)" },
+  2: { label: "Drained", color: "#5B8DEF", bg: "rgba(91, 141, 239, 0.14)" },
   3: { label: "Steady",  color: "#D99B43", bg: "rgba(217, 155, 67, 0.14)" },
   4: { label: "Good",    color: "#76ABAE", bg: "rgba(118, 171, 174, 0.16)" },
   5: { label: "Great",   color: "#56888B", bg: "rgba(86, 136, 139, 0.18)" },
@@ -413,7 +414,7 @@ export function HealthView(props: HealthViewProps) {
           <button
             type="button"
             onClick={() => setAdaptiveDismissed(true)}
-            className="text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722]"
+            className="text-[#5B6570] dark:text-[#9AA5B1] hover:text-[var(--accent-tint-fg)]"
             aria-label="Dismiss adaptive suggestion"
           >
             <X size={13} />
@@ -430,7 +431,7 @@ export function HealthView(props: HealthViewProps) {
         <div className="flex items-center gap-2">
           <Wallet
             size={13}
-            style={{ color: foodBudget.isOverPace ? "#E67E5A" : "#76ABAE" }}
+            style={{ color: foodBudget.isOverPace ? "#5B8DEF" : "#76ABAE" }}
           />
           <span className="font-semibold text-[#5B6570] dark:text-[#9AA5B1] uppercase tracking-wider text-[10px]">
             Food Budget Remaining
@@ -438,10 +439,9 @@ export function HealthView(props: HealthViewProps) {
         </div>
         <span
           className="font-bold"
-          style={{ color: foodBudget.isOverPace ? "#E67E5A" : "#76ABAE" }}
+          style={{ color: foodBudget.isOverPace ? "#5B8DEF" : "#76ABAE" }}
         >
-          ${foodBudget.remaining.toFixed(0)} left · $
-          {Math.max(0, foodBudget.dailyRemainingPace).toFixed(0)}/day
+          {formatCurrencyWhole(foodBudget.remaining)} left · {formatCurrencyWhole(Math.max(0, foodBudget.dailyRemainingPace))}/day
         </span>
       </div>
     );
@@ -554,9 +554,9 @@ export function HealthView(props: HealthViewProps) {
     : `${MF[selectedDate.getMonth()]} ${selectedDate.getDate()}`;
 
   const SUB_TABS: { id: HealthInternalTab; label: string; icon: React.ElementType; color: string }[] = [
-    { id: "overview",   label: "Overview",     icon: Heart,    color: "#FF5722" },
-    { id: "workouts",   label: "Workouts",     icon: Dumbbell, color: "#FF5722" },
-    { id: "nutrition",  label: "Nutrition",    icon: Utensils, color: "#E67E5A" },
+    { id: "overview",   label: "Overview",     icon: Heart,    color: "#3B6FD8" },
+    { id: "workouts",   label: "Workouts",     icon: Dumbbell, color: "#3B6FD8" },
+    { id: "nutrition",  label: "Nutrition",    icon: Utensils, color: "#5B8DEF" },
     { id: "sleep_mind", label: "Sleep & Mind", icon: Moon,     color: "#7B6D8D" },
   ];
 
@@ -674,7 +674,7 @@ export function HealthView(props: HealthViewProps) {
               <div className="pb-5 md:pb-6 md:pr-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Utensils size={14} className="text-[#FF5722]" />
+                    <Utensils size={14} className="text-[var(--accent-tint-fg)]" />
                     <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
                       Nutrition &amp; Energy
                     </p>
@@ -691,7 +691,7 @@ export function HealthView(props: HealthViewProps) {
                 <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-[var(--divider)] tabular-nums">
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Consumed</p>
-                    <p className="text-lg font-bold text-[#FF5722]">{Math.round(totCal)}</p>
+                    <p className="text-lg font-bold text-[var(--accent-tint-fg)]">{Math.round(totCal)}</p>
                     {alcoholCalToday > 0 && (
                       <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1]">
                         incl. {alcoholCalToday} kcal alc
@@ -709,7 +709,7 @@ export function HealthView(props: HealthViewProps) {
                 </div>
 
                 <div className="space-y-2.5">
-                  {macroRow("Protein", totPro, nutritionGoals.protein, "#E67E5A")}
+                  {macroRow("Protein", totPro, nutritionGoals.protein, "#5B8DEF")}
                   {macroRow("Carbs", totCarb, nutritionGoals.carbs, "#D99B43")}
                   {macroRow("Fat", totFat, nutritionGoals.fat, "#76ABAE")}
                 </div>
@@ -877,7 +877,7 @@ export function HealthView(props: HealthViewProps) {
                       {weightDelta !== null && weightDelta !== 0 && (
                         <span
                           className="text-xs font-semibold"
-                          style={{ color: weightDelta < 0 ? "#76ABAE" : "#E67E5A" }}
+                          style={{ color: weightDelta < 0 ? "#76ABAE" : "#5B8DEF" }}
                         >
                           {weightDelta > 0 ? `+${weightDelta}` : weightDelta} lbs vs 7d ago
                         </span>
@@ -919,7 +919,7 @@ export function HealthView(props: HealthViewProps) {
                   <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-[var(--divider)] tabular-nums">
                     <div>
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">Consumed</p>
-                      <p className="text-lg font-bold text-[#FF5722]">{Math.round(totCal)}</p>
+                      <p className="text-lg font-bold text-[var(--accent-tint-fg)]">{Math.round(totCal)}</p>
                       {alcoholCalToday > 0 && (
                         <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1]">
                           incl. {alcoholCalToday} kcal alc
@@ -936,7 +936,7 @@ export function HealthView(props: HealthViewProps) {
                     </div>
                   </div>
                   <div className="space-y-2.5">
-                    {macroRow("Protein", totPro, nutritionGoals.protein, "#E67E5A")}
+                    {macroRow("Protein", totPro, nutritionGoals.protein, "#5B8DEF")}
                     {macroRow("Carbs", totCarb, nutritionGoals.carbs, "#D99B43")}
                     {macroRow("Fat", totFat, nutritionGoals.fat, "#76ABAE")}
                   </div>
@@ -1108,7 +1108,7 @@ export function HealthView(props: HealthViewProps) {
                 <button
                   type="button"
                   onClick={handleSaveRefl}
-                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-bold bg-[#FF5722] hover:bg-[#E64A19] text-white transition-all active:scale-[0.97]"
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white transition-all active:scale-[0.97]"
                 >
                   {reflSaved ? <><Check size={13} /> Saved</> : "Save Check-In"}
                 </button>
@@ -1348,7 +1348,7 @@ export function HealthView(props: HealthViewProps) {
               <button
                 type="button"
                 onClick={() => setAlcoholModalOpen(false)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722]"
+                className="w-7 h-7 rounded-full flex items-center justify-center text-[#5B6570] dark:text-[#9AA5B1] hover:text-[var(--accent-tint-fg)]"
                 aria-label="Close"
               >
                 <X size={15} />
@@ -1421,7 +1421,7 @@ export function HealthView(props: HealthViewProps) {
                     onDeleteAlcoholLog(editingAlcoholId);
                     setAlcoholModalOpen(false);
                   }}
-                  className="px-3 py-2 rounded-full text-xs font-semibold text-[#FF5722] hover:bg-[#FF5722]/12"
+                  className="px-3 py-2 rounded-full text-xs font-semibold text-[var(--accent-tint-fg)] hover:bg-[var(--accent-tint)]"
                 >
                   Delete
                 </button>
@@ -1463,7 +1463,7 @@ export function HealthView(props: HealthViewProps) {
               <button
                 type="button"
                 onClick={() => setWeightModalOpen(false)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-[#5B6570] dark:text-[#9AA5B1] hover:text-[#FF5722]"
+                className="w-7 h-7 rounded-full flex items-center justify-center text-[#5B6570] dark:text-[#9AA5B1] hover:text-[var(--accent-tint-fg)]"
                 aria-label="Close"
               >
                 <X size={15} />
@@ -1502,7 +1502,7 @@ export function HealthView(props: HealthViewProps) {
               <button
                 type="button"
                 onClick={handleSaveQuickWeight}
-                className="px-5 py-2 rounded-full text-xs font-bold bg-[#FF5722] text-white"
+                className="px-5 py-2 rounded-full text-xs font-bold bg-[var(--accent-primary)] text-white"
               >
                 Save Weight
               </button>
