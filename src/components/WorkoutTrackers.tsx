@@ -520,22 +520,28 @@ function LiftTracker({
                         {si + 1}
                       </button>
                       <input
-                        type="number"
-                        min={0}
-                        value={s.wt || ""}
-                        onChange={e => updateSet(ex.id, si, "wt", Math.max(0, Number(e.target.value)))}
+                        type="text"
+                        inputMode="decimal"
+                        value={s.wt === 0 ? "" : String(s.wt)}
+                        onChange={e => {
+                          const raw = e.target.value.replace(/[^0-9.]/g, "");
+                          updateSet(ex.id, si, "wt", raw === "" ? 0 : Math.max(0, Number(raw) || 0));
+                        }}
                         placeholder="0"
-                        className={`font-bold text-sm text-center rounded-xl py-1.5 outline-none border border-[var(--divider)] tabular-nums w-full ${
+                        className={`font-bold text-base md:text-sm text-center rounded-xl py-1.5 outline-none border border-[var(--divider)] tabular-nums w-full ${
                           darkSurface ? "bg-[#1B222C] text-[#EFE8DD]" : "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
                         }`}
                       />
                       <input
-                        type="number"
-                        min={0}
-                        value={s.reps || ""}
-                        onChange={e => updateSet(ex.id, si, "reps", Math.max(0, Number(e.target.value)))}
+                        type="text"
+                        inputMode="numeric"
+                        value={s.reps === 0 ? "" : String(s.reps)}
+                        onChange={e => {
+                          const raw = e.target.value.replace(/\D/g, "");
+                          updateSet(ex.id, si, "reps", raw === "" ? 0 : Math.max(0, Number(raw) || 0));
+                        }}
                         placeholder="0"
-                        className={`font-bold text-sm text-center rounded-xl py-1.5 outline-none border border-[var(--divider)] tabular-nums w-full ${
+                        className={`font-bold text-base md:text-sm text-center rounded-xl py-1.5 outline-none border border-[var(--divider)] tabular-nums w-full ${
                           darkSurface ? "bg-[#1B222C] text-[#EFE8DD]" : "bg-[#F7F3EC] dark:bg-[#26303D] text-[#303841] dark:text-[#EFE8DD]"
                         }`}
                       />
@@ -1477,6 +1483,16 @@ export function ActiveWorkoutOverlay({
 }) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmFinishOpen, setConfirmFinishOpen] = useState(false);
+
+  useEffect(() => {
+    if (!confirmFinishOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setConfirmFinishOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmFinishOpen]);
   const [savingTplOpen, setSavingTplOpen] = useState(false);
   const [tplNameDraft, setTplNameDraft] = useState("");
   const [tplSavedToast, setTplSavedToast] = useState(false);
@@ -2099,8 +2115,8 @@ export function ActiveWorkoutOverlay({
       >
         <button
           type="button"
-          onClick={onComplete}
-          className="w-full py-3.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white font-bold text-base transition-all duration-200 active:scale-[0.98]"
+          onClick={() => setConfirmFinishOpen(true)}
+          className="w-full py-3.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white font-semibold text-base transition-all duration-200 active:scale-[0.98]"
         >
           Finish Workout
         </button>
@@ -2131,6 +2147,65 @@ export function ActiveWorkoutOverlay({
           </button>
         )}
       </div>
+
+      {/* Centered Finish Workout Confirmation Modal */}
+      {confirmFinishOpen && (() => {
+        const totalSetsCount =
+          workoutType === "lift"
+            ? activeWorkout.exercises.reduce((sum, ex) => sum + ex.sets.length, 0)
+            : 0;
+        const doneSetsCount =
+          workoutType === "lift"
+            ? activeWorkout.exercises.reduce((sum, ex) => sum + ex.sets.filter(s => s.done).length, 0)
+            : 0;
+        const uncheckedCount = Math.max(0, totalSetsCount - doneSetsCount);
+
+        return (
+          <ModalPortal onClose={() => setConfirmFinishOpen(false)}>
+            <div
+              className="w-full max-w-sm rounded-2xl bg-[var(--modal-bg)] border border-[var(--divider)] p-6 space-y-4 shadow-2xl"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="space-y-1.5">
+                <h3 className="text-lg font-semibold text-[var(--text-primary)]">
+                  Finish Workout?
+                </h3>
+                <p className="text-sm text-[var(--text-secondary)] tabular-nums">
+                  Elapsed: <strong className="text-[var(--text-primary)]">{fmtT(elapsedSecs)}</strong>
+                  {workoutType === "lift" && totalSetsCount > 0 && (
+                    <> · <strong className="text-[var(--text-primary)]">{doneSetsCount} of {totalSetsCount}</strong> sets completed</>
+                  )}
+                </p>
+                {workoutType === "lift" && uncheckedCount > 0 && (
+                  <p className="text-xs font-semibold text-[var(--warning)] bg-[var(--warning-tint)] border border-[var(--warning)]/25 rounded-lg px-3 py-2 mt-2">
+                    {uncheckedCount} set{uncheckedCount === 1 ? " isn't" : "s aren't"} checked off yet.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmFinishOpen(false)}
+                  className="btn-secondary flex-1 py-2.5 text-sm"
+                >
+                  Keep Going
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmFinishOpen(false);
+                    onComplete();
+                  }}
+                  className="btn-primary flex-1 py-2.5 text-sm"
+                >
+                  Finish &amp; Save
+                </button>
+              </div>
+            </div>
+          </ModalPortal>
+        );
+      })()}
     </div>
   );
 }
@@ -2222,6 +2297,17 @@ export function PastWorkoutModal({
   const endMin = t2m(endTime);
   const calculatedDuration = Math.max(0, endMin - startMin);
   const isValidDuration = calculatedDuration > 0;
+
+  const [durationInput, setDurationInput] = useState<string>(() =>
+    calculatedDuration > 0 ? String(calculatedDuration) : ""
+  );
+  const durationFocusedRef = useRef(false);
+
+  useEffect(() => {
+    if (!durationFocusedRef.current) {
+      setDurationInput(calculatedDuration > 0 ? String(calculatedDuration) : "");
+    }
+  }, [calculatedDuration]);
 
   const estimatedCalories = estimateWorkoutCalories({
     workoutType,
@@ -2388,22 +2474,46 @@ export function PastWorkoutModal({
               </span>
               <div className="flex items-center gap-2">
                 <input
-                  type="number"
+                  type="text"
                   inputMode="numeric"
-                  min={1}
-                  max={600}
-                  value={calculatedDuration > 0 ? calculatedDuration : ""}
+                  value={durationInput}
+                  onFocus={() => {
+                    durationFocusedRef.current = true;
+                  }}
                   onChange={e => {
-                    const mins = Math.max(1, Math.min(600, Math.round(Number(e.target.value) || 0)));
-                    if (mins > 0) {
-                      const nextEnd = Math.min(23 * 60 + 59, startMin + mins);
+                    const digits = e.target.value.replace(/\D/g, "");
+                    setDurationInput(digits);
+                    if (digits !== "") {
+                      const mins = Math.min(600, Number(digits));
+                      if (mins >= 1) {
+                        const nextEnd = Math.min(23 * 60 + 59, startMin + mins);
+                        const hh = String(Math.floor(nextEnd / 60)).padStart(2, "0");
+                        const mm = String(nextEnd % 60).padStart(2, "0");
+                        setEndTime(`${hh}:${mm}`);
+                      }
+                    }
+                  }}
+                  onBlur={() => {
+                    durationFocusedRef.current = false;
+                    const parsed = Number(durationInput);
+                    if (!durationInput || !Number.isFinite(parsed) || parsed < 1) {
+                      const fallback = calculatedDuration > 0 ? calculatedDuration : 45;
+                      setDurationInput(String(fallback));
+                      const nextEnd = Math.min(23 * 60 + 59, startMin + fallback);
+                      const hh = String(Math.floor(nextEnd / 60)).padStart(2, "0");
+                      const mm = String(nextEnd % 60).padStart(2, "0");
+                      setEndTime(`${hh}:${mm}`);
+                    } else {
+                      const clamped = Math.min(600, Math.round(parsed));
+                      setDurationInput(String(clamped));
+                      const nextEnd = Math.min(23 * 60 + 59, startMin + clamped);
                       const hh = String(Math.floor(nextEnd / 60)).padStart(2, "0");
                       const mm = String(nextEnd % 60).padStart(2, "0");
                       setEndTime(`${hh}:${mm}`);
                     }
                   }}
                   placeholder="45"
-                  className="w-20 rounded-lg px-2.5 py-1.5 text-sm font-bold text-center tabular-nums outline-none border bg-white text-[#1C2421] border-[#D6CEC2] focus:border-[#76ABAE] dark:bg-[#141A22] dark:text-[#F3F4F6] dark:border-white/15 caret-[var(--accent-primary)] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  className="w-20 rounded-lg px-2.5 py-1.5 text-base md:text-sm font-semibold text-center tabular-nums outline-none border bg-white text-[#1C2421] border-[#D6CEC2] focus:border-[var(--accent-primary)] dark:bg-[#141A22] dark:text-[#F3F4F6] dark:border-white/15"
                 />
                 <span className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1]">min</span>
               </div>
@@ -2418,6 +2528,7 @@ export function PastWorkoutModal({
                     const hh = String(Math.floor(nextEnd / 60)).padStart(2, "0");
                     const mm = String(nextEnd % 60).padStart(2, "0");
                     setEndTime(`${hh}:${mm}`);
+                    setDurationInput(String(preset));
                   }}
                   className={`px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums border transition-colors ${
                     calculatedDuration === preset
