@@ -1,8 +1,9 @@
-import type { CalEvent } from "../app/App";
+import type { CalEvent, CalTask } from "../app/App";
 
 export type EventRepeatFrequency =
   | "none"
   | "daily"
+  | "weekdays"
   | "weekly"
   | "biweekly"
   | "monthly"
@@ -11,16 +12,24 @@ export type EventRepeatFrequency =
 
 export type EventCustomRepeatUnit = "day" | "week" | "month" | "year";
 export type EventRepeatEndType = "never" | "date" | "count";
+export type MonthlyRepeatMode = "dayOfMonth" | "firstDay" | "lastDay" | "nthWeekday";
 
 export interface EventRepeatRule {
   frequency: EventRepeatFrequency;
   interval?: number;
   unit?: EventCustomRepeatUnit;
   daysOfWeek?: number[];
+  monthlyMode?: MonthlyRepeatMode;
+  dayOfMonth?: number; // 1–31 (clamped to end of shorter months)
+  nthWeek?: 1 | 2 | 3 | 4 | -1; // -1 = Last
+  nthWeekday?: 0 | 1 | 2 | 3 | 4 | 5 | 6; // 0 = Sun .. 6 = Sat
   endType?: EventRepeatEndType;
-  endDate?: string;
+  endDate?: string; // YYYY-MM-DD
   count?: number;
 }
+
+/** Shared alias used by both Events and Tasks */
+export type RepeatRule = EventRepeatRule;
 
 export interface ExpandedCalEvent extends CalEvent {
   /** YYYY-MM-DD of this rendered occurrence */
@@ -31,7 +40,35 @@ export interface ExpandedCalEvent extends CalEvent {
   isRecurringInstance: boolean;
 }
 
+export interface ExpandedCalTask extends CalTask {
+  /** YYYY-MM-DD of this rendered occurrence */
+  occurrenceDate: string;
+  /** Parent task id (same as `id`) */
+  parentId: string;
+  /** True when generated from a recurring rule */
+  isRecurringInstance: boolean;
+  /** Completion status specifically for this occurrence date */
+  isCompletedForDate: boolean;
+}
+
 // ─── Pure Date String Helpers (timezone-safe local YYYY-MM-DD) ───────────────
+
+const DOW_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DOW_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTH_FULL = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+export function ordinalSuffix(n: number): string {
+  const v = Math.abs(n) % 100;
+  if (v >= 11 && v <= 13) return `${n}th`;
+  const last = v % 10;
+  if (last === 1) return `${n}st`;
+  if (last === 2) return `${n}nd`;
+  if (last === 3) return `${n}rd`;
+  return `${n}th`;
+}
 
 export function parseDateStr(dateStr: string): Date {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
@@ -62,13 +99,44 @@ export function diffDaysDateStr(startStr: string, endStr: string): number {
   return Math.round((b.getTime() - a.getTime()) / 86400000);
 }
 
-function daysInMonth(year: number, monthZeroIndexed: number): number {
+export function daysInMonth(year: number, monthZeroIndexed: number): number {
   return new Date(year, monthZeroIndexed + 1, 0).getDate();
 }
 
 function makeClampedDate(year: number, monthZeroIndexed: number, day: number): Date {
-  const clamped = Math.min(day, daysInMonth(year, monthZeroIndexed));
+  const clamped = Math.max(1, Math.min(day, daysInMonth(year, monthZeroIndexed)));
   return new Date(year, monthZeroIndexed, clamped, 0, 0, 0, 0);
+}
+
+/** Resolves the nth weekday (1..4 or -1 for last) inside a given year/month. Returns null if e.g. 5th doesn't exist. */
+export function getNthWeekdayDate(
+  year: number,
+  monthZeroIndexed: number,
+  nthWeek: 1 | 2 | 3 | 4 | -1,
+  weekday: number
+): Date | null {
+  const dim = daysInMonth(year, monthZeroIndexed);
+  if (nthWeek === -1) {
+    const lastDay = new Date(year, monthZeroIndexed, dim, 0, 0, 0, 0);
+    const diff = (lastDay.getDay() - weekday + 7) % 7;
+    return new Date(year, monthZeroIndexed, dim - diff, 0, 0, 0, 0);
+  }
+  const firstDay = new Date(year, monthZeroIndexed, 1, 0, 0, 0, 0);
+  const offset = (weekday - firstDay.getDay() + 7) % 7;
+  const targetDay = 1 + offset + (nthWeek - 1) * 7;
+  if (targetDay > dim) return null;
+  return new Date(year, monthZeroIndexed, targetDay, 0, 0, 0, 0);
+}
+
+/** Computes which ordinal week (1–4, or -1 if it's the last occurrence of that weekday in the month) an anchor date falls on. */
+export function getAnchorNthWeek(dateStr: string): { nthWeek: 1 | 2 | 3 | 4 | -1; weekday: 0 | 1 | 2 | 3 | 4 | 5 | 6 } {
+  const d = parseDateStr(dateStr);
+  const day = d.getDate();
+  const dim = daysInMonth(d.getFullYear(), d.getMonth());
+  const weekday = d.getDay() as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  const nth = Math.ceil(day / 7);
+  if (day + 7 > dim) return { nthWeek: -1, weekday };
+  return { nthWeek: (Math.min(4, Math.max(1, nth)) as 1 | 2 | 3 | 4), weekday };
 }
 
 function getWeekStartSunday(d: Date): Date {
@@ -98,6 +166,29 @@ export function normalizeRepeatRule(event: CalEvent): EventRepeatRule | null {
   return null;
 }
 
+export function normalizeTaskRepeatRule(task: CalTask): EventRepeatRule | null {
+  if (task.repeat) {
+    if (task.repeat.frequency === "none") return null;
+    return task.repeat;
+  }
+  if (task.repeatDays && task.repeatDays.length > 0) {
+    return {
+      frequency: "custom",
+      interval: 1,
+      unit: "week",
+      daysOfWeek: task.repeatDays,
+      endType: "never",
+    };
+  }
+  return null;
+}
+
+export function isTaskCompletedOnDate(task: CalTask, dateStr: string): boolean {
+  const rule = normalizeTaskRepeatRule(task);
+  if (!rule) return Boolean(task.done);
+  return Array.isArray(task.completedDates) && task.completedDates.includes(dateStr);
+}
+
 function resolveEffectiveUnitAndInterval(
   rule: EventRepeatRule,
   startDow: number
@@ -110,6 +201,8 @@ function resolveEffectiveUnitAndInterval(
   switch (rule.frequency) {
     case "daily":
       return { unit: "day", interval: 1, daysOfWeek: [] };
+    case "weekdays":
+      return { unit: "week", interval: 1, daysOfWeek: [1, 2, 3, 4, 5] };
     case "weekly":
       return {
         unit: "week",
@@ -145,18 +238,20 @@ function resolveEffectiveUnitAndInterval(
 }
 
 /**
- * Generates occurrence start dates (YYYY-MM-DD) for a repeating event up to `maxDateStr`.
- * Respects `never`, `date`, and `count` end conditions cleanly.
+ * Generates occurrence start dates (YYYY-MM-DD) for a repeating anchor date in [rangeStart, rangeEnd].
+ * Supports daily, weekdays, weekly, biweekly, multi-day custom weeks,
+ * monthly (dayOfMonth clamped, firstDay, lastDay, nthWeekday), and yearly.
  */
-function generateOccurrenceStartDates(
-  event: CalEvent,
+function generateOccurrenceStartDatesForAnchor(
+  anchorDateStr: string,
   rule: EventRepeatRule,
   rangeStart: string,
-  rangeEnd: string
+  rangeEnd: string,
+  legacyEndDate?: string
 ): string[] {
-  if (!event.startDate || rangeEnd < event.startDate) return [];
+  if (!anchorDateStr || rangeEnd < anchorDateStr) return [];
 
-  const startD = parseDateStr(event.startDate);
+  const startD = parseDateStr(anchorDateStr);
   const startDow = startD.getDay();
   const anchorDay = startD.getDate();
   const anchorMonth = startD.getMonth();
@@ -167,12 +262,10 @@ function generateOccurrenceStartDates(
   const endByDate =
     rule.endType === "date" && rule.endDate
       ? rule.endDate
-      : !event.repeat && event.repeatDays?.length && event.endDate
-      ? event.endDate
-      : undefined;
+      : legacyEndDate || undefined;
 
   const hardEnd = endByDate && endByDate < rangeEnd ? endByDate : rangeEnd;
-  if (hardEnd < event.startDate) return [];
+  if (hardEnd < anchorDateStr) return [];
 
   const maxCount =
     rule.endType === "count" ? Math.max(1, Math.floor(rule.count ?? 1)) : Infinity;
@@ -181,8 +274,7 @@ function generateOccurrenceStartDates(
   let emittedCount = 0;
 
   if (unit === "day") {
-    let cursorStr = event.startDate;
-    // Fast-forward if no count limit and cursor is way before rangeStart
+    let cursorStr = anchorDateStr;
     if (maxCount === Infinity && cursorStr < rangeStart) {
       const gap = diffDaysDateStr(cursorStr, rangeStart);
       const jumps = Math.floor(gap / interval);
@@ -203,7 +295,7 @@ function generateOccurrenceStartDates(
     const anchorSunday = getWeekStartSunday(startD);
 
     let weekIndex = 0;
-    if (maxCount === Infinity && event.startDate < rangeStart) {
+    if (maxCount === Infinity && anchorDateStr < rangeStart) {
       const rangeSunday = getWeekStartSunday(parseDateStr(rangeStart));
       const weeksBetween = Math.floor(
         Math.round((rangeSunday.getTime() - anchorSunday.getTime()) / 86400000) / 7
@@ -225,7 +317,7 @@ function generateOccurrenceStartDates(
         const occDate = new Date(weekSunday);
         occDate.setDate(weekSunday.getDate() + dow);
         const occStr = formatDateStr(occDate);
-        if (occStr < event.startDate) continue;
+        if (occStr < anchorDateStr) continue;
         if (occStr > hardEnd) return results;
         emittedCount++;
         if (occStr >= rangeStart) results.push(occStr);
@@ -237,8 +329,14 @@ function generateOccurrenceStartDates(
   }
 
   if (unit === "month") {
+    const mode: MonthlyRepeatMode = rule.monthlyMode ?? "dayOfMonth";
+    const targetDay = rule.dayOfMonth ?? anchorDay;
+    const anchorNth = getAnchorNthWeek(anchorDateStr);
+    const nthWeek: 1 | 2 | 3 | 4 | -1 = rule.nthWeek ?? anchorNth.nthWeek;
+    const nthWeekday: number = rule.nthWeekday ?? anchorNth.weekday;
+
     let step = 0;
-    if (maxCount === Infinity && event.startDate < rangeStart) {
+    if (maxCount === Infinity && anchorDateStr < rangeStart) {
       const rs = parseDateStr(rangeStart);
       const monthsBetween =
         (rs.getFullYear() - anchorYear) * 12 + (rs.getMonth() - anchorMonth);
@@ -253,12 +351,26 @@ function generateOccurrenceStartDates(
       const totalMonths = anchorMonth + step;
       const y = anchorYear + Math.floor(totalMonths / 12);
       const m = ((totalMonths % 12) + 12) % 12;
-      const occStr = formatDateStr(makeClampedDate(y, m, anchorDay));
-      if (occStr > hardEnd) break;
-      if (occStr >= event.startDate) {
-        emittedCount++;
-        if (occStr >= rangeStart) results.push(occStr);
-        if (emittedCount >= maxCount) break;
+
+      let occDate: Date | null = null;
+      if (mode === "firstDay") {
+        occDate = new Date(y, m, 1, 0, 0, 0, 0);
+      } else if (mode === "lastDay") {
+        occDate = new Date(y, m, daysInMonth(y, m), 0, 0, 0, 0);
+      } else if (mode === "nthWeekday") {
+        occDate = getNthWeekdayDate(y, m, nthWeek, nthWeekday);
+      } else {
+        occDate = makeClampedDate(y, m, targetDay);
+      }
+
+      if (occDate) {
+        const occStr = formatDateStr(occDate);
+        if (occStr > hardEnd) break;
+        if (occStr >= anchorDateStr) {
+          emittedCount++;
+          if (occStr >= rangeStart) results.push(occStr);
+          if (emittedCount >= maxCount) break;
+        }
       }
       step += interval;
     }
@@ -267,7 +379,7 @@ function generateOccurrenceStartDates(
 
   // unit === "year"
   let stepY = 0;
-  if (maxCount === Infinity && event.startDate < rangeStart) {
+  if (maxCount === Infinity && anchorDateStr < rangeStart) {
     const rs = parseDateStr(rangeStart);
     const yearsBetween = rs.getFullYear() - anchorYear;
     if (yearsBetween > 0) {
@@ -279,7 +391,7 @@ function generateOccurrenceStartDates(
     guard++;
     const occStr = formatDateStr(makeClampedDate(anchorYear + stepY, anchorMonth, anchorDay));
     if (occStr > hardEnd) break;
-    if (occStr >= event.startDate) {
+    if (occStr >= anchorDateStr) {
       emittedCount++;
       if (occStr >= rangeStart) results.push(occStr);
       if (emittedCount >= maxCount) break;
@@ -326,16 +438,20 @@ export function expandEventsForRange(
         cursor = addDaysToDateStr(cursor, 1);
       }
     } else {
-      // Recurring event: support multi-day span only when event uses new `repeat` rule cleanly
       const spanDays = ev.repeat
         ? Math.max(0, ev.endDate && ev.endDate >= ev.startDate ? diffDaysDateStr(ev.startDate, ev.endDate) : 0)
         : 0;
-
-      // Expand search start slightly earlier if recurring occurrences can span multiple days
       const searchStart =
         spanDays > 0 ? addDaysToDateStr(rangeStart, -Math.min(spanDays, 31)) : rangeStart;
+      const legacyEnd = !ev.repeat && ev.repeatDays?.length && ev.endDate ? ev.endDate : undefined;
 
-      const occStarts = generateOccurrenceStartDates(ev, rule, searchStart, rangeEnd);
+      const occStarts = generateOccurrenceStartDatesForAnchor(
+        ev.startDate,
+        rule,
+        searchStart,
+        rangeEnd,
+        legacyEnd
+      );
       const seenDays = new Set<string>();
 
       for (const occStart of occStarts) {
@@ -358,8 +474,59 @@ export function expandEventsForRange(
   return expanded;
 }
 
+/**
+ * Pure recurrence expansion helper for Tasks across [rangeStart, rangeEnd].
+ * Supports per-occurrence completion via `task.completedDates`.
+ */
+export function expandTasksForRange(
+  tasks: CalTask[],
+  rangeStart: string,
+  rangeEnd: string
+): ExpandedCalTask[] {
+  if (!tasks.length || rangeEnd < rangeStart) return [];
+  const expanded: ExpandedCalTask[] = [];
+
+  for (const task of tasks) {
+    if (!task.dueDate) continue;
+    const rule = normalizeTaskRepeatRule(task);
+    if (!rule) {
+      if (task.dueDate >= rangeStart && task.dueDate <= rangeEnd) {
+        expanded.push({
+          ...task,
+          occurrenceDate: task.dueDate,
+          parentId: task.id,
+          isRecurringInstance: false,
+          isCompletedForDate: Boolean(task.done),
+        });
+      }
+    } else {
+      const occs = generateOccurrenceStartDatesForAnchor(
+        task.dueDate,
+        rule,
+        rangeStart,
+        rangeEnd
+      );
+      for (const occStr of occs) {
+        expanded.push({
+          ...task,
+          occurrenceDate: occStr,
+          parentId: task.id,
+          isRecurringInstance: true,
+          isCompletedForDate: isTaskCompletedOnDate(task, occStr),
+        });
+      }
+    }
+  }
+
+  return expanded;
+}
+
 export function eventOccursOnDate(event: CalEvent, dateStr: string): boolean {
   return expandEventsForRange([event], dateStr, dateStr).length > 0;
+}
+
+export function taskOccursOnDate(task: CalTask, dateStr: string): boolean {
+  return expandTasksForRange([task], dateStr, dateStr).length > 0;
 }
 
 export function getNextOccurrenceDateForEvent(event: CalEvent, from: Date): Date | null {
@@ -377,46 +544,82 @@ export function getNextOccurrenceDateForEvent(event: CalEvent, from: Date): Date
   }
 
   const horizonStr = addDaysToDateStr(fromStr, 370);
-  const occs = generateOccurrenceStartDates(event, rule, fromStr, horizonStr);
+  const legacyEnd = !event.repeat && event.repeatDays?.length && event.endDate ? event.endDate : undefined;
+  const occs = generateOccurrenceStartDatesForAnchor(event.startDate, rule, fromStr, horizonStr, legacyEnd);
   if (occs.length === 0) return null;
   return parseDateStr(occs[0]);
 }
 
-const DOW_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** Human-readable repeat summary for any RepeatRule + anchorDate. */
+export function formatRepeatRule(rule: EventRepeatRule | null | undefined, anchorDate: string): string {
+  if (!rule || rule.frequency === "none") return "Does not repeat";
 
-export function formatRepeatSummary(event: CalEvent): string {
-  const rule = normalizeRepeatRule(event);
-  if (!rule) return "Does not repeat";
+  const anchor = parseDateStr(anchorDate);
+  const anchorDow = anchor.getDay();
+  const anchorDay = anchor.getDate();
+  const anchorMonth = MONTH_FULL[anchor.getMonth()];
+  const interval = Math.max(1, Math.floor(rule.interval ?? 1));
+
+  const formatMonthlyPart = (prefix: string) => {
+    const mode = rule.monthlyMode ?? "dayOfMonth";
+    if (mode === "firstDay") return `${prefix} on the 1st`;
+    if (mode === "lastDay") return `${prefix} on the last day`;
+    if (mode === "nthWeekday") {
+      const nth = rule.nthWeek ?? getAnchorNthWeek(anchorDate).nthWeek;
+      const wd = rule.nthWeekday ?? anchorDow;
+      const nthLabel = nth === -1 ? "last" : ordinalSuffix(nth);
+      return `${prefix} on the ${nthLabel} ${DOW_FULL[wd]}`;
+    }
+    const day = rule.dayOfMonth ?? anchorDay;
+    return `${prefix} on the ${ordinalSuffix(day)}`;
+  };
 
   let base = "";
-  const interval = Math.max(1, rule.interval ?? 1);
-
   switch (rule.frequency) {
     case "daily":
       base = "Every day";
       break;
-    case "weekly":
-      base = "Every week";
+    case "weekdays":
+      base = "Every weekday (Mon–Fri)";
       break;
-    case "biweekly":
-      base = "Every 2 weeks";
+    case "weekly": {
+      const days = rule.daysOfWeek?.length ? rule.daysOfWeek : [anchorDow];
+      if (days.length === 1) {
+        base = `Every week on ${DOW_FULL[days[0]]}`;
+      } else {
+        base = `Every week on ${[...days].sort((a, b) => a - b).map(d => DOW_SHORT[d]).join(", ")}`;
+      }
       break;
+    }
+    case "biweekly": {
+      const days = rule.daysOfWeek?.length ? rule.daysOfWeek : [anchorDow];
+      if (days.length === 1) {
+        base = `Every 2 weeks on ${DOW_FULL[days[0]]}`;
+      } else {
+        base = `Every 2 weeks on ${[...days].sort((a, b) => a - b).map(d => DOW_SHORT[d]).join(", ")}`;
+      }
+      break;
+    }
     case "monthly":
-      base = "Every month";
+      base = formatMonthlyPart("Monthly");
       break;
     case "yearly":
-      base = "Every year";
+      base = `Yearly on ${anchorMonth} ${ordinalSuffix(anchorDay)}`;
       break;
     case "custom": {
       const unit = rule.unit ?? "week";
-      const plural = interval === 1 ? "" : "s";
-      base = interval === 1 ? `Every ${unit}` : `Every ${interval} ${unit}${plural}`;
-      if (unit === "week" && rule.daysOfWeek?.length) {
-        const daysLabel = [...rule.daysOfWeek]
-          .sort((a, b) => a - b)
-          .map(d => DOW_SHORT[d])
-          .join(", ");
-        base += ` (${daysLabel})`;
+      if (unit === "day") {
+        base = interval === 1 ? "Every day" : `Every ${interval} days`;
+      } else if (unit === "week") {
+        const prefix = interval === 1 ? "Every week" : `Every ${interval} weeks`;
+        const days = rule.daysOfWeek?.length ? rule.daysOfWeek : [anchorDow];
+        base = `${prefix} on ${[...days].sort((a, b) => a - b).map(d => DOW_SHORT[d]).join(", ")}`;
+      } else if (unit === "month") {
+        const prefix = interval === 1 ? "Monthly" : `Every ${interval} months`;
+        base = formatMonthlyPart(prefix);
+      } else {
+        const prefix = interval === 1 ? "Yearly" : `Every ${interval} years`;
+        base = `${prefix} on ${anchorMonth} ${ordinalSuffix(anchorDay)}`;
       }
       break;
     }
@@ -432,4 +635,9 @@ export function formatRepeatSummary(event: CalEvent): string {
   }
 
   return base;
+}
+
+export function formatRepeatSummary(event: CalEvent): string {
+  const rule = normalizeRepeatRule(event);
+  return formatRepeatRule(rule, event.startDate);
 }

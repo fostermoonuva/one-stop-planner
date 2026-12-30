@@ -1,9 +1,13 @@
 import type { CalTask } from "../app/App";
 import { formatDisplayDate } from "./formatters";
 
-/** Returns `true` when the task is incomplete and its local `YYYY-MM-DD` due date is strictly before `todayStr`. */
+/** Returns `true` when a non-repeating task is incomplete and its local `YYYY-MM-DD` due date is strictly before `todayStr`. */
 export function isTaskOverdue(task: CalTask, todayStr: string): boolean {
   if (task.done) return false;
+  // Recurring tasks expand per occurrence and must never flood the Overdue list
+  if ((task.repeat && task.repeat.frequency !== "none") || (task.repeatDays && task.repeatDays.length > 0)) {
+    return false;
+  }
   if (!task.dueDate || !/^\d{4}-\d{2}-\d{2}$/.test(task.dueDate)) return false;
   return task.dueDate < todayStr;
 }

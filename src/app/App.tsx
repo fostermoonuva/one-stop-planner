@@ -25,8 +25,10 @@ import {
   cloneWorkoutTemplatePayload,
 } from "../components/WorkoutTrackers";
 import { EventFormBody, EventFormModal } from "../components/EventFormModal";
+import { RecurrenceSelector } from "../components/ui/RecurrenceSelector";
 import {
   eventOccursOnDate,
+  taskOccursOnDate,
   formatRepeatSummary,
   type EventRepeatRule,
 } from "../lib/recurrence";
@@ -161,7 +163,7 @@ export interface CalEvent {
   isHoliday?: boolean;
   holidayCategory?: "federal" | "observance";
 }
-export interface CalTask    { id: string; title: string; dueDate: string; dueTime: string; durationMinutes?: number; groupId: string; notes: string; done: boolean; repeatDays: number[]; subtasks: Subtask[]; alertOption?: TaskAlertOption; }
+export interface CalTask    { id: string; title: string; dueDate: string; dueTime: string; durationMinutes?: number; groupId: string; notes: string; done: boolean; repeatDays: number[]; repeat?: EventRepeatRule | null; completedDates?: string[]; subtasks: Subtask[]; alertOption?: TaskAlertOption; }
 export interface CalMeal {
   id: string;
   name: string;
@@ -340,11 +342,7 @@ export const uid     = () => generateUuid();
 export const nowHHMM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; };
 
 export const eventApplies = (e: CalEvent, d: Date) => eventOccursOnDate(e, dKey(d));
-export const taskApplies = (t: CalTask, d: Date) => {
-  const k = dKey(d), dow = d.getDay();
-  if (t.repeatDays.length > 0) return k >= t.dueDate && t.repeatDays.includes(dow);
-  return t.dueDate === k;
-};
+export const taskApplies = (t: CalTask, d: Date) => taskOccursOnDate(t, dKey(d));
 export const isHabitGoal = (g: CalGoal) => (g.goalType ?? "habit") === "habit";
 export const isFlexibleWeeklyGoal = (g: CalGoal) =>
   isHabitGoal(g) && g.frequencyType === "weekly_target" && (g.weeklyTargetDays ?? 0) > 0;
@@ -636,7 +634,7 @@ function TaskModal({ groups, selectedDate, onAdd, onClose, defaultTaskAlert }: {
   const [title, setTitle] = useState("");
   const [dueDate, setDueDate] = useState(dKey(selectedDate));
   const [dueTime, setDueTime] = useState("");
-  const [repeatDays, setRepeatDays] = useState<number[]>([]);
+  const [repeat, setRepeat] = useState<EventRepeatRule | null>(null);
   const [groupId, setGroupId] = useState("");
   const [notes, setNotes] = useState("");
   const [subtasks, setSubtasks] = useState<Subtask[]>([]);
@@ -644,8 +642,15 @@ function TaskModal({ groups, selectedDate, onAdd, onClose, defaultTaskAlert }: {
 
   const submit = () => {
     if (!title.trim()) return;
+    const legacyDays =
+      repeat?.frequency === "custom" && repeat.unit === "week" && repeat.daysOfWeek?.length
+        ? repeat.daysOfWeek
+        : [];
     const task: CalTask = {
-      id: uid(), title: title.trim(), dueDate, dueTime, groupId, notes, repeatDays,
+      id: uid(), title: title.trim(), dueDate, dueTime, groupId, notes,
+      repeatDays: legacyDays,
+      repeat,
+      completedDates: [],
       done: false, subtasks, alertOption,
     };
     onAdd(applySubtaskCompletion(task));
@@ -668,7 +673,7 @@ function TaskModal({ groups, selectedDate, onAdd, onClose, defaultTaskAlert }: {
           <option value="9am_due_date">9:00 AM on due date</option>
         </select>
       </div>
-      <div><p className="mb-1.5" style={labelSty}>Repeat on</p><DaySelector selected={repeatDays} onChange={setRepeatDays} /></div>
+      <div><p className="mb-1.5" style={labelSty}>Repeat</p><RecurrenceSelector value={repeat} anchorDate={dueDate} onChange={setRepeat} /></div>
       <div><p className="mb-1.5" style={labelSty}>Group</p><GroupPicker groups={groups} selected={groupId} onChange={setGroupId} /></div>
       <div><p className="mb-1.5" style={labelSty}>Notes</p>
         <textarea className={inputCls} style={{ ...inputSty, resize: "none" } as React.CSSProperties} rows={2} placeholder="Additional notes..." value={notes} onChange={e => setNotes(e.target.value)} /></div>
@@ -1296,7 +1301,13 @@ function TaskEditForm({ task, groups, onSave, onCancel }: { task: CalTask; group
   const [title, setTitle] = useState(task.title);
   const [dueDate, setDueDate] = useState(task.dueDate);
   const [dueTime, setDueTime] = useState(task.dueTime);
-  const [repeatDays, setRepeatDays] = useState(task.repeatDays);
+  const [repeat, setRepeat] = useState<EventRepeatRule | null>(
+    () =>
+      task.repeat ??
+      (task.repeatDays?.length
+        ? { frequency: "custom", interval: 1, unit: "week", daysOfWeek: task.repeatDays, endType: "never" }
+        : null)
+  );
   const [groupId, setGroupId] = useState(task.groupId);
   const [notes, setNotes] = useState(task.notes);
   const [subtasks, setSubtasks] = useState<Subtask[]>(task.subtasks || []);
@@ -1308,14 +1319,20 @@ function TaskEditForm({ task, groups, onSave, onCancel }: { task: CalTask; group
         <CustomDatePicker value={dueDate} onChange={setDueDate} /></div>
       <div><p className="mb-1.5" style={labelSty}>Due Time (optional)</p>
         <CustomTimePicker value={dueTime} onChange={setDueTime} clearable placeholder="Anytime" /></div>
-      <div><p className="mb-1.5" style={labelSty}>Repeat on</p><DaySelector selected={repeatDays} onChange={setRepeatDays} /></div>
+      <div><p className="mb-1.5" style={labelSty}>Repeat</p><RecurrenceSelector value={repeat} anchorDate={dueDate} onChange={setRepeat} /></div>
       <div><p className="mb-1.5" style={labelSty}>Group</p><GroupPicker groups={groups} selected={groupId} onChange={setGroupId} /></div>
       <div><p className="mb-1.5" style={labelSty}>Notes</p>
         <textarea className={inputCls} style={{ ...inputSty, resize: "none" } as React.CSSProperties} rows={2} value={notes} onChange={e => setNotes(e.target.value)} /></div>
       <SubtaskEditor subtasks={subtasks} onChange={setSubtasks} parentDueDate={dueDate} accentColor={groupId ? gColor(groups, groupId) : "#76ABAE"} />
 
       <div className="flex gap-2">
-        <button onClick={() => onSave(applySubtaskCompletion({ ...task, title, dueDate, dueTime, repeatDays, groupId, notes, subtasks }))}
+        <button onClick={() => {
+          const legacyDays =
+            repeat?.frequency === "custom" && repeat.unit === "week" && repeat.daysOfWeek?.length
+              ? repeat.daysOfWeek
+              : [];
+          onSave(applySubtaskCompletion({ ...task, title, dueDate, dueTime, repeatDays: legacyDays, repeat, groupId, notes, subtasks }));
+        }}
           className="flex-1 py-3 rounded-full font-bold text-sm text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] transition-all duration-200 active:scale-[0.98]">Save</button>
         <button onClick={onCancel} className="flex-1 py-3 rounded-full font-semibold text-sm bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]">Cancel</button>
       </div>
