@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { DEFAULT_HYDRATION_GOAL_CUPS, type HydrationLog, type SleepLog } from "../lib/healthTypes";
 import { getDailyNutritionTotals, type AlcoholLog } from "../lib/nutritionEngine";
+import { isTaskCompletedOnDate } from "../lib/recurrence";
 import { partitionPendingTasks, formatOverdueLabel } from "../lib/taskUtils";
 import type { DailyReflection } from "../lib/insightsEngine";
 import { TimeBlockPopover } from "./TimeBlockPopover";
@@ -74,6 +75,7 @@ export interface ExecutiveCommandCenterProps {
   onOpenInsights?: () => void;
   onRolloverTasksToTomorrow?: (taskIds: string[]) => void;
   onMoveTasksToToday?: (taskIds: string[]) => void;
+  onToggleTask?: (taskId: string, occurrenceDate?: string) => void;
   nutritionGoals?: NutritionGoals;
   alcoholLogs?: AlcoholLog[];
   introComplete?: boolean;
@@ -212,6 +214,7 @@ export default function ExecutiveCommandCenter({
   onOpenInsights,
   onRolloverTasksToTomorrow,
   onMoveTasksToToday,
+  onToggleTask,
   nutritionGoals = DEFAULT_NUTRITION_GOALS,
   alcoholLogs = [],
   introComplete = true,
@@ -592,7 +595,11 @@ export default function ExecutiveCommandCenter({
     setPoppingId(id);
     window.setTimeout(() => setPoppingId(prev => (prev === id ? null : prev)), 320);
   };
-  const toggleTask = (id: string) => {
+  const toggleTask = (id: string, occDate?: string) => {
+    if (onToggleTask) {
+      onToggleTask(id, occDate ?? dKey(selectedDate));
+      return;
+    }
     triggerPop(`task-${id}`);
     setCalTasks(prev => prev.map(t => t.id === id ? { ...t, done: !t.done } : t));
   };
@@ -770,7 +777,7 @@ export default function ExecutiveCommandCenter({
                   <div key={`ov-${t.id}`} className="py-2 flex items-center gap-2.5">
                     <button
                       type="button"
-                      onClick={() => toggleTask(t.id)}
+                      onClick={() => toggleTask(t.id, t.dueDate)}
                       aria-label="Mark overdue task complete"
                       className="min-h-[36px] min-w-[36px] -ml-1.5 flex items-center justify-center flex-shrink-0"
                     >
@@ -830,7 +837,7 @@ export default function ExecutiveCommandCenter({
                   <div key={t.id} className="py-2 flex items-center gap-2.5">
                     <button
                       type="button"
-                      onClick={() => toggleTask(t.id)}
+                      onClick={() => toggleTask(t.id, t.dueDate)}
                       aria-label={t.done ? "Mark incomplete" : "Mark complete"}
                       className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center flex-shrink-0"
                     >
@@ -1479,14 +1486,14 @@ export default function ExecutiveCommandCenter({
                       className="w-full flex items-center gap-3 py-3 text-left cursor-pointer group">
                       <button
                         type="button"
-                        onClick={e => { e.stopPropagation(); toggleTask(t.id); }}
+                        onClick={e => { e.stopPropagation(); toggleTask(t.id, dKey(selectedDate)); }}
                         className={`w-4 h-4 rounded-full border-2 border-[#76ABAE] flex items-center justify-center flex-shrink-0 active:scale-[0.97] transition-all duration-150 ${poppingId === `task-${t.id}` ? "animate-check-pop" : ""}`}
-                        style={{ backgroundColor: t.done ? "#76ABAE" : "transparent" }}>
-                        {t.done && <Check size={10} className="text-white" />}
+                        style={{ backgroundColor: isTaskCompletedOnDate(t, dKey(selectedDate)) ? "#76ABAE" : "transparent" }}>
+                        {isTaskCompletedOnDate(t, dKey(selectedDate)) && <Check size={10} className="text-white" />}
                       </button>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] transition-colors truncate"
-                          style={{ textDecoration: t.done ? "line-through" : "none" }}>{t.title}</p>
+                          style={{ textDecoration: isTaskCompletedOnDate(t, dKey(selectedDate)) ? "line-through" : "none" }}>{t.title}</p>
                       </div>
                       <SubtaskBadge subtasks={t.subtasks} accentColor="#76ABAE" />
                       {!t.done && !t.dueTime && onTimeBlockTask && (

@@ -512,12 +512,14 @@ export function expandTasksForRange(
       const excludedSet = new Set(task.excludedDates ?? []);
       for (const occStr of occs) {
         if (excludedSet.has(occStr)) continue;
+        const isOccDone = isTaskCompletedOnDate(task, occStr);
         expanded.push({
           ...task,
+          done: isOccDone,
           occurrenceDate: occStr,
           parentId: task.id,
           isRecurringInstance: true,
-          isCompletedForDate: isTaskCompletedOnDate(task, occStr),
+          isCompletedForDate: isOccDone,
         });
       }
     }

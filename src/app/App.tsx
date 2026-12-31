@@ -26,9 +26,12 @@ import {
 } from "../components/WorkoutTrackers";
 import { EventFormBody, EventFormModal } from "../components/EventFormModal";
 import { RecurrenceSelector } from "../components/ui/RecurrenceSelector";
+import { RecurrenceScopeModal } from "../components/ui/RecurrenceScopeModal";
 import {
   eventOccursOnDate,
   taskOccursOnDate,
+  isTaskCompletedOnDate,
+  normalizeTaskRepeatRule,
   formatRepeatSummary,
   type EventRepeatRule,
 } from "../lib/recurrence";
@@ -1420,7 +1423,7 @@ function DetailModal({
   onUpdateGoal: (g: CalGoal) => void;  onUpdateMeal: (m: CalMeal) => void;
   onDeleteEvent: (id: string) => void; onDeleteTask: (id: string) => void;
   onDeleteGoal: (id: string) => void;  onDeleteMeal: (id: string) => void; onDeleteWorkout: (id: string) => void;
-  onTaskToggle: (id: string) => void;
+  onTaskToggle: (id: string, occurrenceDate?: string) => void;
   onEditWorkout?: (workout: CalWorkout) => void;
   onSaveWorkoutTemplate?: (tpl: WorkoutTemplate) => void;
 }) {
@@ -1560,7 +1563,7 @@ function DetailModal({
 
               {task && (
                 <>
-                  <button onClick={() => onTaskToggle(task.id)}
+                  <button onClick={() => onTaskToggle(task.id, dKey(selectedDate))}
                     className="w-full flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-all duration-150 active:scale-[0.97]"
                     style={{ backgroundColor: task.done ? `${gColor(groups, task.groupId)}15` : "rgba(255,255,255,.06)", outline: task.done ? `1px solid ${gColor(groups, task.groupId)}40` : "none" }}>
                     <div className="w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0"
@@ -2191,6 +2194,11 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const [addOpen, setAddOpen]     = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date>(todayDate);
   const [showWorkoutOverlay, setShowWorkoutOverlay] = useState(false);
+  const [taskScopePending, setTaskScopePending] = useState<{
+    taskId: string;
+    occurrenceDate: string;
+    isCompleting: boolean;
+  } | null>(null);
   const [isWorkoutFocusMode, setIsWorkoutFocusMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem("osp_workout_focus_mode") === "true";
@@ -2730,6 +2738,55 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     setBudgetCategories(p => [...p, ...newCategories]);
   };
 
+  const handleToggleTask = (rawId: string, occurrenceDate?: string) => {
+    const taskId = rawId.includes("__") ? rawId.split("__")[0] : rawId;
+    const parent = calTasks.find(t => t.id === taskId);
+    if (!parent) return;
+    const rule = normalizeTaskRepeatRule(parent);
+    if (!rule) {
+      const updated: CalTask = { ...parent, done: !parent.done };
+      setCalTasks(prev => prev.map(t => (t.id === taskId ? updated : t)));
+      void syncTaskRow(userId, updated);
+      return;
+    }
+    const targetDate = occurrenceDate || dKey(selectedDate);
+    const currentlyDone = isTaskCompletedOnDate(parent, targetDate);
+    setTaskScopePending({
+      taskId,
+      occurrenceDate: targetDate,
+      isCompleting: !currentlyDone,
+    });
+  };
+
+  const applyTaskScopeChoice = (choice: "single" | "all") => {
+    if (!taskScopePending) return;
+    const { taskId, occurrenceDate, isCompleting } = taskScopePending;
+    const parent = calTasks.find(t => t.id === taskId);
+    setTaskScopePending(null);
+    if (!parent) return;
+
+    let updated: CalTask;
+    if (choice === "single") {
+      const existing = new Set(parent.completedDates ?? []);
+      if (isCompleting) existing.add(occurrenceDate);
+      else existing.delete(occurrenceDate);
+      updated = {
+        ...parent,
+        done: false, // Never leak global done onto other occurrences
+        completedDates: Array.from(existing).sort(),
+      };
+    } else {
+      updated = {
+        ...parent,
+        done: isCompleting,
+        completedDates: isCompleting ? parent.completedDates ?? [] : [],
+      };
+    }
+
+    setCalTasks(prev => prev.map(t => (t.id === taskId ? updated : t)));
+    void syncTaskRow(userId, updated);
+  };
+
   const handleRolloverTasksToTomorrow = (taskIds: string[]) => {
     if (taskIds.length === 0) return;
     const tomorrowKey = dKey(addDays(todayDate(), 1));
@@ -3221,7 +3278,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
         <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-8 xl:px-12 py-4 lg:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10">
           <div key={screen} className="animate-view-fade">
-          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} alcoholLogs={alcoholLogs} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} onMoveTasksToToday={handleMoveTasksToToday} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
+          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} alcoholLogs={alcoholLogs} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} onMoveTasksToToday={handleMoveTasksToToday} onToggleTask={handleToggleTask} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
           {(screen === "nutrition" || screen === "fitness") && (
             <HealthView
               initialTab={screen === "fitness" ? "workouts" : "overview"}
@@ -3292,7 +3349,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               calTasks={calTasks}
               calWorkouts={calWorkouts}
               groups={groups}
-              onToggleTask={id => setCalTasks(p => p.map(t => (t.id === id ? { ...t, done: !t.done } : t)))}
+              onToggleTask={handleToggleTask}
               onOpenDetail={openDetail}
               onModal={openModal}
               externalCalendarFeeds={externalCalendarFeeds}
@@ -3485,6 +3542,17 @@ export default function App({ userId, username, onSignOut }: AppProps) {
           </button>
         )}
 
+        {taskScopePending && (
+          <RecurrenceScopeModal
+            action="complete"
+            itemLabel="task"
+            occurrenceDate={taskScopePending.occurrenceDate}
+            isCompleting={taskScopePending.isCompleting}
+            onSelect={applyTaskScopeChoice}
+            onCancel={() => setTaskScopePending(null)}
+          />
+        )}
+
         {detailItem && (
           <DetailModal
             kind={detailItem.kind} id={detailItem.id}
@@ -3495,7 +3563,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             onClose={closeDetail}
             onUpdateEvent={updateEvent} onUpdateTask={updateTask} onUpdateGoal={updateGoal} onUpdateMeal={updateMeal}
             onDeleteEvent={deleteEvent} onDeleteTask={deleteTask} onDeleteGoal={deleteGoal} onDeleteMeal={deleteMeal} onDeleteWorkout={deleteWorkout}
-            onTaskToggle={id => setCalTasks(p => p.map(t => t.id === id ? { ...t, done: !t.done } : t))}
+            onTaskToggle={handleToggleTask}
             onEditWorkout={w => setEditingWorkout(w)}
             onSaveWorkoutTemplate={handleSaveWorkoutTemplate}
           />

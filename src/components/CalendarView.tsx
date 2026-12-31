@@ -55,6 +55,7 @@ import {
 import {
   expandEventsForRange,
   getNextOccurrenceDateForEvent,
+  isTaskCompletedOnDate,
   type ExpandedCalEvent,
 } from "../lib/recurrence";
 import { getStatementForDueMonth, type CreditStatementStatus } from "../lib/creditStatements";
@@ -74,7 +75,7 @@ export interface CalendarViewProps {
   calTasks: CalTask[];
   calWorkouts: CalWorkout[];
   groups: Group[];
-  onToggleTask: (taskId: string) => void;
+  onToggleTask: (taskId: string, occurrenceDate?: string) => void;
   onOpenDetail: (kind: DetailKind, id: string) => void;
   onModal: (m: ModalKind) => void;
   externalCalendarFeeds?: ExternalCalendarFeed[];
@@ -1550,7 +1551,7 @@ export function CalendarView({
                                 type="button"
                                 onClick={e => {
                                   e.stopPropagation();
-                                  onToggleTask(t.id);
+                                  onToggleTask(t.id, key);
                                 }}
                                 aria-label={`Toggle ${t.title}`}
                                 className="mt-0.5 w-4 h-4 rounded-full border flex-shrink-0 flex items-center justify-center transition-colors"
@@ -1847,7 +1848,7 @@ export function CalendarView({
                         <div key={`cal-ov-${t.id}`} className="py-2 flex items-center gap-2.5">
                           <button
                             type="button"
-                            onClick={() => onToggleTask(t.id)}
+                            onClick={() => onToggleTask(t.id, t.dueDate || selectedDateStr)}
                             aria-label="Mark overdue task complete"
                             className="w-5 h-5 rounded-full border-2 border-[var(--warning)]/60 flex-shrink-0"
                           />
@@ -1931,6 +1932,7 @@ export function CalendarView({
                   {untimedDayTasks.map(t => {
                     const c = gColor(groups, t.groupId);
                     const st = subtaskStats(t.subtasks);
+                    const isDone = isTaskCompletedOnDate(t, selectedDateStr);
                     return (
                       <div
                         key={t.id}
@@ -1941,21 +1943,21 @@ export function CalendarView({
                           type="button"
                           onClick={e => {
                             e.stopPropagation();
-                            onToggleTask(t.id);
+                            onToggleTask(t.id, selectedDateStr);
                           }}
                           aria-label={`Toggle ${t.title}`}
                           className="w-5 h-5 rounded-full border-2 flex-shrink-0 flex items-center justify-center transition-all active:scale-[0.92]"
                           style={{
-                            borderColor: t.done ? "#76ABAE" : c,
-                            backgroundColor: t.done ? "#76ABAE" : "transparent",
+                            borderColor: isDone ? "#76ABAE" : c,
+                            backgroundColor: isDone ? "#76ABAE" : "transparent",
                           }}
                         >
-                          {t.done && <Check size={11} className="text-white animate-check-pop" />}
+                          {isDone && <Check size={11} className="text-white animate-check-pop" />}
                         </button>
                         <div className="min-w-0 flex-1">
                           <p
                             className={`text-sm font-medium truncate transition-colors ${
-                              t.done
+                              isDone
                                 ? "line-through text-[#5B6570] dark:text-[#9AA5B1]"
                                 : "text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE]"
                             }`}
