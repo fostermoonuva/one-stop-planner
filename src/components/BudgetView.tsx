@@ -132,9 +132,11 @@ export interface SurplusCarryover {
 export interface RecurringTransaction {
   id: string;
   title: string;
-  type: "income" | "expense";
+  type: "income" | "expense" | "transfer" | "investment";
   amount: number;
-  accountId: string;
+  accountId: string; // Source account (or primary account for income/expense)
+  toAccountId?: string; // Destination account for transfers/investments
+  transferSubtype?: TransferSubtype; // standard | tax_withholding | investment_tba | investment_other
   categoryId?: string | null;
   dayOfMonth: number; // 1–31, or -1 for Last day of month
   dayOfWeek?: number; // 0 = Sun .. 6 = Sat
@@ -452,9 +454,11 @@ export default function BudgetView({
   const [recDraft, setRecDraft] = useState<{
     id?: string;
     title: string;
-    type: "income" | "expense";
+    type: "income" | "expense" | "transfer" | "investment";
     amount: string;
     accountId: string;
+    toAccountId: string;
+    transferSubtype: TransferSubtype;
     categoryId: string;
     dayOfMonth: string;
     isLastDay: boolean;
@@ -466,6 +470,8 @@ export default function BudgetView({
     type: "expense",
     amount: "",
     accountId: "",
+    toAccountId: "",
+    transferSubtype: "standard",
     categoryId: "",
     dayOfMonth: "1",
     isLastDay: false,
@@ -1127,17 +1133,41 @@ export default function BudgetView({
     setPostingRecurringKey(lockKey);
     const txDate = computeRecurringDateForMonth(rec, currentMonthKey);
     const newTxId = `rec-tx-${Date.now()}`;
+    const isTransferOrInvest = rec.type === "transfer" || rec.type === "investment";
+    const resolvedSubtype: TransferSubtype =
+      rec.transferSubtype ??
+      (rec.type === "investment" ? "investment_other" : "standard");
+    const resolvedFlowType: FlowType =
+      isTransferOrInvest
+        ? resolvedSubtype === "investment_tba" || resolvedSubtype === "investment_other"
+          ? "investing"
+          : resolvedSubtype === "tax_withholding"
+          ? "spending"
+          : "saving"
+        : rec.type === "income"
+        ? "income"
+        : "spending";
+
+    const resolvedTxType: TransactionType = isTransferOrInvest
+      ? "transfer"
+      : rec.type === "income"
+      ? "income"
+      : "expense";
+
     onAddTransaction({
       id: newTxId,
-      categoryId: rec.categoryId ?? null,
+      categoryId: isTransferOrInvest ? null : (rec.categoryId ?? null),
       amount: rec.amount,
       description: rec.title,
       date: txDate,
-      type: rec.type,
+      type: resolvedTxType,
       accountId: rec.accountId || accounts[0]?.id || "",
+      fromAccountId: isTransferOrInvest ? (rec.accountId || accounts[0]?.id || "") : undefined,
+      toAccountId: isTransferOrInvest ? (rec.toAccountId || undefined) : undefined,
+      transferSubtype: isTransferOrInvest ? resolvedSubtype : undefined,
       paymentMethod: "debit",
       isCreditPaid: true,
-      flowType: rec.type === "income" ? "income" : "spending",
+      flowType: resolvedFlowType,
       recurringId: rec.id,
     });
     const nextSkipped = { ...(rec.skippedMonths ?? {}) };
@@ -1185,6 +1215,8 @@ export default function BudgetView({
       type: "expense",
       amount: "",
       accountId: accounts[0]?.id || "",
+      toAccountId: "",
+      transferSubtype: "standard",
       categoryId: "",
       dayOfMonth: "1",
       isLastDay: false,
@@ -1198,16 +1230,25 @@ export default function BudgetView({
     if (!onSaveRecurring || !recDraft.title.trim()) return;
     const amt = Number(recDraft.amount);
     if (!Number.isFinite(amt) || amt <= 0) return;
+    const isTransferOrInvest = recDraft.type === "transfer" || recDraft.type === "investment";
     const computedDayOfMonth = recDraft.isLastDay
       ? -1
       : Math.max(1, Math.min(31, Number(recDraft.dayOfMonth) || 1));
+    const resolvedSubtype: TransferSubtype =
+      recDraft.type === "investment"
+        ? (recDraft.transferSubtype === "investment_tba" ? "investment_tba" : "investment_other")
+        : recDraft.type === "transfer"
+        ? recDraft.transferSubtype
+        : "standard";
     onSaveRecurring({
       id: recDraft.id || `rec-${Date.now()}`,
       title: recDraft.title.trim(),
       type: recDraft.type,
       amount: amt,
       accountId: recDraft.accountId || accounts[0]?.id || "",
-      categoryId: recDraft.categoryId || null,
+      toAccountId: isTransferOrInvest ? (recDraft.toAccountId || undefined) : undefined,
+      transferSubtype: isTransferOrInvest ? resolvedSubtype : undefined,
+      categoryId: isTransferOrInvest ? null : (recDraft.categoryId || null),
       dayOfMonth: computedDayOfMonth,
       dayOfWeek: recDraft.dayOfWeek,
       startDate: recDraft.startDate || undefined,
@@ -1766,7 +1807,13 @@ export default function BudgetView({
                 <span className="font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums">
                   {rec.dayOfMonth === new Date().getDate() ? "Due today:" : `Due day ${rec.dayOfMonth}:`}{" "}
                   <strong>{rec.title}</strong> ({formatUsdExact(rec.amount)}{" "}
-                  {rec.type === "income" ? "income" : "bill"})
+                  {rec.type === "income"
+                    ? "income"
+                    : rec.type === "transfer"
+                    ? "transfer"
+                    : rec.type === "investment"
+                    ? "investment"
+                    : "bill"})
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -2542,7 +2589,7 @@ export default function BudgetView({
                             onClick={() => handleConfirmRecurring(rec)}
                             className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#76ABAE] text-white active:scale-95 transition-transform"
                           >
-                            Post Bill
+                            {rec.type === "transfer" ? "Post Transfer" : rec.type === "investment" ? "Post Invest" : rec.type === "income" ? "Post Income" : "Post Bill"}
                           </button>
                           <button
                             type="button"
@@ -2874,7 +2921,7 @@ export default function BudgetView({
               <div className="flex items-center gap-2">
                 <Repeat size={15} className="text-[#7B6D8D]" />
                 <h3 className="text-[#303841] dark:text-[#EFE8DD] font-bold text-base tracking-tight">
-                  Recurring Bills & Paychecks
+                  Recurring Bills, Transfers &amp; Investments
                 </h3>
               </div>
               <button
@@ -2895,7 +2942,13 @@ export default function BudgetView({
                         {r.title}
                       </p>
                       <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
-                        {r.type === "income" ? "Income" : "Expense"} · ${r.amount.toFixed(2)} · {formatRecurringBadge(r)} · Next {fmtShortDate(computeNextDueDate(r))}
+                        {r.type === "income"
+                          ? "Income"
+                          : r.type === "transfer"
+                          ? "Transfer"
+                          : r.type === "investment"
+                          ? "Investment"
+                          : "Expense"} · ${r.amount.toFixed(2)} · {formatRecurringBadge(r)} · Next {fmtShortDate(computeNextDueDate(r))}
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -2915,6 +2968,8 @@ export default function BudgetView({
                             type: r.type,
                             amount: String(r.amount),
                             accountId: r.accountId || "",
+                            toAccountId: r.toAccountId || "",
+                            transferSubtype: r.transferSubtype || (r.type === "investment" ? "investment_other" : "standard"),
                             categoryId: r.categoryId || "",
                             dayOfMonth: r.dayOfMonth === -1 ? "1" : String(r.dayOfMonth || 1),
                             isLastDay: r.dayOfMonth === -1,
@@ -2966,25 +3021,50 @@ export default function BudgetView({
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                {(["expense", "income"] as const).map(tp => (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(
+                  [
+                    ["expense", "Expense", "#5B8DEF"],
+                    ["income", "Income", "#76ABAE"],
+                    ["transfer", "Transfer", "#4D6D82"],
+                    ["investment", "Investment", "#7B6D8D"],
+                  ] as const
+                ).map(([tp, lbl, clr]) => (
                   <button
                     key={tp}
                     type="button"
-                    onClick={() => setRecDraft(d => ({ ...d, type: tp }))}
-                    className={`py-1.5 rounded-full text-xs font-semibold capitalize border ${
+                    onClick={() =>
+                      setRecDraft(d => ({
+                        ...d,
+                        type: tp,
+                        transferSubtype:
+                          tp === "investment"
+                            ? (d.transferSubtype === "investment_tba" ? "investment_tba" : "investment_other")
+                            : tp === "transfer"
+                            ? d.transferSubtype
+                            : "standard",
+                      }))
+                    }
+                    className="py-1.5 rounded-full text-xs font-semibold border transition-colors"
+                    style={
                       recDraft.type === tp
-                        ? "bg-[#76ABAE]/18 border-[#76ABAE] text-[#76ABAE]"
-                        : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
-                    }`}
+                        ? { backgroundColor: `${clr}22`, borderColor: clr, color: clr }
+                        : { borderColor: "var(--divider)", color: "var(--text-secondary)" }
+                    }
                   >
-                    {tp}
+                    {lbl}
                   </button>
                 ))}
               </div>
               <input
                 className={modalInputCls}
-                placeholder="Title (e.g. Rent, Paycheck, Spotify)"
+                placeholder={
+                  recDraft.type === "investment"
+                    ? "Title (e.g. Roth IRA, 401k, Brokerage)"
+                    : recDraft.type === "transfer"
+                    ? "Title (e.g. Savings Transfer, Tax Withholding)"
+                    : "Title (e.g. Rent, Paycheck, Spotify)"
+                }
                 value={recDraft.title}
                 onChange={e => setRecDraft(d => ({ ...d, title: e.target.value }))}
               />
@@ -3103,28 +3183,74 @@ export default function BudgetView({
                 })}
               </p>
 
-              <div className="grid grid-cols-2 gap-2">
-                <select
-                  className={modalInputCls}
-                  value={recDraft.accountId}
-                  onChange={e => setRecDraft(d => ({ ...d, accountId: e.target.value }))}
-                >
-                  <option value="">Default Account</option>
-                  {accounts.map(a => (
-                    <option key={a.id} value={a.id}>{a.name}</option>
-                  ))}
-                </select>
-                <select
-                  className={modalInputCls}
-                  value={recDraft.categoryId}
-                  onChange={e => setRecDraft(d => ({ ...d, categoryId: e.target.value }))}
-                >
-                  <option value="">None (Uncategorized)</option>
-                  {categories.map(c => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              </div>
+              {recDraft.type === "transfer" || recDraft.type === "investment" ? (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      className={modalInputCls}
+                      value={recDraft.accountId}
+                      onChange={e => setRecDraft(d => ({ ...d, accountId: e.target.value }))}
+                    >
+                      <option value="">From Account</option>
+                      {accounts.filter(a => a.type !== "credit").map(a => (
+                        <option key={a.id} value={a.id}>{a.name}</option>
+                      ))}
+                    </select>
+                    <select
+                      className={modalInputCls}
+                      value={recDraft.toAccountId}
+                      onChange={e => setRecDraft(d => ({ ...d, toAccountId: e.target.value }))}
+                    >
+                      <option value="">To Account</option>
+                      {accounts.filter(a => a.id !== recDraft.accountId).map(a => (
+                        <option key={a.id} value={a.id}>{a.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <select
+                    className={modalInputCls}
+                    value={recDraft.transferSubtype}
+                    onChange={e =>
+                      setRecDraft(d => ({ ...d, transferSubtype: e.target.value as TransferSubtype }))
+                    }
+                  >
+                    {recDraft.type === "investment" ? (
+                      <>
+                        <option value="investment_tba">Investment (TBA)</option>
+                        <option value="investment_other">Investment (Other)</option>
+                      </>
+                    ) : (
+                      <>
+                        <option value="standard">Standard Transfer</option>
+                        <option value="tax_withholding">Tax Withholding</option>
+                      </>
+                    )}
+                  </select>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    className={modalInputCls}
+                    value={recDraft.accountId}
+                    onChange={e => setRecDraft(d => ({ ...d, accountId: e.target.value }))}
+                  >
+                    <option value="">Default Account</option>
+                    {accounts.map(a => (
+                      <option key={a.id} value={a.id}>{a.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    className={modalInputCls}
+                    value={recDraft.categoryId}
+                    onChange={e => setRecDraft(d => ({ ...d, categoryId: e.target.value }))}
+                  >
+                    <option value="">None (Uncategorized)</option>
+                    {categories.map(c => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={handleSaveRecurringDraft}
