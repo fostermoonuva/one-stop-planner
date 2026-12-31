@@ -31,6 +31,7 @@ import {
   eventOccursOnDate,
   taskOccursOnDate,
   normalizeTaskRepeatRule,
+  isTaskCompletedOnDate,
   formatRepeatSummary,
   type EventRepeatRule,
 } from "../lib/recurrence";
@@ -472,8 +473,7 @@ export function subtaskStats(subtasks: Subtask[] | undefined) {
 }
 
 export function applySubtaskCompletion(task: CalTask): CalTask {
-  const stats = subtaskStats(task.subtasks);
-  if (stats?.allDone) return { ...task, done: true };
+  // One-way rule: checking off subtasks must NEVER auto-complete the parent task.
   return task;
 }
 
@@ -1560,18 +1560,21 @@ function DetailModal({
                 );
               })()}
 
-              {task && (
+              {task && (() => {
+                const taskDateKey = dKey(selectedDate);
+                const isTaskDone = isTaskCompletedOnDate(task, taskDateKey);
+                return (
                 <>
-                  <button onClick={() => onTaskToggle(task.id, dKey(selectedDate))}
+                  <button onClick={e => { e.stopPropagation(); onTaskToggle(task.id, taskDateKey); }}
                     className="w-full flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-all duration-150 active:scale-[0.97]"
-                    style={{ backgroundColor: task.done ? `${gColor(groups, task.groupId)}15` : "rgba(255,255,255,.06)", outline: task.done ? `1px solid ${gColor(groups, task.groupId)}40` : "none" }}>
+                    style={{ backgroundColor: isTaskDone ? `${gColor(groups, task.groupId)}15` : "rgba(255,255,255,.06)", outline: isTaskDone ? `1px solid ${gColor(groups, task.groupId)}40` : "none" }}>
                     <div className="w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0"
-                      style={{ borderColor: gColor(groups, task.groupId), backgroundColor: task.done ? gColor(groups, task.groupId) : "transparent" }}>
-                      {task.done && <Check size={12} className="text-white animate-check-pop" />}
+                      style={{ borderColor: gColor(groups, task.groupId), backgroundColor: isTaskDone ? gColor(groups, task.groupId) : "transparent" }}>
+                      {isTaskDone && <Check size={12} className="text-white animate-check-pop" />}
                     </div>
                     <span className="text-sm font-semibold flex-1 text-left"
-                      style={{ color: task.done ? "#78716C" : "#EEEEF8", textDecoration: task.done ? "line-through" : "none" }}>
-                      {task.done ? "Done — tap to undo" : "Mark as done"}
+                      style={{ color: isTaskDone ? "#78716C" : "#EEEEF8", textDecoration: isTaskDone ? "line-through" : "none" }}>
+                      {isTaskDone ? "Done — tap to undo" : "Mark as done"}
                     </span>
                   </button>
                   {task.groupId && <div><span className="px-3 py-1.5 rounded-full text-xs font-bold" style={{ backgroundColor: `${gColor(groups, task.groupId)}20`, color: gColor(groups, task.groupId) }}>{gName(groups, task.groupId)}</span></div>}
@@ -1585,7 +1588,8 @@ function DetailModal({
                     onUpdate={onUpdateTask}
                   />
                 </>
-              )}
+                );
+              })()}
 
               {goal && (
                 <>
@@ -2738,52 +2742,52 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   };
 
   const handleToggleTask = (rawId: string, occurrenceDate?: string) => {
-    const taskId = rawId.includes("__") ? rawId.split("__")[0] : rawId;
-    const targetDate = occurrenceDate || dKey(selectedDate);
-    let updatedRef: CalTask | null = null;
-    setCalTasks(prev =>
-      prev.map(t => {
-        if (t.id !== taskId) return t;
-        const rule = normalizeTaskRepeatRule(t);
-        if (!rule) {
-          const next: CalTask = { ...t, done: !t.done };
-          updatedRef = next;
-          return next;
-        }
-        // Google Calendar-style: immediately toggle ONLY this occurrenceDate in completedDates
-        const existing = new Set(t.completedDates ?? []);
-        if (existing.has(targetDate)) existing.delete(targetDate);
-        else existing.add(targetDate);
-        const next: CalTask = {
-          ...t,
-          done: false,
-          completedDates: Array.from(existing).sort(),
-        };
-        updatedRef = next;
-        return next;
-      })
-    );
-    if (updatedRef) {
-      void syncTaskRow(userId, updatedRef);
+    const hasComposite = rawId.includes("__");
+    const taskId = hasComposite ? rawId.split("__")[0] : rawId;
+    const parent = calTasks.find(t => t.id === taskId);
+    if (!parent) return;
+    const targetDate =
+      occurrenceDate ||
+      (hasComposite ? rawId.split("__")[1] : undefined) ||
+      parent.dueDate ||
+      dKey(selectedDate);
+
+    const rule = normalizeTaskRepeatRule(parent);
+    let updatedTask: CalTask;
+    if (!rule) {
+      const nextDone = !parent.done;
+      // One-way cascade: marking the parent task done marks ALL subtasks done.
+      const nextSubtasks = nextDone
+        ? (parent.subtasks ?? []).map(st => ({ ...st, done: true }))
+        : parent.subtasks ?? [];
+      updatedTask = { ...parent, done: nextDone, subtasks: nextSubtasks };
+    } else {
+      // Google Calendar-style: immediately toggle ONLY this occurrenceDate in completedDates
+      const existing = new Set(parent.completedDates ?? []);
+      if (existing.has(targetDate)) existing.delete(targetDate);
+      else existing.add(targetDate);
+      updatedTask = {
+        ...parent,
+        done: false,
+        completedDates: Array.from(existing).sort(),
+      };
     }
+
+    setCalTasks(prev => prev.map(t => (t.id === taskId ? updatedTask : t)));
+    void syncTaskRow(userId, updatedTask);
   };
 
   const handleToggleSubtask = (taskId: string, subtaskId: string) => {
-    let updatedRef: CalTask | null = null;
-    setCalTasks(prev =>
-      prev.map(t => {
-        if (t.id !== taskId) return t;
-        const nextSubtasks = (t.subtasks ?? []).map(st =>
-          st.id === subtaskId ? { ...st, done: !st.done } : st
-        );
-        const next: CalTask = applySubtaskCompletion({ ...t, subtasks: nextSubtasks });
-        updatedRef = next;
-        return next;
-      })
+    const resolvedId = taskId.includes("__") ? taskId.split("__")[0] : taskId;
+    const parent = calTasks.find(t => t.id === resolvedId);
+    if (!parent) return;
+    // One-way rule: toggling a subtask ONLY toggles that subtask, never the parent.
+    const nextSubtasks = (parent.subtasks ?? []).map(st =>
+      st.id === subtaskId ? { ...st, done: !st.done } : st
     );
-    if (updatedRef) {
-      void syncTaskRow(userId, updatedRef);
-    }
+    const updatedTask: CalTask = { ...parent, subtasks: nextSubtasks };
+    setCalTasks(prev => prev.map(t => (t.id === resolvedId ? updatedTask : t)));
+    void syncTaskRow(userId, updatedTask);
   };
 
   const applyTaskScopeChoice = (choice: "single" | "all") => {
@@ -3331,7 +3335,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
         <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-8 xl:px-12 py-4 lg:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10">
           <div key={screen} className="animate-view-fade">
-          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} alcoholLogs={alcoholLogs} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} onMoveTasksToToday={handleMoveTasksToToday} onToggleTask={handleToggleTask} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
+          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} alcoholLogs={alcoholLogs} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} onMoveTasksToToday={handleMoveTasksToToday} onToggleTask={handleToggleTask} onToggleSubtask={handleToggleSubtask} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
           {(screen === "nutrition" || screen === "fitness") && (
             <HealthView
               initialTab={screen === "fitness" ? "workouts" : "overview"}

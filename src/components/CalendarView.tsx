@@ -55,6 +55,7 @@ import {
 import {
   expandEventsForRange,
   getNextOccurrenceDateForEvent,
+  getSubtasksDueOnDate,
   isTaskCompletedOnDate,
   type ExpandedCalEvent,
 } from "../lib/recurrence";
@@ -1260,6 +1261,29 @@ export function CalendarView({
                             {info.totalTasks > 0 ? ` · ${info.totalTasks}t` : ""}
                           </span>
                         )}
+                        {getSubtasksDueOnDate(calTasks, dayKey)
+                          .filter(entry => !entry.parentOnSameDate)
+                          .slice(0, 2)
+                          .map(entry => {
+                            const c = gColor(groups, entry.parentTask.groupId);
+                            return (
+                              <span
+                                key={`msub-${entry.parentTask.id}-${entry.subtask.id}-${dayKey}`}
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  onOpenDetail("task", entry.parentTask.id);
+                                }}
+                                className={`w-full inline-flex items-center gap-1 text-[9px] font-medium px-1.5 py-0.5 rounded leading-tight truncate border border-[var(--divider)] ${
+                                  entry.subtask.done
+                                    ? "line-through text-[#5B6570] dark:text-[#9AA5B1] opacity-75"
+                                    : "text-[#303841] dark:text-[#EFE8DD]"
+                                }`}
+                                style={{ borderLeft: `2px solid ${c}` }}
+                              >
+                                <span className="truncate">{entry.subtask.title}</span>
+                              </span>
+                            );
+                          })}
                       </div>
                     </button>
                   );
@@ -1335,7 +1359,14 @@ export function CalendarView({
                 const tasks = showEventsLayer
                   ? calTasks
                       .filter(t => taskApplies(t, day))
-                      .sort((a, b) => Number(a.done) - Number(b.done) || t2m(a.dueTime) - t2m(b.dueTime))
+                      .sort(
+                        (a, b) =>
+                          Number(isTaskCompletedOnDate(a, key)) - Number(isTaskCompletedOnDate(b, key)) ||
+                          t2m(a.dueTime) - t2m(b.dueTime)
+                      )
+                  : [];
+                const weekStandaloneSubtasks = showEventsLayer
+                  ? getSubtasksDueOnDate(calTasks, key).filter(entry => !entry.parentOnSameDate)
                   : [];
                 // Week View shows strictly Events (incl. optional US Holidays) & Tasks
                 const workouts: CalWorkout[] = [];
@@ -1540,6 +1571,7 @@ export function CalendarView({
 
                         {tasks.map(t => {
                           const c = gColor(groups, t.groupId);
+                          const isTaskDone = isTaskCompletedOnDate(t, key);
                           return (
                             <div
                               key={`tk-${t.id}`}
@@ -1558,16 +1590,16 @@ export function CalendarView({
                                 aria-label={`Toggle ${t.title}`}
                                 className="mt-0.5 w-4 h-4 rounded-full border flex-shrink-0 flex items-center justify-center transition-colors"
                                 style={{
-                                  borderColor: t.done ? "#76ABAE" : c,
-                                  backgroundColor: t.done ? "#76ABAE" : "transparent",
+                                  borderColor: isTaskDone ? "#76ABAE" : c,
+                                  backgroundColor: isTaskDone ? "#76ABAE" : "transparent",
                                 }}
                               >
-                                {t.done && <Check size={9} className="text-white" />}
+                                {isTaskDone && <Check size={9} className="text-white" />}
                               </button>
                               <div className="min-w-0 flex-1">
                                 <p
                                   className={`text-xs font-medium truncate ${
-                                    t.done
+                                    isTaskDone
                                       ? "line-through text-[#5B6570] dark:text-[#9AA5B1]"
                                       : "text-[#303841] dark:text-[#EFE8DD]"
                                   }`}
@@ -1579,6 +1611,50 @@ export function CalendarView({
                                     {m2d(t2m(t.dueTime))}
                                   </p>
                                 )}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {weekStandaloneSubtasks.map(entry => {
+                          const c = gColor(groups, entry.parentTask.groupId);
+                          return (
+                            <div
+                              key={`wsub-${entry.parentTask.id}-${entry.subtask.id}-${key}`}
+                              onClick={e => {
+                                e.stopPropagation();
+                                onOpenDetail("task", entry.parentTask.id);
+                              }}
+                              className="flex items-start gap-2 px-2.5 py-1.5 rounded-xl border border-dashed border-[var(--divider)] hover:border-[#76ABAE] transition-colors cursor-pointer min-w-0"
+                            >
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  onToggleSubtask?.(entry.parentTask.id, entry.subtask.id);
+                                }}
+                                aria-label={`Toggle subtask ${entry.subtask.title}`}
+                                className="mt-0.5 w-3.5 h-3.5 rounded border flex-shrink-0 flex items-center justify-center transition-colors"
+                                style={{
+                                  borderColor: entry.subtask.done ? "#76ABAE" : c,
+                                  backgroundColor: entry.subtask.done ? "#76ABAE" : "transparent",
+                                }}
+                              >
+                                {entry.subtask.done && <Check size={8} className="text-white" />}
+                              </button>
+                              <div className="min-w-0 flex-1">
+                                <p
+                                  className={`text-[11px] font-medium truncate ${
+                                    entry.subtask.done
+                                      ? "line-through text-[#5B6570] dark:text-[#9AA5B1]"
+                                      : "text-[#303841] dark:text-[#EFE8DD]"
+                                  }`}
+                                >
+                                  {entry.subtask.title}
+                                </p>
+                                <p className="text-[10px] text-[#5B6570] dark:text-[#9AA5B1] truncate">
+                                  From: {entry.parentTask.title}
+                                </p>
                               </div>
                             </div>
                           );
@@ -1850,7 +1926,10 @@ export function CalendarView({
                         <div key={`cal-ov-${t.id}`} className="py-2 flex items-center gap-2.5">
                           <button
                             type="button"
-                            onClick={() => onToggleTask(t.id, t.dueDate || selectedDateStr)}
+                            onClick={e => {
+                              e.stopPropagation();
+                              onToggleTask(t.id, t.dueDate || selectedDateStr);
+                            }}
                             aria-label="Mark overdue task complete"
                             className="w-5 h-5 rounded-full border-2 border-[var(--warning)]/60 flex-shrink-0"
                           />
@@ -1889,6 +1968,12 @@ export function CalendarView({
                 </section>
               );
             })()}
+            {(() => {
+              const standaloneDueSubtasks = showEventsLayer
+                ? getSubtasksDueOnDate(calTasks, selectedDateStr).filter(entry => !entry.parentOnSameDate)
+                : [];
+              const dayTxCount = budgetTransactions.filter(t => t.date === dKey(selectedDate)).length;
+              return (
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -1897,7 +1982,7 @@ export function CalendarView({
                     Untimed &amp; Anytime Items
                   </p>
                   <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[var(--card-bg)] border border-[var(--divider)] text-[#76ABAE] tabular-nums">
-                    {untimedDayTasks.length + budgetTransactions.filter(t => t.date === dKey(selectedDate)).length}
+                    {untimedDayTasks.length + standaloneDueSubtasks.length + dayTxCount}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1918,7 +2003,7 @@ export function CalendarView({
                 </div>
               </div>
 
-              {untimedDayTasks.length === 0 ? (
+              {untimedDayTasks.length === 0 && standaloneDueSubtasks.length === 0 ? (
                 <div className="py-4 px-4 rounded-2xl border border-dashed border-[var(--divider)] text-xs text-[#5B6570] dark:text-[#9AA5B1] flex items-center justify-between">
                   <span>No untimed tasks due on this day.</span>
                   <button
@@ -1977,7 +2062,7 @@ export function CalendarView({
                             {st.done}/{st.total}
                           </span>
                         )}
-                        {!t.done && onTimeBlockTask && (
+                        {!isDone && onTimeBlockTask && (
                           <button
                             type="button"
                             onClick={e => {
@@ -1990,7 +2075,7 @@ export function CalendarView({
                             <Clock size={10} /> Block
                           </button>
                         )}
-                        {!t.done && onStartFocus && (
+                        {!isDone && onStartFocus && (
                           <button
                             type="button"
                             onClick={e => {
@@ -2042,6 +2127,49 @@ export function CalendarView({
                       </div>
                     );
                   })}
+                  {standaloneDueSubtasks.map(entry => {
+                    const c = gColor(groups, entry.parentTask.groupId);
+                    return (
+                      <div
+                        key={`dsub-${entry.parentTask.id}-${entry.subtask.id}`}
+                        className="py-2.5 flex items-center gap-3 group"
+                      >
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            onToggleSubtask?.(entry.parentTask.id, entry.subtask.id);
+                          }}
+                          aria-label={`Toggle subtask ${entry.subtask.title}`}
+                          className="w-5 h-5 rounded border-2 flex-shrink-0 flex items-center justify-center transition-all active:scale-[0.92]"
+                          style={{
+                            borderColor: entry.subtask.done ? "#76ABAE" : c,
+                            backgroundColor: entry.subtask.done ? "#76ABAE" : "transparent",
+                          }}
+                        >
+                          {entry.subtask.done && <Check size={11} className="text-white animate-check-pop" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenDetail("task", entry.parentTask.id)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <p
+                            className={`text-sm font-medium truncate transition-colors ${
+                              entry.subtask.done
+                                ? "line-through text-[#5B6570] dark:text-[#9AA5B1]"
+                                : "text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE]"
+                            }`}
+                          >
+                            {entry.subtask.title}
+                          </p>
+                          <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] truncate mt-0.5">
+                            From: {entry.parentTask.title}
+                          </p>
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -2078,6 +2206,8 @@ export function CalendarView({
                 );
               })()}
             </section>
+              );
+            })()}
 
             {/* 24-Hour Scrollable Timeline */}
             <section className="pt-4 border-t border-[var(--divider)] space-y-3">

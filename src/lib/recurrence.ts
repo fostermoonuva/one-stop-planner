@@ -45,10 +45,18 @@ export interface ExpandedCalTask extends CalTask {
   occurrenceDate: string;
   /** Parent task id (same as `id`) */
   parentId: string;
+  /** Original parent task id alias for click handlers */
+  originalId: string;
   /** True when generated from a recurring rule */
   isRecurringInstance: boolean;
   /** Completion status specifically for this occurrence date */
   isCompletedForDate: boolean;
+}
+
+export interface DueSubtaskEntry {
+  subtask: { id: string; title: string; dueDate: string; done: boolean };
+  parentTask: CalTask;
+  parentOnSameDate: boolean;
 }
 
 // ─── Pure Date String Helpers (timezone-safe local YYYY-MM-DD) ───────────────
@@ -498,6 +506,7 @@ export function expandTasksForRange(
           ...task,
           occurrenceDate: task.dueDate,
           parentId: task.id,
+          originalId: task.id,
           isRecurringInstance: false,
           isCompletedForDate: Boolean(task.done),
         });
@@ -518,6 +527,7 @@ export function expandTasksForRange(
           done: isOccDone,
           occurrenceDate: occStr,
           parentId: task.id,
+          originalId: task.id,
           isRecurringInstance: true,
           isCompletedForDate: isOccDone,
         });
@@ -534,6 +544,25 @@ export function eventOccursOnDate(event: CalEvent, dateStr: string): boolean {
 
 export function taskOccursOnDate(task: CalTask, dateStr: string): boolean {
   return expandTasksForRange([task], dateStr, dateStr).length > 0;
+}
+
+/** Scans all tasks for subtasks whose own `dueDate === dateStr`. */
+export function getSubtasksDueOnDate(
+  tasks: CalTask[],
+  dateStr: string
+): DueSubtaskEntry[] {
+  if (!tasks.length || !dateStr) return [];
+  const results: DueSubtaskEntry[] = [];
+  for (const task of tasks) {
+    if (!task.subtasks || task.subtasks.length === 0) continue;
+    const parentOnSameDate = taskOccursOnDate(task, dateStr);
+    for (const subtask of task.subtasks) {
+      if (subtask.dueDate === dateStr) {
+        results.push({ subtask, parentTask: task, parentOnSameDate });
+      }
+    }
+  }
+  return results;
 }
 
 export function getNextOccurrenceDateForEvent(event: CalEvent, from: Date): Date | null {

@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { DEFAULT_HYDRATION_GOAL_CUPS, type HydrationLog, type SleepLog } from "../lib/healthTypes";
 import { getDailyNutritionTotals, type AlcoholLog } from "../lib/nutritionEngine";
-import { isTaskCompletedOnDate } from "../lib/recurrence";
+import { getSubtasksDueOnDate, isTaskCompletedOnDate } from "../lib/recurrence";
 import { partitionPendingTasks, formatOverdueLabel } from "../lib/taskUtils";
 import type { DailyReflection } from "../lib/insightsEngine";
 import { TimeBlockPopover } from "./TimeBlockPopover";
@@ -76,6 +76,7 @@ export interface ExecutiveCommandCenterProps {
   onRolloverTasksToTomorrow?: (taskIds: string[]) => void;
   onMoveTasksToToday?: (taskIds: string[]) => void;
   onToggleTask?: (taskId: string, occurrenceDate?: string) => void;
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void;
   nutritionGoals?: NutritionGoals;
   alcoholLogs?: AlcoholLog[];
   introComplete?: boolean;
@@ -215,6 +216,7 @@ export default function ExecutiveCommandCenter({
   onRolloverTasksToTomorrow,
   onMoveTasksToToday,
   onToggleTask,
+  onToggleSubtask,
   nutritionGoals = DEFAULT_NUTRITION_GOALS,
   alcoholLogs = [],
   introComplete = true,
@@ -238,17 +240,19 @@ export default function ExecutiveCommandCenter({
   const NowMin = now.getHours() * 60 + now.getMinutes();
 
   // ── Today's items ────────────────────────────────────────────────────────────
+  const selectedDateStr = dKey(selectedDate);
   const eventsOnDay   = calEvents.filter(e => !e.isHoliday && eventApplies(e, selectedDate));
   const todaysHolidays = showUSHolidays
-    ? getUSHolidaysForRange(dKey(selectedDate), dKey(selectedDate), includeHolidayObservances)
+    ? getUSHolidaysForRange(selectedDateStr, selectedDateStr, includeHolidayObservances)
     : [];
-  const workoutsOnDay = calWorkouts.filter(w => w.date === dKey(selectedDate));
+  const workoutsOnDay = calWorkouts.filter(w => w.date === selectedDateStr);
   const timedTasks    = calTasks.filter(t => taskApplies(t, selectedDate) && t.dueTime);
   const untimedTasks  = calTasks.filter(t => taskApplies(t, selectedDate) && !t.dueTime);
+  const standaloneDueSubtasks = getSubtasksDueOnDate(calTasks, selectedDateStr).filter(e => !e.parentOnSameDate);
   const todaysGoals   = calGoals.filter(g => {
     if (!goalApplies(g, selectedDate)) return false;
     if (isFlexibleWeeklyGoal(g)) {
-      const loggedToday = goalLogs.some(l => l.goalId === g.id && l.date === dKey(selectedDate));
+      const loggedToday = goalLogs.some(l => l.goalId === g.id && l.date === selectedDateStr);
       const flex = getFlexibleWeeklyProgress(g, goalLogs, selectedDate);
       return loggedToday || !flex.isMet;
     }
@@ -257,7 +261,7 @@ export default function ExecutiveCommandCenter({
 
   // ── Metric ring calculations ─────────────────────────────────────────────────
   const totalTasks = timedTasks.length + untimedTasks.length;
-  const completedTasks = timedTasks.concat(untimedTasks).filter(t => t.done).length;
+  const completedTasks = timedTasks.concat(untimedTasks).filter(t => isTaskCompletedOnDate(t, selectedDateStr)).length;
   const tasksPct = totalTasks === 0 ? 0 : Math.round((completedTasks / totalTasks) * 100);
 
   const activeGoals = todaysGoals.length;
@@ -292,7 +296,7 @@ export default function ExecutiveCommandCenter({
       startMin: t2m(w.startTime), endMin: t2m(w.endTime) || t2m(w.startTime) + 60,
       type: "workout" as const, color: "#3B6FD8", done: false,
     })),
-    ...timedTasks.filter(t => !t.done).map(t => ({
+    ...timedTasks.filter(t => !isTaskCompletedOnDate(t, selectedDateStr)).map(t => ({
       id: t.id, title: t.title,
       startMin: t2m(t.dueTime), endMin: t2m(t.dueTime) + 30,
       type: "task" as const, color: gColor(groups, t.groupId), done: t.done,
@@ -431,7 +435,10 @@ export default function ExecutiveCommandCenter({
   };
 
   // ── Today's Highlights: remaining uncompleted items ────────────────────────────
-  const remainingTasks = [...timedTasks.filter(t => !t.done), ...untimedTasks.filter(t => !t.done)];
+  const remainingTasks = [
+    ...timedTasks.filter(t => !isTaskCompletedOnDate(t, selectedDateStr)),
+    ...untimedTasks.filter(t => !isTaskCompletedOnDate(t, selectedDateStr)),
+  ];
   const remainingEvents = eventsOnDay.filter(e => {
     if (e.allDay || !e.startTime) return true;
     if (!isToday(selectedDate)) return true;
@@ -777,7 +784,7 @@ export default function ExecutiveCommandCenter({
                   <div key={`ov-${t.id}`} className="py-2 flex items-center gap-2.5">
                     <button
                       type="button"
-                      onClick={() => toggleTask(t.id, t.dueDate)}
+                      onClick={e => { e.stopPropagation(); toggleTask(t.id, t.dueDate); }}
                       aria-label="Mark overdue task complete"
                       className="min-h-[36px] min-w-[36px] -ml-1.5 flex items-center justify-center flex-shrink-0"
                     >
@@ -829,26 +836,28 @@ export default function ExecutiveCommandCenter({
                 + Add
               </button>
             </div>
-            {timedTasks.length === 0 && untimedTasks.length === 0 ? (
+            {timedTasks.length === 0 && untimedTasks.length === 0 && standaloneDueSubtasks.length === 0 ? (
               <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] py-1">No tasks due today.</p>
             ) : (
               <div className="divide-y divide-[var(--divider)]">
-                {[...timedTasks, ...untimedTasks].slice(0, 5).map(t => (
+                {[...timedTasks, ...untimedTasks].slice(0, 5).map(t => {
+                  const isDone = isTaskCompletedOnDate(t, selectedDateStr);
+                  return (
                   <div key={t.id} className="py-2 flex items-center gap-2.5">
                     <button
                       type="button"
-                      onClick={() => toggleTask(t.id, t.dueDate)}
-                      aria-label={t.done ? "Mark incomplete" : "Mark complete"}
+                      onClick={e => { e.stopPropagation(); toggleTask(t.id, selectedDateStr); }}
+                      aria-label={isDone ? "Mark incomplete" : "Mark complete"}
                       className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center flex-shrink-0"
                     >
                       <span
                         className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${
-                          t.done
+                          isDone
                             ? "bg-[#76ABAE] border-[#76ABAE] text-white"
                             : "border-[#5B6570]/45 dark:border-[#9AA5B1]/45"
                         }`}
                       >
-                        {t.done && <Check size={11} strokeWidth={3} />}
+                        {isDone && <Check size={11} strokeWidth={3} />}
                       </span>
                     </button>
                     <button
@@ -856,7 +865,7 @@ export default function ExecutiveCommandCenter({
                       onClick={() => onDetail("task", t.id)}
                       className="flex-1 min-w-0 text-left py-1"
                     >
-                      <p className={`text-sm font-medium truncate ${t.done ? "line-through text-[#5B6570] dark:text-[#9AA5B1]" : "text-[#303841] dark:text-[#EFE8DD]"}`}>
+                      <p className={`text-sm font-medium truncate ${isDone ? "line-through text-[#5B6570] dark:text-[#9AA5B1]" : "text-[#303841] dark:text-[#EFE8DD]"}`}>
                         {t.title}
                       </p>
                       {t.dueTime && (
@@ -864,6 +873,42 @@ export default function ExecutiveCommandCenter({
                           {m2d(t2m(t.dueTime))}
                         </p>
                       )}
+                    </button>
+                  </div>
+                  );
+                })}
+                {standaloneDueSubtasks.map(entry => (
+                  <div key={`msub-${entry.parentTask.id}-${entry.subtask.id}`} className="py-2 flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={e => {
+                        e.stopPropagation();
+                        onToggleSubtask?.(entry.parentTask.id, entry.subtask.id);
+                      }}
+                      aria-label={entry.subtask.done ? "Mark subtask incomplete" : "Mark subtask complete"}
+                      className="min-h-[44px] min-w-[44px] -ml-2 flex items-center justify-center flex-shrink-0"
+                    >
+                      <span
+                        className={`w-4 h-4 rounded border-2 flex items-center justify-center transition-colors ${
+                          entry.subtask.done
+                            ? "bg-[#76ABAE] border-[#76ABAE] text-white"
+                            : "border-[#5B6570]/45 dark:border-[#9AA5B1]/45"
+                        }`}
+                      >
+                        {entry.subtask.done && <Check size={10} strokeWidth={3} />}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDetail("task", entry.parentTask.id)}
+                      className="flex-1 min-w-0 text-left py-1"
+                    >
+                      <p className={`text-sm font-medium truncate ${entry.subtask.done ? "line-through text-[#5B6570] dark:text-[#9AA5B1]" : "text-[#303841] dark:text-[#EFE8DD]"}`}>
+                        {entry.subtask.title}
+                      </p>
+                      <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] truncate">
+                        From: {entry.parentTask.title}
+                      </p>
                     </button>
                   </div>
                 ))}
@@ -1471,7 +1516,7 @@ export default function ExecutiveCommandCenter({
                 </p>
               </div>
 
-              {(remainingTasks.length === 0 && remainingEvents.length === 0 && remainingWorkouts.length === 0 && remainingGoals.length === 0) ? (
+              {(remainingTasks.length === 0 && standaloneDueSubtasks.filter(e => !e.subtask.done).length === 0 && remainingEvents.length === 0 && remainingWorkouts.length === 0 && remainingGoals.length === 0) ? (
                 <div className="py-4 flex items-center gap-2.5">
                   <span className="w-6 h-6 rounded-full bg-[#76ABAE]/18 flex items-center justify-center">
                     <Check size={13} className="text-[#76ABAE]" />
@@ -1522,6 +1567,33 @@ export default function ExecutiveCommandCenter({
                           {gName(groups, t.groupId)}
                         </span>
                       )}
+                    </div>
+                  ))}
+
+                  {/* Remaining standalone due subtasks */}
+                  {standaloneDueSubtasks.filter(e => !e.subtask.done).map(entry => (
+                    <div
+                      key={`dsub-${entry.parentTask.id}-${entry.subtask.id}`}
+                      onClick={() => onDetail("task", entry.parentTask.id)}
+                      className="w-full flex items-center gap-3 py-3 text-left cursor-pointer group"
+                    >
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          onToggleSubtask?.(entry.parentTask.id, entry.subtask.id);
+                        }}
+                        aria-label={`Toggle subtask ${entry.subtask.title}`}
+                        className="w-4 h-4 rounded border-2 border-[#76ABAE] flex items-center justify-center flex-shrink-0 active:scale-[0.97] transition-all duration-150"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] group-hover:text-[#76ABAE] transition-colors truncate">
+                          {entry.subtask.title}
+                        </p>
+                        <p className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1] truncate">
+                          From: {entry.parentTask.title}
+                        </p>
+                      </div>
                     </div>
                   ))}
 
