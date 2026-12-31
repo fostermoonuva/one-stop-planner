@@ -11,6 +11,7 @@ import {
   Trash2,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Search,
   Timer,
   X,
@@ -1464,6 +1465,9 @@ export function ActiveWorkoutOverlay({
   bodyWeightLbs,
   restNotificationsEnabled = true,
   onToggleRestNotifications,
+  focusMode = false,
+  onToggleFocusMode,
+  onMinimize,
   onComplete,
   onCancel,
 }: {
@@ -1478,12 +1482,40 @@ export function ActiveWorkoutOverlay({
   bodyWeightLbs?: number;
   restNotificationsEnabled?: boolean;
   onToggleRestNotifications?: (enabled: boolean) => void;
+  focusMode?: boolean;
+  onToggleFocusMode?: () => void;
+  onMinimize?: () => void;
   onComplete: () => void;
   onCancel: () => void;
 }) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmFinishOpen, setConfirmFinishOpen] = useState(false);
+
+  // True background scroll lock while Active Workout is open (releases immediately on minimize/finish/cancel)
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+    const scrollY = window.scrollY;
+
+    html.style.overflow = "hidden";
+    html.style.overscrollBehavior = "none";
+    body.style.overflow = "hidden";
+    body.style.overscrollBehavior = "none";
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      body.style.overflow = prevBodyOverflow;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      window.scrollTo(0, scrollY);
+    };
+  }, []);
 
   useEffect(() => {
     if (!confirmFinishOpen) return;
@@ -1795,9 +1827,9 @@ export function ActiveWorkoutOverlay({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#151B23] text-[#EFE8DD]">
-      {/* Sticky Top Header: Total Workout Time + Rest Timer Side-by-Side */}
-      <div className="sticky top-0 z-30 bg-[#151B23]/92 backdrop-blur-md px-4 sm:px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 flex-shrink-0 border-b border-[var(--divider)]">
+    <div className="fixed inset-0 z-50 flex flex-col h-[100dvh] overflow-hidden bg-[#151B23] text-[#EFE8DD]">
+      {/* Fixed Top Header: Total Workout Time + Rest Timer + Focus + Minimize */}
+      <div className="relative shrink-0 z-30 bg-[#151B23] px-4 sm:px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 border-b border-[var(--divider)]">
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-1">
@@ -1828,6 +1860,34 @@ export function ActiveWorkoutOverlay({
           </div>
 
           <div className="flex items-center gap-1.5 flex-shrink-0">
+            {onToggleFocusMode && (
+              <button
+                type="button"
+                onClick={onToggleFocusMode}
+                aria-pressed={focusMode}
+                aria-label={focusMode ? "Disable Focus Mode" : "Enable Focus Mode"}
+                title={focusMode ? "Focus Mode ON (Minimize locked)" : "Focus Mode OFF"}
+                className={`h-9 px-2.5 rounded-lg flex items-center gap-1 text-[11px] font-semibold border transition-all active:scale-95 ${
+                  focusMode
+                    ? "bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white"
+                    : "bg-[#26303D] border-[var(--divider)] text-[#9AA5B1] hover:text-[#EFE8DD]"
+                }`}
+              >
+                <Lock size={13} />
+                <span className="hidden sm:inline">Focus</span>
+              </button>
+            )}
+            {!focusMode && onMinimize && (
+              <button
+                type="button"
+                onClick={onMinimize}
+                aria-label="Minimize active workout"
+                title="Minimize workout"
+                className="w-9 h-9 rounded-lg flex items-center justify-center bg-[#26303D] border border-[var(--divider)] text-[#EFE8DD] hover:border-[var(--accent-primary)] active:scale-95 transition-all"
+              >
+                <ChevronDown size={17} />
+              </button>
+            )}
             {onToggleRestNotifications && (
               <button
                 type="button"
@@ -1943,8 +2003,11 @@ export function ActiveWorkoutOverlay({
         )}
       </div>
 
-      {/* Scrollable Modality Body */}
-      <div className="flex-1 overflow-y-auto px-5 py-4 pb-36" style={{ scrollbarWidth: "none" }}>
+      {/* Single Clean Scrollable Modality Body */}
+      <div
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 pb-36"
+        style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch", touchAction: "pan-y" }}
+      >
         {workoutType === "lift" && (
           <LiftTracker
             exercises={activeWorkout.exercises}

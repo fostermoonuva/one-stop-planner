@@ -74,11 +74,9 @@ export function SleepSection({
     setModalOpen(false);
   };
 
-  const maxChartHours = Math.max(
-    10,
-    ...last7Logged.map(l => l.hours)
-  );
-  const targetLinePct = Math.min(100, (TARGET_SLEEP_HOURS / maxChartHours) * 100);
+  const maxDataHours = Math.max(0, ...last7Logged.map(l => l.hours));
+  const yAxisMax = Math.max(10, Math.ceil(Math.max(maxDataHours, TARGET_SLEEP_HOURS) + 1));
+  const targetLinePct = (TARGET_SLEEP_HOURS / yAxisMax) * 100;
 
   return (
     <section className="pt-4 mt-4 border-t border-[var(--divider)] space-y-3.5">
@@ -144,50 +142,58 @@ export function SleepSection({
         </div>
       </div>
 
-      {/* 7-Day Bar Chart with Dashed Target Line */}
-      <div className="relative pt-4 pb-1">
-        <div
-          className="absolute left-0 right-0 border-t border-dashed border-[#76ABAE]/60 pointer-events-none z-10 flex justify-end"
-          style={{ bottom: `calc(24px + ${targetLinePct * 0.8}px)` }}
-        >
-          <span className="text-[9px] font-semibold text-[#76ABAE] bg-[#EFE8DD] dark:bg-[#1B222C] px-1 -mt-2">
-            {TARGET_SLEEP_HOURS}h target
-          </span>
+      {/* 7-Day Bar Chart with Shared Plot-Area Target Line */}
+      <div className="pt-2 space-y-1.5">
+        {/* Shared Plot Area (bars + dashed target line share the exact same coordinate box) */}
+        <div className="relative h-24 w-full">
+          <div
+            className="absolute left-0 right-0 border-t border-dashed border-[#76ABAE]/70 pointer-events-none z-10 flex justify-end"
+            style={{ bottom: `${targetLinePct}%` }}
+          >
+            <span className="text-[9px] font-semibold text-[#76ABAE] bg-[var(--bg-primary)] px-1 -mt-2">
+              {TARGET_SLEEP_HOURS}h target
+            </span>
+          </div>
+          <div className="grid grid-cols-7 gap-2 h-full items-end">
+            {last7Days.map(day => {
+              const key = dKey(day);
+              const log = byDate.get(key);
+              const hPct = log ? Math.min(100, (log.hours / yAxisMax) * 100) : 0;
+              const barColor = !log
+                ? "transparent"
+                : log.hours >= TARGET_SLEEP_HOURS
+                ? "#76ABAE"
+                : log.hours >= 6
+                ? "#D99B43"
+                : "#3B6FD8";
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => openEditor(key)}
+                  title={log ? `${key}: ${log.hours}h (${SLEEP_QUALITY_LABELS[log.quality]})` : `${key}: Tap to log`}
+                  className="relative w-full h-full flex items-end justify-center group"
+                >
+                  <div className="relative w-full max-w-[32px] h-full rounded-lg bg-[#303841]/8 dark:bg-[#EFE8DD]/8 flex items-end overflow-hidden group-hover:ring-1 group-hover:ring-[#76ABAE]">
+                    {log && (
+                      <div
+                        className="w-full rounded-t-lg transition-all duration-300"
+                        style={{ height: `${hPct}%`, backgroundColor: barColor }}
+                      />
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="grid grid-cols-7 gap-2 items-end h-24">
-          {last7Days.map(day => {
-            const key = dKey(day);
-            const log = byDate.get(key);
-            const hPct = log ? Math.min(100, (log.hours / maxChartHours) * 100) : 0;
-            const barColor = !log
-              ? "transparent"
-              : log.hours >= 7
-              ? "#76ABAE"
-              : log.hours >= 6
-              ? "#D99B43"
-              : "#3B6FD8";
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => openEditor(key)}
-                title={log ? `${key}: ${log.hours}h (${SLEEP_QUALITY_LABELS[log.quality]})` : `${key}: Tap to log`}
-                className="flex flex-col items-center justify-end h-full gap-1.5 group"
-              >
-                <div className="relative w-full max-w-[32px] h-[80px] rounded-lg bg-[#303841]/8 dark:bg-[#EFE8DD]/8 flex items-end overflow-hidden group-hover:ring-1 group-hover:ring-[#76ABAE]">
-                  {log && (
-                    <div
-                      className="w-full rounded-t-lg transition-all duration-300"
-                      style={{ height: `${hPct}%`, backgroundColor: barColor }}
-                    />
-                  )}
-                </div>
-                <span className="text-[10px] font-semibold text-[#5B6570] dark:text-[#9AA5B1]">
-                  {DS[day.getDay()].slice(0, 2)}
-                </span>
-              </button>
-            );
-          })}
+        {/* X-Axis Day Labels (outside plot area so target line never shifts) */}
+        <div className="grid grid-cols-7 gap-2">
+          {last7Days.map(day => (
+            <span key={`lbl-${dKey(day)}`} className="text-center text-[10px] font-semibold text-[#5B6570] dark:text-[#9AA5B1]">
+              {DS[day.getDay()].slice(0, 2)}
+            </span>
+          ))}
         </div>
       </div>
 

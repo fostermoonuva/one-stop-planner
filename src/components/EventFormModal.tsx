@@ -6,7 +6,6 @@ import {
   Layers,
   MapPin,
   Plus,
-  Repeat,
   Trash2,
   X,
 } from "lucide-react";
@@ -25,6 +24,7 @@ import {
 } from "../lib/recurrence";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
 import { CustomTimePicker } from "./ui/CustomTimePicker";
+import { RecurrenceSelector } from "./ui/RecurrenceSelector";
 import { ModalPortal } from "./ModalPortal";
 
 const ALERT_LABELS: { value: EventAlertOption; label: string }[] = [
@@ -36,18 +36,6 @@ const ALERT_LABELS: { value: EventAlertOption; label: string }[] = [
   { value: "1hour", label: "1 hour before" },
   { value: "1day", label: "1 day before" },
 ];
-
-const REPEAT_OPTIONS: { value: EventRepeatFrequency; label: string }[] = [
-  { value: "none", label: "Does not repeat" },
-  { value: "daily", label: "Every day" },
-  { value: "weekly", label: "Every week" },
-  { value: "biweekly", label: "Every 2 weeks" },
-  { value: "monthly", label: "Every month" },
-  { value: "yearly", label: "Every year" },
-  { value: "custom", label: "Custom..." },
-];
-
-const DOW_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
 
 function minutesToHHMM(totalMin: number): string {
   const clamped = Math.max(0, Math.min(23 * 60 + 59, totalMin));
@@ -221,16 +209,6 @@ export function EventFormBody({
     if (!nextAllDay && startDate === endDate && t2m(startTime) >= t2m(endTime)) {
       setEndTime(addOneHourCapped(startTime));
     }
-  };
-
-  const toggleCustomDow = (dow: number) => {
-    setCustomDaysOfWeek(prev => {
-      if (prev.includes(dow)) {
-        // Keep at least 1 day selected
-        return prev.length > 1 ? prev.filter(d => d !== dow) : prev;
-      }
-      return [...prev, dow].sort((a, b) => a - b);
-    });
   };
 
   const addAlertOption = (opt: EventAlertOption) => {
@@ -430,138 +408,39 @@ export function EventFormBody({
           )}
         </div>
 
-        {/* 3. Repeat Selector + Custom Sub-Panel */}
-        <div className="py-4 space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-sm font-medium text-[#303841] dark:text-[#EFE8DD]">
-              <Repeat size={16} className="text-[#5B6570] dark:text-[#9AA5B1]" />
-              <span>Repeat</span>
-            </div>
-            <select
-              value={repeatFreq}
-              onChange={e => setRepeatFreq(e.target.value as EventRepeatFrequency)}
-              className="rounded-xl px-3 py-2 text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] outline-none focus:border-[#76ABAE] cursor-pointer"
-            >
-              {REPEAT_OPTIONS.map(opt => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {repeatFreq === "custom" && (
-            <div className="p-3.5 rounded-2xl bg-[#F7F3EC]/85 dark:bg-[#26303D]/85 border border-[var(--divider)] space-y-3.5">
-              {/* Frequency */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1]">
-                  Every
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={99}
-                  value={customInterval}
-                  onChange={e => setCustomInterval(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-16 rounded-xl px-2.5 py-1.5 text-xs font-bold text-center tabular-nums bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] outline-none focus:border-[#76ABAE]"
-                />
-                <select
-                  value={customUnit}
-                  onChange={e => setCustomUnit(e.target.value as EventCustomRepeatUnit)}
-                  className="flex-1 min-w-[110px] rounded-xl px-3 py-1.5 text-xs font-semibold bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] outline-none focus:border-[#76ABAE]"
-                >
-                  <option value="day">{customInterval === 1 ? "Day" : "Days"}</option>
-                  <option value="week">{customInterval === 1 ? "Week" : "Weeks"}</option>
-                  <option value="month">{customInterval === 1 ? "Month" : "Months"}</option>
-                  <option value="year">{customInterval === 1 ? "Year" : "Years"}</option>
-                </select>
-              </div>
-
-              {/* Days of Week (when Week(s) selected) */}
-              {customUnit === "week" && (
-                <div>
-                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                    Repeat on
-                  </p>
-                  <div className="flex gap-1.5">
-                    {DOW_LABELS.map((lbl, idx) => {
-                      const active = customDaysOfWeek.includes(idx);
-                      return (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => toggleCustomDow(idx)}
-                          className={[
-                            "flex-1 h-8 rounded-full text-xs font-bold border transition-all active:scale-[0.95]",
-                            active
-                              ? "bg-[#76ABAE]/20 border-[#76ABAE] text-[#76ABAE]"
-                              : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1] hover:border-[#76ABAE]/50",
-                          ].join(" ")}
-                        >
-                          {lbl}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Ends */}
-              <div className="space-y-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                  Ends
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {(
-                    [
-                      ["never", "Never"],
-                      ["date", "On date"],
-                      ["count", "After X times"],
-                    ] as [EventRepeatEndType, string][]
-                  ).map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setRepeatEndType(val)}
-                      className={[
-                        "px-3 py-1.5 rounded-full text-xs font-semibold border transition-all",
-                        repeatEndType === val
-                          ? "bg-[var(--accent-tint)] border-[var(--accent-primary)] text-[var(--accent-tint-fg)]"
-                          : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]",
-                      ].join(" ")}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                {repeatEndType === "date" && (
-                  <CustomDatePicker
-                    value={repeatEndDate}
-                    min={startDate}
-                    onChange={val => setRepeatEndDate(val < startDate ? startDate : val)}
-                  />
-                )}
-
-                {repeatEndType === "count" && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">After</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={999}
-                      value={repeatCount}
-                      onChange={e => setRepeatCount(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-20 rounded-xl px-2.5 py-1.5 text-xs font-bold text-center tabular-nums bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] outline-none focus:border-[#76ABAE]"
-                    />
-                    <span className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">
-                      occurrence{repeatCount === 1 ? "" : "s"}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+        {/* 3. Unified Repeat Selector (identical to TaskModal) */}
+        <div className="py-4">
+          <RecurrenceSelector
+            value={
+              repeatFreq === "none"
+                ? null
+                : repeatFreq === "custom"
+                ? {
+                    frequency: "custom",
+                    interval: customInterval,
+                    unit: customUnit,
+                    daysOfWeek: customUnit === "week" ? customDaysOfWeek : undefined,
+                    endType: repeatEndType,
+                    endDate: repeatEndType === "date" ? repeatEndDate : undefined,
+                    count: repeatEndType === "count" ? repeatCount : undefined,
+                  }
+                : { frequency: repeatFreq, endType: "never" }
+            }
+            anchorDate={startDate}
+            onChange={nextRule => {
+              if (!nextRule || nextRule.frequency === "none") {
+                setRepeatFreq("none");
+                return;
+              }
+              setRepeatFreq(nextRule.frequency);
+              if (nextRule.interval !== undefined) setCustomInterval(nextRule.interval);
+              if (nextRule.unit) setCustomUnit(nextRule.unit);
+              if (nextRule.daysOfWeek) setCustomDaysOfWeek(nextRule.daysOfWeek);
+              if (nextRule.endType) setRepeatEndType(nextRule.endType);
+              if (nextRule.endDate) setRepeatEndDate(nextRule.endDate);
+              if (nextRule.count !== undefined) setRepeatCount(nextRule.count);
+            }}
+          />
         </div>
 
         {/* 4. Optional Group Selector */}

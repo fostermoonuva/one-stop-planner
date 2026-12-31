@@ -149,6 +149,7 @@ export interface CalEvent {
   endTime: string;
   allDay?: boolean;
   repeat?: EventRepeatRule | null;
+  excludedDates?: string[];
   groupId?: string | null;
   location?: string;
   notes: string;
@@ -163,7 +164,7 @@ export interface CalEvent {
   isHoliday?: boolean;
   holidayCategory?: "federal" | "observance";
 }
-export interface CalTask    { id: string; title: string; dueDate: string; dueTime: string; durationMinutes?: number; groupId: string; notes: string; done: boolean; repeatDays: number[]; repeat?: EventRepeatRule | null; completedDates?: string[]; subtasks: Subtask[]; alertOption?: TaskAlertOption; }
+export interface CalTask    { id: string; title: string; dueDate: string; dueTime: string; durationMinutes?: number; groupId: string; notes: string; done: boolean; repeatDays: number[]; repeat?: EventRepeatRule | null; completedDates?: string[]; excludedDates?: string[]; subtasks: Subtask[]; alertOption?: TaskAlertOption; }
 export interface CalMeal {
   id: string;
   name: string;
@@ -2190,6 +2191,20 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const [addOpen, setAddOpen]     = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date>(todayDate);
   const [showWorkoutOverlay, setShowWorkoutOverlay] = useState(false);
+  const [isWorkoutFocusMode, setIsWorkoutFocusMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("osp_workout_focus_mode") === "true";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("osp_workout_focus_mode", String(isWorkoutFocusMode));
+    } catch {
+      /* ignore */
+    }
+  }, [isWorkoutFocusMode]);
   const [detailItem, setDetailItem] = useState<{ kind: DetailKind; id: string } | null>(null);
   const [syncStatus, setSyncStatus] = useState<"idle" | "saving" | "error">("idle");
   const offlineSync = useOfflineSyncStatus();
@@ -2446,13 +2461,28 @@ export default function App({ userId, username, onSignOut }: AppProps) {
       categories, monthlyBudgetCategories, budgetCategories, budgetTransactions, accounts,
       categoryGroupSets, transactionItems, outlookProjection, budgetMetadata, surplusCarryovers]);
 
-  const openModal = (m: ModalKind) => { setModal(m); setAddOpen(false); };
+  const openModal = (m: ModalKind) => {
+    if (m === "startWorkout" && activeWorkout) {
+      showToast("Finish or discard your active workout before starting a new one");
+      setShowWorkoutOverlay(true);
+      setAddOpen(false);
+      return;
+    }
+    setModal(m);
+    setAddOpen(false);
+  };
 
   const startWorkout = (
     name: string,
     workoutType: WorkoutType = "lift",
     template?: WorkoutTemplate,
   ) => {
+    if (activeWorkout) {
+      showToast("Finish or discard your active workout before starting a new one");
+      setShowWorkoutOverlay(true);
+      setModal(null);
+      return;
+    }
     const cloned = template ? cloneWorkoutTemplatePayload(template, true) : null;
     const effectiveType = template ? template.workoutType : workoutType;
     setActiveWorkout({
@@ -2548,6 +2578,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     ]);
     setActiveWorkout(null);
     setShowWorkoutOverlay(false);
+    setIsWorkoutFocusMode(false);
     setScreen("fitness");
   };
 
@@ -2576,6 +2607,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const cancelWorkout = () => {
     setActiveWorkout(null);
     setShowWorkoutOverlay(false);
+    setIsWorkoutFocusMode(false);
   };
 
   const toggleGoalLog = (goalId: string, date: Date) => {
@@ -3423,9 +3455,34 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             onToggleRestNotifications={next =>
               handleUpdateAppPreferences({ ...appPreferences, restTimerNotifications: next })
             }
+            focusMode={isWorkoutFocusMode}
+            onToggleFocusMode={() => setIsWorkoutFocusMode(f => !f)}
+            onMinimize={() => setShowWorkoutOverlay(false)}
             onComplete={completeWorkout}
             onCancel={cancelWorkout}
           />
+        )}
+
+        {/* Persistent Active Workout Mini-Bar (when minimized) */}
+        {activeWorkout && !showWorkoutOverlay && (
+          <button
+            type="button"
+            onClick={() => setShowWorkoutOverlay(true)}
+            className="fixed z-40 left-3 right-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:left-auto md:right-6 md:bottom-6 md:w-80 flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#16181D] text-[#F2F3F5] border border-[#2A2E37] shadow-xl active:scale-[0.98] transition-transform"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-primary)] flex-shrink-0" />
+              <div className="min-w-0 text-left">
+                <p className="text-xs font-semibold truncate">{activeWorkout.name}</p>
+                <p className="text-[11px] text-[#949AA6] tabular-nums">
+                  Active · Tap to resume
+                </p>
+              </div>
+            </div>
+            <span className="px-3 py-1 rounded-lg bg-[var(--accent-primary)] text-white text-xs font-semibold flex-shrink-0">
+              Resume
+            </span>
+          </button>
         )}
 
         {detailItem && (

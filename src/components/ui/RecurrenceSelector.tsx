@@ -26,6 +26,8 @@ type PresetKey =
   | "weekly"
   | "biweekly"
   | "monthly_day"
+  | "monthly_first"
+  | "monthly_last"
   | "monthly_nth"
   | "yearly"
   | "custom";
@@ -39,6 +41,8 @@ function detectPreset(rule: RepeatRule | null | undefined, anchorDate: string): 
   if (rule.frequency === "biweekly" && (!rule.daysOfWeek || rule.daysOfWeek.length <= 1)) return "biweekly";
   if (rule.frequency === "monthly") {
     const mode = rule.monthlyMode ?? "dayOfMonth";
+    if (mode === "firstDay") return "monthly_first";
+    if (mode === "lastDay") return "monthly_last";
     if (mode === "dayOfMonth" && (!rule.dayOfMonth || rule.dayOfMonth === parseDateStr(anchorDate).getDate())) {
       return "monthly_day";
     }
@@ -155,6 +159,12 @@ export function RecurrenceSelector({
       case "monthly_day":
         onChange({ frequency: "monthly", monthlyMode: "dayOfMonth", dayOfMonth: anchorDay, endType: "never" });
         break;
+      case "monthly_first":
+        onChange({ frequency: "monthly", monthlyMode: "firstDay", endType: "never" });
+        break;
+      case "monthly_last":
+        onChange({ frequency: "monthly", monthlyMode: "lastDay", endType: "never" });
+        break;
       case "monthly_nth":
         onChange({
           frequency: "monthly",
@@ -202,6 +212,8 @@ export function RecurrenceSelector({
           <option value="weekly">Every week on {DOW_FULL[anchorDow]}</option>
           <option value="biweekly">Every 2 weeks on {DOW_FULL[anchorDow]}</option>
           <option value="monthly_day">Every month on the {ordinalSuffix(anchorDay)}</option>
+          <option value="monthly_first">First day of the month</option>
+          <option value="monthly_last">Last day of the month</option>
           <option value="monthly_nth">
             Every month on the {anchorNthLabel} {DOW_FULL[anchorNth.weekday]}
           </option>

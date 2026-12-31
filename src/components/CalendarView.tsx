@@ -293,6 +293,7 @@ export function CalendarView({
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
   const [upcomingOpen, setUpcomingOpen] = useState(true);
   const [overdueExpanded, setOverdueExpanded] = useState<boolean | null>(null);
+  const [selectedMealSlot, setSelectedMealSlot] = useState<"breakfast" | "lunch" | "dinner" | "snack" | null>(null);
   const showEventsLayer = true;
   const showGoalsLayer = true;
   const showWorkoutsLayer = true;
@@ -1889,11 +1890,11 @@ export function CalendarView({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Check size={14} className="text-[#76ABAE]" />
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                    Untimed & Anytime Tasks
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                    Untimed &amp; Anytime Items
                   </p>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#76ABAE] tabular-nums">
-                    {untimedDayTasks.length}
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[var(--card-bg)] border border-[var(--divider)] text-[#76ABAE] tabular-nums">
+                    {untimedDayTasks.length + budgetTransactions.filter(t => t.date === dKey(selectedDate)).length}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -2003,6 +2004,39 @@ export function CalendarView({
                   })}
                 </div>
               )}
+
+              {/* Expenses & Income logged on this date inside Untimed & Anytime Items */}
+              {(() => {
+                const dk = dKey(selectedDate);
+                const dayTxs = budgetTransactions.filter(t => t.date === dk);
+                if (dayTxs.length === 0) return null;
+                return (
+                  <div className="divide-y divide-[var(--divider)] border-b border-[var(--divider)]">
+                    {dayTxs.map(t => {
+                      const isIncome = t.type === "income";
+                      return (
+                        <button
+                          key={`uai-tx-${t.id}`}
+                          type="button"
+                          onClick={() => onOpenBudget?.()}
+                          className="w-full py-2 flex items-center justify-between gap-3 text-left hover:opacity-90 transition-opacity"
+                        >
+                          <span className="text-sm font-medium text-[var(--text-primary)] whitespace-normal break-words">
+                            {t.description || (isIncome ? "Income" : "Expense")}
+                          </span>
+                          <span
+                            className={`text-xs font-semibold tabular-nums flex-shrink-0 ${
+                              isIncome ? "text-[#76ABAE]" : "text-[var(--warning)]"
+                            }`}
+                          >
+                            {isIncome ? `+${formatUsdExact(t.amount)}` : formatUsdExact(-t.amount)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </section>
 
             {/* 24-Hour Scrollable Timeline */}
@@ -2039,198 +2073,124 @@ export function CalendarView({
               </div>
             </section>
 
-            {/* ── Calm Day Log Section (Goals, Workouts, Food Logs, Income & Expenses) ── */}
+            {/* Logged Meals Quick Row for Day View (Click opens itemized Meal Detail Pop-Up) */}
             {(() => {
               const dk = dKey(selectedDate);
               const dayMealsList = calMeals.filter(m => m.date === dk);
-              const dayNut = getDailyNutritionTotals(dk, calMeals, alcoholLogs);
-              const dayTxs = budgetTransactions.filter(t => t.date === dk);
-              const dayGoalsList = getGoalsForDate(selectedDate, dk);
-              const dayWosList = calWorkouts.filter(w => w.date === dk);
-              const dayBillsList = getBillsForDate(selectedDate);
-
-              const hasDayLog =
-                dayGoalsList.length > 0 ||
-                dayWosList.length > 0 ||
-                dayNut.totalConsumedCalories > 0 ||
-                dayMealsList.length > 0 ||
-                dayTxs.length > 0 ||
-                dayBillsList.length > 0;
-
-              if (!hasDayLog) return null;
-
+              if (dayMealsList.length === 0) return null;
+              const slots: ("breakfast" | "lunch" | "snack" | "dinner")[] = ["breakfast", "lunch", "snack", "dinner"];
+              const slotDefaultTime: Record<string, string> = {
+                breakfast: "8:00 AM",
+                lunch: "12:00 PM",
+                snack: "3:00 PM",
+                dinner: "6:00 PM",
+              };
+              const grouped = slots
+                .map(slot => {
+                  const items = dayMealsList.filter(m => m.mealType === slot);
+                  const cal = items.reduce((s, m) => s + (Number(m.calories) || 0), 0);
+                  const pro = Math.round(items.reduce((s, m) => s + (Number(m.protein) || 0), 0));
+                  const timeLbl = items[0]?.time ? m2d(t2m(items[0].time)) : slotDefaultTime[slot];
+                  return { slot, items, cal, pro, timeLbl };
+                })
+                .filter(g => g.items.length > 0);
               return (
-                <section className="pt-5 border-t border-[var(--divider)] space-y-5">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#5B6570] dark:text-[#9AA5B1]">
-                    Day Log
-                  </p>
-
-                  {/* 1. Goals */}
-                  {dayGoalsList.length > 0 && (
-                    <div className="space-y-2 pb-4 border-b border-[var(--divider)]">
-                      <p className="text-xs font-semibold text-[#7B6D8D]">Goals</p>
-                      <div className="divide-y divide-[var(--divider)]">
-                        {dayGoalsList.map(({ goal, done }) => {
-                          const c = gColor(groups, goal.groupId);
-                          return (
-                            <button
-                              key={`dl-g-${goal.id}`}
-                              type="button"
-                              onClick={() => onToggleGoalLog?.(goal.id, selectedDate)}
-                              className="w-full py-2 flex items-center gap-3 text-left hover:opacity-90 transition-opacity"
-                            >
-                              <span
-                                className="w-5 h-5 rounded-full flex items-center justify-center border flex-shrink-0"
-                                style={{
-                                  backgroundColor: done ? c : "transparent",
-                                  borderColor: c,
-                                }}
-                              >
-                                {done && <Check size={11} className="text-white" strokeWidth={2.5} />}
-                              </span>
-                              <span
-                                className={`text-sm font-medium flex-1 min-w-0 ${
-                                  done ? "line-through text-[#5B6570] dark:text-[#9AA5B1]" : "text-[#303841] dark:text-[#EFE8DD]"
-                                }`}
-                              >
-                                {goal.title}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 2. Workouts */}
-                  {dayWosList.length > 0 && (
-                    <div className="space-y-2 pb-4 border-b border-[var(--divider)]">
-                      <p className="text-xs font-semibold text-[var(--accent-tint-fg)]">Workouts</p>
-                      <div className="divide-y divide-[var(--divider)]">
-                        {dayWosList.map(w => (
-                          <button
-                            key={`dl-w-${w.id}`}
-                            type="button"
-                            onClick={() => onOpenDetail("workout", w.id)}
-                            className="w-full py-2 flex items-center justify-between gap-3 text-left hover:opacity-90 transition-opacity"
-                          >
-                            <span className="inline-flex items-center gap-2 text-sm font-medium text-[#303841] dark:text-[#EFE8DD]">
-                              <Dumbbell size={14} className="text-[var(--accent-tint-fg)] flex-shrink-0" />
-                              {w.name}
-                            </span>
-                            {w.startTime && (
-                              <span className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
-                                {m2d(t2m(w.startTime))}
-                              </span>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 3. Food Logs */}
-                  {(dayNut.totalConsumedCalories > 0 || dayMealsList.length > 0) && (
-                    <div className="space-y-2 pb-4 border-b border-[var(--divider)]">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-semibold text-[#5B8DEF]">Food Logs</p>
-                        <button
-                          type="button"
-                          onClick={() => onOpenHealth?.()}
-                          className="text-xs font-medium text-[#5B6570] dark:text-[#9AA5B1] tabular-nums hover:text-[#303841] dark:hover:text-[#EFE8DD]"
-                        >
-                          {dayNut.totalConsumedCalories.toLocaleString()} kcal · {Math.round(dayNut.protein)}P / {Math.round(dayNut.carbs)}C / {Math.round(dayNut.fat)}F
-                        </button>
-                      </div>
-                      <div className="divide-y divide-[var(--divider)]">
-                        {dayMealsList.map(m => (
-                          <button
-                            key={`dl-m-${m.id}`}
-                            type="button"
-                            onClick={() => onOpenDetail("meal", m.id)}
-                            className="w-full py-2 flex items-center justify-between gap-3 text-left hover:opacity-90 transition-opacity"
-                          >
-                            <span className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] whitespace-normal break-words">
-                              {m.name}
-                            </span>
-                            <span className="text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums flex-shrink-0">
-                              {m.calories} kcal · {Math.round(m.protein)}g P
-                            </span>
-                          </button>
-                        ))}
-                        {dayNut.alcoholCalories > 0 && (
-                          <div className="py-2 flex items-center justify-between gap-3 text-xs text-[#5B6570] dark:text-[#9AA5B1] tabular-nums">
-                            <span>Alcohol (standalone)</span>
-                            <span>{dayNut.alcoholCalories} kcal</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 4. Income, Expenses & Credit Card Due Dates */}
-                  {(dayTxs.length > 0 || dayBillsList.length > 0) && (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-semibold text-[#76ABAE]">Income &amp; Expenses</p>
-                        {onOpenBudget && (
-                          <button
-                            type="button"
-                            onClick={onOpenBudget}
-                            className="text-xs font-medium text-[#76ABAE] hover:underline"
-                          >
-                            Open Budget
-                          </button>
-                        )}
-                      </div>
-                      <div className="divide-y divide-[var(--divider)]">
-                        {dayTxs.map(t => {
-                          const isIncome = t.type === "income";
-                          return (
-                            <button
-                              key={`dl-tx-${t.id}`}
-                              type="button"
-                              onClick={() => onOpenBudget?.()}
-                              className="w-full py-2 flex items-center justify-between gap-3 text-left hover:opacity-90 transition-opacity"
-                            >
-                              <span className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] whitespace-normal break-words">
-                                {t.description || (isIncome ? "Income" : "Expense")}
-                              </span>
-                              <span
-                                className={`text-sm font-semibold tabular-nums flex-shrink-0 ${
-                                  isIncome ? "text-[#76ABAE]" : "text-[var(--accent-tint-fg)]"
-                                }`}
-                              >
-                                {isIncome ? `+${formatUsdExact(t.amount)}` : formatUsdExact(-t.amount)}
-                              </span>
-                            </button>
-                          );
-                        })}
-                        {dayBillsList.map(bill => (
-                          <button
-                            key={`dl-bill-${bill.account.id}-${dk}`}
-                            type="button"
-                            onClick={() => onOpenBudget?.()}
-                            className="w-full py-2 flex items-center justify-between gap-3 text-left hover:opacity-90 transition-opacity"
-                          >
-                            <span className="inline-flex items-center gap-2 text-sm font-medium text-[#303841] dark:text-[#EFE8DD]">
-                              <CreditCard size={14} className="text-[#D99B43] flex-shrink-0" />
-                              {bill.account.name} due
-                            </span>
-                            <span className="text-sm font-semibold tabular-nums text-[#D99B43] flex-shrink-0">
-                              {formatUsdExact(bill.remaining)}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                <section className="space-y-2 pt-3 border-t border-[var(--divider)]">
+                  <p className="text-xs font-semibold text-[var(--text-secondary)]">Meals on Timeline</p>
+                  <div className="divide-y divide-[var(--divider)]">
+                    {grouped.map(g => (
+                      <button
+                        key={`day-meal-${g.slot}`}
+                        type="button"
+                        onClick={() => setSelectedMealSlot(g.slot)}
+                        className="w-full py-2 flex items-center justify-between gap-3 text-left hover:opacity-90 transition-opacity"
+                      >
+                        <div className="min-w-0">
+                          <span className="text-sm font-medium capitalize text-[var(--text-primary)]">{g.slot}</span>
+                          <span className="text-xs text-[var(--text-secondary)] ml-2 tabular-nums">{g.timeLbl}</span>
+                        </div>
+                        <span className="text-xs font-semibold text-[var(--accent-tint-fg)] tabular-nums flex-shrink-0">
+                          {g.cal} kcal · {g.pro}g P
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </section>
               );
             })()}
           </div>
         )}
       </div>
+
+      {/* Meal Slot Detail Pop-Up */}
+      {selectedMealSlot && (() => {
+        const dk = dKey(selectedDate);
+        const items = calMeals.filter(m => m.date === dk && m.mealType === selectedMealSlot);
+        const totalCal = items.reduce((s, m) => s + (Number(m.calories) || 0), 0);
+        const totalPro = Math.round(items.reduce((s, m) => s + (Number(m.protein) || 0), 0));
+        const totalCarb = Math.round(items.reduce((s, m) => s + (Number(m.carbs) || 0), 0));
+        const totalFat = Math.round(items.reduce((s, m) => s + (Number(m.fat) || 0), 0));
+        return (
+          <ModalPortal onClose={() => setSelectedMealSlot(null)}>
+            <div
+              className="w-full md:max-w-sm rounded-t-2xl md:rounded-2xl bg-[var(--modal-bg)] border border-[var(--divider)] p-5 space-y-4 shadow-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-lg font-semibold capitalize text-[var(--text-primary)]">{selectedMealSlot}</h3>
+                  <p className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5">
+                    {totalCal} kcal · {totalPro}g P · {totalCarb}g C · {totalFat}g F
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMealSlot(null)}
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  aria-label="Close meal details"
+                >
+                  <Plus size={18} className="rotate-45" />
+                </button>
+              </div>
+              <div className="divide-y divide-[var(--divider)] max-h-60 overflow-y-auto">
+                {items.map(it => (
+                  <button
+                    key={it.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedMealSlot(null);
+                      onOpenDetail("meal", it.id);
+                    }}
+                    className="w-full py-2.5 flex items-center justify-between gap-3 text-left"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-[var(--text-primary)] whitespace-normal break-words">{it.name}</p>
+                      <p className="text-xs text-[var(--text-secondary)] tabular-nums">
+                        {it.servings ? `${it.servings}× ` : ""}{it.servingUnit || "serving"} · {Math.round(it.protein)}P / {Math.round(it.carbs)}C / {Math.round(it.fat)}F
+                      </p>
+                    </div>
+                    <span className="text-xs font-semibold tabular-nums text-[var(--text-primary)] flex-shrink-0">
+                      {it.calories} kcal
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMealSlot(null);
+                    onOpenHealth?.();
+                  }}
+                  className="btn-primary flex-1 py-2.5 text-sm"
+                >
+                  Open in Health → Nutrition
+                </button>
+              </div>
+            </div>
+          </ModalPortal>
+        );
+      })()}
 
       {timeBlockTaskTarget && onTimeBlockTask && (
         <TimeBlockPopover

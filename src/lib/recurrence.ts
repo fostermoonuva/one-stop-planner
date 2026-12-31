@@ -454,10 +454,13 @@ export function expandEventsForRange(
       );
       const seenDays = new Set<string>();
 
+      const excludedSet = new Set(ev.excludedDates ?? []);
       for (const occStart of occStarts) {
+        if (excludedSet.has(occStart)) continue;
         for (let offset = 0; offset <= spanDays; offset++) {
           const dayStr = offset === 0 ? occStart : addDaysToDateStr(occStart, offset);
           if (dayStr < rangeStart || dayStr > rangeEnd) continue;
+          if (excludedSet.has(dayStr)) continue;
           if (seenDays.has(dayStr)) continue;
           seenDays.add(dayStr);
           expanded.push({
@@ -506,7 +509,9 @@ export function expandTasksForRange(
         rangeStart,
         rangeEnd
       );
+      const excludedSet = new Set(task.excludedDates ?? []);
       for (const occStr of occs) {
+        if (excludedSet.has(occStr)) continue;
         expanded.push({
           ...task,
           occurrenceDate: occStr,

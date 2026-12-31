@@ -216,15 +216,21 @@ export default function ExecutiveCommandCenter({
   alcoholLogs = [],
   introComplete = true,
   sleepLogs = [],
+  onSaveSleepLog,
   hydrationLogs = [],
   onUpdateHydration,
   dailyReflections = [],
+  onSaveReflection,
   onTimeBlockTask,
   onStartFocus,
   showUSHolidays = true,
   includeHolidayObservances = true,
 }: ExecutiveCommandCenterProps) {
   const [timeBlockTaskTarget, setTimeBlockTaskTarget] = useState<CalTask | null>(null);
+  const [quickSleepHours, setQuickSleepHours] = useState(7.5);
+  const [quickSleepQuality, setQuickSleepQuality] = useState<1 | 2 | 3 | 4 | 5>(4);
+  const [quickMood, setQuickMood] = useState<1 | 2 | 3 | 4 | 5>(4);
+  const [quickHighlight, setQuickHighlight] = useState("");
   const now = new Date();
   const NowMin = now.getHours() * 60 + now.getMinutes();
 
@@ -294,6 +300,132 @@ export default function ExecutiveCommandCenter({
 
   const todayStrKey = dKey(todayDate());
   const { overdue: overdueTasks } = partitionPendingTasks(calTasks, todayStrKey);
+  const currentHour = now.getHours() + now.getMinutes() / 60;
+  const hasTodaySleep = sleepLogs.some(s => s.date === todayStrKey);
+  const hasTodayReflection = dailyReflections.some(r => r.date === todayStrKey);
+  const showMorningSleepCheckIn = Boolean(onSaveSleepLog) && !hasTodaySleep && currentHour >= 4 && currentHour <= 12.5;
+  const showEveningCheckIn = Boolean(onSaveReflection) && !hasTodayReflection && currentHour >= 18;
+
+  const renderTimeAwareCheckIn = () => {
+    if (showMorningSleepCheckIn && onSaveSleepLog) {
+      return (
+        <div className="p-4 rounded-xl bg-[var(--card-bg)] border border-[var(--divider)] space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-semibold text-[var(--text-primary)]">Last night&apos;s sleep</p>
+              <p className="text-xs text-[var(--text-secondary)]">Quick morning check-in</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setQuickSleepHours(h => Math.max(1, Number((h - 0.5).toFixed(1))))}
+                className="btn-secondary w-8 h-8 flex items-center justify-center"
+                aria-label="Decrease sleep hours"
+              >
+                <Minus size={13} />
+              </button>
+              <span className="text-sm font-semibold tabular-nums w-12 text-center text-[var(--text-primary)]">
+                {quickSleepHours.toFixed(1)}h
+              </span>
+              <button
+                type="button"
+                onClick={() => setQuickSleepHours(h => Math.min(14, Number((h + 0.5).toFixed(1))))}
+                className="btn-secondary w-8 h-8 flex items-center justify-center"
+                aria-label="Increase sleep hours"
+              >
+                <Plus size={13} />
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 flex-1">
+              {([1, 2, 3, 4, 5] as const).map(q => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => setQuickSleepQuality(q)}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                    quickSleepQuality === q
+                      ? "bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white"
+                      : "border-[var(--divider)] text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onSaveSleepLog({
+                  id: `sleep-${Date.now()}`,
+                  date: todayStrKey,
+                  hours: quickSleepHours,
+                  quality: quickSleepQuality,
+                })
+              }
+              className="btn-primary px-3.5 py-1.5 text-xs flex-shrink-0"
+            >
+              Log Sleep
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (showEveningCheckIn && onSaveReflection) {
+      return (
+        <div className="p-4 rounded-xl bg-[var(--card-bg)] border border-[var(--divider)] space-y-3">
+          <div>
+            <p className="text-sm font-semibold text-[var(--text-primary)]">Evening Check-In</p>
+            <p className="text-xs text-[var(--text-secondary)]">How did today feel? (1–5)</p>
+          </div>
+          <div className="flex items-center gap-1">
+            {([1, 2, 3, 4, 5] as const).map(m => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setQuickMood(m)}
+                className={`flex-1 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  quickMood === m
+                    ? "bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white"
+                    : "border-[var(--divider)] text-[var(--text-secondary)]"
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={quickHighlight}
+              onChange={e => setQuickHighlight(e.target.value)}
+              placeholder="One-line highlight (optional)"
+              className="flex-1 min-w-0 rounded-lg px-3 py-1.5 text-base md:text-sm border border-[var(--divider)] bg-[var(--bg-primary)] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                onSaveReflection({
+                  id: `refl-${Date.now()}`,
+                  date: todayStrKey,
+                  mood: quickMood,
+                  highlight: quickHighlight.trim(),
+                });
+                setQuickHighlight("");
+              }}
+              className="btn-primary px-3.5 py-1.5 text-xs flex-shrink-0"
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return null;
+  };
 
   // ── Today's Highlights: remaining uncompleted items ────────────────────────────
   const remainingTasks = [...timedTasks.filter(t => !t.done), ...untimedTasks.filter(t => !t.done)];
@@ -594,6 +726,9 @@ export default function ExecutiveCommandCenter({
             </button>
           </div>
         </div>
+
+        {/* Time-Aware Check-In (Morning Sleep / Evening Mood) */}
+        {renderTimeAwareCheckIn()}
 
         {/* 2. Instant One-Tap Water (Other actions live inside the bottom + sheet) */}
         {onUpdateHydration && (
@@ -1242,6 +1377,9 @@ export default function ExecutiveCommandCenter({
 
           {/* ── Left Primary Pane: Your Day (Schedule + Tasks + Momentum & Habits) ── */}
           <div className="lg:col-span-7 xl:col-span-8 lg:pr-8 divide-y divide-[var(--divider)]">
+            {renderTimeAwareCheckIn() && (
+              <div className="pt-4 pb-2">{renderTimeAwareCheckIn()}</div>
+            )}
 
           {/* ── Section A: Up Next & Today's Highlights ── */}
           <div
