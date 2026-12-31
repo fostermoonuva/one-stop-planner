@@ -36,6 +36,10 @@ import {
   getActiveDismissedIds,
   dismissInsight,
   getFlexibleWeeklyProgress,
+  getWeeklyOverview,
+  isWeeklyReviewDue,
+  isMonthlyReviewDue,
+  isReviewCompleted,
   type InsightsDataset,
   type LoadRating,
 } from "../lib/insightsEngine";
@@ -72,7 +76,8 @@ export interface ExecutiveCommandCenterProps {
   accounts?: Account[];
   dismissedInsightIds?: string[];
   onDismissInsight?: (id: string) => void;
-  onOpenInsights?: () => void;
+  onOpenInsights?: (tab?: "weekly" | "monthly" | "coach") => void;
+  onOpenReview?: (type: "weekly" | "monthly", targetDate?: string) => void;
   onRolloverTasksToTomorrow?: (taskIds: string[]) => void;
   onMoveTasksToToday?: (taskIds: string[]) => void;
   onToggleTask?: (taskId: string, occurrenceDate?: string) => void;
@@ -99,6 +104,7 @@ function ProgressRing({ pct, color, label, subtitle, icon: Icon, onClick, animat
 }) {
   const clampedPct = Math.max(0, Math.min(100, pct));
   const dashOffset = animateReady ? 100 - clampedPct : 100;
+
   return (
     <button
       type="button"
@@ -158,6 +164,7 @@ function MacroBar({ label, value, target, color, animateReady = true }: {
   label: string; value: number; target: number; color: string; animateReady?: boolean;
 }) {
   const pct = target > 0 ? Math.min(100, Math.round((value / target) * 100)) : 0;
+
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2 whitespace-nowrap">
@@ -189,6 +196,7 @@ function SubtaskBadge({ subtasks, accentColor = "#76ABAE" }: {
 }) {
   const stats = subtaskStats(subtasks);
   if (!stats) return null;
+
   return (
     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0 tabular-nums"
       style={{ backgroundColor: `${accentColor}1F`, color: accentColor }}>
@@ -213,6 +221,7 @@ export default function ExecutiveCommandCenter({
   dismissedInsightIds: externalDismissedIds,
   onDismissInsight,
   onOpenInsights,
+  onOpenReview,
   onRolloverTasksToTomorrow,
   onMoveTasksToToday,
   onToggleTask,
@@ -315,7 +324,8 @@ export default function ExecutiveCommandCenter({
 
   const renderTimeAwareCheckIn = () => {
     if (showMorningSleepCheckIn && onSaveSleepLog) {
-      return (
+
+  return (
         <div className="p-4 rounded-xl bg-[var(--card-bg)] border border-[var(--divider)] space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -381,7 +391,8 @@ export default function ExecutiveCommandCenter({
     }
 
     if (showEveningCheckIn && onSaveReflection) {
-      return (
+
+  return (
         <div className="p-4 rounded-xl bg-[var(--card-bg)] border border-[var(--divider)] space-y-3">
           <div>
             <p className="text-sm font-semibold text-[var(--text-primary)]">Evening Check-In</p>
@@ -489,7 +500,8 @@ export default function ExecutiveCommandCenter({
     const catName = t.categoryId
       ? (categories.find(c => c.id === t.categoryId)?.name || "").toLowerCase()
       : "";
-    return (
+
+  return (
       desc.includes("tax") ||
       desc.includes("withhold") ||
       desc.includes("irs") ||
@@ -655,7 +667,8 @@ export default function ExecutiveCommandCenter({
 
     typeTimer = window.setTimeout(typeNext, 40);
 
-    return () => {
+
+  return () => {
       window.clearTimeout(readyTimer);
       if (typeTimer) window.clearTimeout(typeTimer);
       if (cursorTimer) window.clearTimeout(cursorTimer);
@@ -668,11 +681,88 @@ export default function ExecutiveCommandCenter({
   const mobileWater = hydrationLogs.find(h => h.date === dKey(selectedDate));
   const mobileWaterCups = mobileWater?.cups ?? 0;
   const mobileWaterGoal = mobileWater?.goalCups ?? DEFAULT_HYDRATION_GOAL_CUPS;
+
+  const renderReviewReadyBanners = () => {
+    const todayNow = new Date();
+    const todayKeyLocal = dKey(todayNow);
+    const currentMonthKey = `${todayNow.getFullYear()}-${String(todayNow.getMonth() + 1).padStart(2, "0")}`;
+    const currentWeekStart = getWeeklyOverview(insightsDataset, todayNow).startDateStr;
+
+    const isWeeklyDay = isWeeklyReviewDue(todayNow);
+    const isMonthlyDay = isMonthlyReviewDue(todayNow);
+    if (!isWeeklyDay && !isMonthlyDay) return null;
+
+    const weeklyDone = isReviewCompleted("weekly", currentWeekStart);
+    const monthlyDone = isReviewCompleted("monthly", currentMonthKey);
+
+    const handleOpen = (type: "weekly" | "monthly") => {
+      if (onOpenReview) onOpenReview(type, todayKeyLocal);
+      else onOpenInsights?.(type);
+    };
+
+    return (
+      <div className="space-y-2">
+        {isWeeklyDay && (
+          <button
+            type="button"
+            onClick={() => handleOpen("weekly")}
+            className="w-full text-left rounded-xl border border-[var(--accent-primary)]/35 bg-[var(--accent-tint)]/60 p-3.5 flex flex-wrap items-center justify-between gap-3 hover:border-[var(--accent-primary)] transition-colors"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs font-semibold text-[var(--accent-tint-fg)]">Weekly Review</p>
+                {weeklyDone && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#76ABAE]/18 text-[#76ABAE]">
+                    Completed ✓ · View again
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                {weeklyDone
+                  ? "Review complete for this week — tap anytime today to revisit."
+                  : "Your week in review is ready — workouts, nutrition, and budget."}
+              </p>
+            </div>
+            <span className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent-primary)] text-white inline-flex items-center gap-1 flex-shrink-0">
+              {weeklyDone ? "View Review" : "Start Review"} <ArrowRight size={12} />
+            </span>
+          </button>
+        )}
+        {isMonthlyDay && (
+          <button
+            type="button"
+            onClick={() => handleOpen("monthly")}
+            className="w-full text-left rounded-xl border border-[#76ABAE]/40 bg-[#76ABAE]/12 p-3.5 flex flex-wrap items-center justify-between gap-3 hover:border-[#76ABAE] transition-colors"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs font-semibold text-[#76ABAE]">Monthly Review</p>
+                {monthlyDone && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#76ABAE]/20 text-[#76ABAE]">
+                    Completed ✓ · View again
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                {monthlyDone
+                  ? "Monthly closeout complete — tap anytime today to revisit."
+                  : "Close out the month with your cash flow, workouts, and nutrition trends."}
+              </p>
+            </div>
+            <span className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent-primary)] text-white inline-flex items-center gap-1 flex-shrink-0">
+              {monthlyDone ? "View Review" : "Start Monthly Review"} <ArrowRight size={12} />
+            </span>
+          </button>
+        )}
+      </div>
+    );
+  };
   const mobileBriefTeaser = dailyBrief.workoutLoggedToday
     ? "Workout logged today"
     : dailyBrief.workoutWindow
     ? `Workout: ${dailyBrief.workoutWindow.label}`
     : activeTrends[0]?.title ?? `${dailyBrief.loadRating} load · ${dailyScore}% score`;
+
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -741,7 +831,8 @@ export default function ExecutiveCommandCenter({
           </div>
         </div>
 
-        {/* Time-Aware Check-In (Morning Sleep / Evening Mood) */}
+        {/* Time-Aware Check-In (Morning Sleep / Evening Mood) & Review Ready Banners */}
+        {renderReviewReadyBanners()}
         {renderTimeAwareCheckIn()}
 
         {/* 2. Instant One-Tap Water (Other actions live inside the bottom + sheet) */}
@@ -842,7 +933,8 @@ export default function ExecutiveCommandCenter({
               <div className="divide-y divide-[var(--divider)]">
                 {[...timedTasks, ...untimedTasks].slice(0, 5).map(t => {
                   const isDone = isTaskCompletedOnDate(t, selectedDateStr);
-                  return (
+
+  return (
                   <div key={t.id} className="py-2 flex items-center gap-2.5">
                     <button
                       type="button"
@@ -950,7 +1042,8 @@ export default function ExecutiveCommandCenter({
               <div className="divide-y divide-[var(--divider)]">
                 {todaysGoals.map(g => {
                   const done = goalLogs.some(l => l.goalId === g.id && l.date === dKey(selectedDate));
-                  return (
+
+  return (
                     <button
                       key={g.id}
                       type="button"
@@ -1384,7 +1477,7 @@ export default function ExecutiveCommandCenter({
               {onOpenInsights && (
                 <button
                   type="button"
-                  onClick={onOpenInsights}
+                  onClick={() => onOpenInsights?.()}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#76ABAE] hover:underline active:scale-[0.97] transition-all"
                 >
                   View all <ArrowRight size={12} />
@@ -1429,6 +1522,9 @@ export default function ExecutiveCommandCenter({
 
           {/* ── Left Primary Pane: Your Day (Schedule + Tasks + Momentum & Habits) ── */}
           <div className="lg:col-span-7 xl:col-span-8 lg:pr-8 divide-y divide-[var(--divider)]">
+            {renderReviewReadyBanners() && (
+              <div className="pt-4 pb-2">{renderReviewReadyBanners()}</div>
+            )}
             {renderTimeAwareCheckIn() && (
               <div className="pt-4 pb-2">{renderTimeAwareCheckIn()}</div>
             )}
@@ -1747,7 +1843,8 @@ export default function ExecutiveCommandCenter({
                 <div className="divide-y divide-[var(--divider)]">
                   {todayGoalsWithStreak.map(({ goal, streak }) => {
                     const logged = goalLogs.some(l => l.goalId === goal.id && l.date === dKey(selectedDate));
-                    return (
+
+  return (
                       <div key={goal.id} onClick={() => onDetail("goal", goal.id)}
                         className="flex items-center justify-between gap-3 py-3 cursor-pointer group"
                         style={{ opacity: logged ? 0.7 : 1 }}>
@@ -1774,7 +1871,8 @@ export default function ExecutiveCommandCenter({
                           )}
                           {isFlexibleWeeklyGoal(goal) && (() => {
                             const fp = getFlexibleWeeklyProgress(goal, goalLogs, selectedDate);
-                            return (
+
+  return (
                               <span
                                 className="inline-flex items-center text-[10px] font-bold tabular-nums px-2 py-0.5 rounded-full border"
                                 style={{
@@ -1889,7 +1987,8 @@ export default function ExecutiveCommandCenter({
                 const dateKey = dKey(selectedDate);
                 const hGoal = nutritionGoals.hydrationGoalCups ?? DEFAULT_HYDRATION_GOAL_CUPS;
                 const hCups = hydrationLogs.find(h => h.date === dateKey)?.cups ?? 0;
-                return (
+
+  return (
                   <div className="mt-4 pt-3 border-t border-[var(--divider)] flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] tabular-nums">
                       <Droplets size={13} className="text-[#76ABAE]" />

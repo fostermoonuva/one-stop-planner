@@ -42,6 +42,11 @@ import { MobileQuickLogSheet } from "../components/MobileQuickLogSheet";
 import { AppTutorialModal } from "../components/AppTutorialModal";
 import type { ParsedQuickCapture } from "../lib/quickCaptureParser";
 import {
+  loadReviewCalendarPrefs,
+  saveReviewCalendarPrefs,
+  type LinkedReviewMeta,
+} from "../lib/reviewEvents";
+import {
   fetchExternalCalendarFeed,
   parseIcsTextToEvents,
   readCachedExternalEvents,
@@ -73,7 +78,6 @@ import {
   detectCrossDomainTrends,
   getActiveDismissedIds,
   dismissInsight,
-  isWeeklyReviewDue,
   type InsightsDataset,
   type DailyReflection,
 } from "../lib/insightsEngine";
@@ -166,6 +170,7 @@ export interface CalEvent {
   externalColor?: string;
   isHoliday?: boolean;
   holidayCategory?: "federal" | "observance";
+  linkedReview?: LinkedReviewMeta;
 }
 export interface CalTask    { id: string; title: string; dueDate: string; dueTime: string; durationMinutes?: number; groupId: string; notes: string; done: boolean; repeatDays: number[]; repeat?: EventRepeatRule | null; completedDates?: string[]; excludedDates?: string[]; subtasks: Subtask[]; alertOption?: TaskAlertOption; }
 export interface CalMeal {
@@ -2178,6 +2183,25 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   useEffect(() => { setDisplayName(username); }, [username]);
   const [appPreferences, setAppPreferences] = useState<AppPreferences>(() => loadAppPreferences());
   const [screen, setScreen]       = useState<Screen>(() => loadAppPreferences().defaultLandingPage || "home");
+  const [insightsInitialTab, setInsightsInitialTab] = useState<"weekly" | "monthly" | "coach">("weekly");
+  const [insightsTargetDate, setInsightsTargetDate] = useState<string | undefined>(undefined);
+  const [showReviewEvents, setShowReviewEvents] = useState<boolean>(() => loadReviewCalendarPrefs().showReviewEvents);
+  const [reviewEventTime, setReviewEventTime] = useState<string>(() => loadReviewCalendarPrefs().reviewEventTime);
+  const [, setReviewStateTick] = useState(0);
+
+  const handleUpdateReviewCalendarPrefs = (next: { showReviewEvents?: boolean; reviewEventTime?: string }) => {
+    const resolvedShow = next.showReviewEvents ?? showReviewEvents;
+    const resolvedTime = next.reviewEventTime ?? reviewEventTime;
+    setShowReviewEvents(resolvedShow);
+    setReviewEventTime(resolvedTime);
+    saveReviewCalendarPrefs({ showReviewEvents: resolvedShow, reviewEventTime: resolvedTime });
+  };
+
+  const openReview = (type: "weekly" | "monthly", targetDate?: string) => {
+    setInsightsInitialTab(type);
+    setInsightsTargetDate(targetDate);
+    setScreen("insights");
+  };
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem("osp_sidebar_collapsed") === "true";
@@ -3135,7 +3159,6 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const activeInsights = detectCrossDomainTrends(insightsDataset).filter(
     t => !dismissedInsightIds.includes(t.id)
   );
-  const weeklyReviewReady = isWeeklyReviewDue();
   const hasNewInsights = activeInsights.length > 0;
 
   return (
@@ -3335,7 +3358,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
         <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-8 xl:px-12 py-4 lg:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10">
           <div key={screen} className="animate-view-fade">
-          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} alcoholLogs={alcoholLogs} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={() => setScreen("insights")} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} onMoveTasksToToday={handleMoveTasksToToday} onToggleTask={handleToggleTask} onToggleSubtask={handleToggleSubtask} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
+          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} alcoholLogs={alcoholLogs} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={(tab) => { if (tab) openReview(tab === "coach" ? "weekly" : tab); else setScreen("insights"); }} onOpenReview={openReview} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} onMoveTasksToToday={handleMoveTasksToToday} onToggleTask={handleToggleTask} onToggleSubtask={handleToggleSubtask} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
           {(screen === "nutrition" || screen === "fitness") && (
             <HealthView
               initialTab={screen === "fitness" ? "workouts" : "overview"}
@@ -3409,6 +3432,9 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               onToggleTask={handleToggleTask}
               onToggleSubtask={handleToggleSubtask}
               onOpenDetail={openDetail}
+              onOpenReview={openReview}
+              showReviewEvents={showReviewEvents}
+              reviewEventTime={reviewEventTime}
               onModal={openModal}
               externalCalendarFeeds={externalCalendarFeeds}
               onAddExternalFeed={handleAddExternalFeed}
@@ -3487,7 +3513,12 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               dataset={insightsDataset}
               dismissedIds={dismissedInsightIds}
               onDismissTrend={handleDismissInsight}
-              initialTab={weeklyReviewReady && activeInsights.length === 0 ? "weekly" : "trends"}
+              initialTab={insightsInitialTab}
+              targetDate={insightsTargetDate}
+              showReviewEvents={showReviewEvents}
+              reviewEventTime={reviewEventTime}
+              onUpdateReviewCalendarPrefs={handleUpdateReviewCalendarPrefs}
+              onReviewCompletionChange={() => setReviewStateTick(t => t + 1)}
             />
           )}
           {screen === "settings" && (
@@ -3523,6 +3554,9 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               calMeals={calMeals}
               externalFeedCount={externalCalendarFeeds.length}
               onResetDismissedInsights={handleResetDismissedInsights}
+              showReviewEvents={showReviewEvents}
+              reviewEventTime={reviewEventTime}
+              onUpdateReviewCalendarPrefs={handleUpdateReviewCalendarPrefs}
               onReplayTutorial={() => setTutorialOpen(true)}
               onNavigate={setScreen}
               onSignOut={onSignOut}

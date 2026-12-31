@@ -93,6 +93,9 @@ export interface SettingsViewProps {
   calMeals?: CalMeal[];
   externalFeedCount?: number;
   onResetDismissedInsights?: () => void;
+  showReviewEvents?: boolean;
+  reviewEventTime?: string;
+  onUpdateReviewCalendarPrefs?: (next: { showReviewEvents?: boolean; reviewEventTime?: string }) => void;
   onReplayTutorial?: () => void;
   onNavigate?: (s: Screen) => void;
   onSignOut: () => void;
@@ -188,6 +191,9 @@ export function SettingsView({
   calMeals = [],
   externalFeedCount = 0,
   onResetDismissedInsights,
+  showReviewEvents = true,
+  reviewEventTime = "",
+  onUpdateReviewCalendarPrefs,
   onReplayTutorial,
   onNavigate,
   onSignOut,
@@ -1336,40 +1342,69 @@ export function SettingsView({
                   {openModule === "insights" ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                 </button>
                 {openModule === "insights" && (
-                  <div className="pb-2 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">Weekly Review Day</span>
-                      <select
-                        value={reviewDay}
-                        onChange={e => {
-                          const next = Number(e.target.value);
-                          setReviewDay(next);
-                          setPreferredWeeklyReviewDay(next);
-                        }}
-                        className="rounded-xl px-3 py-1.5 text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD]"
-                      >
-                        {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map(
-                          (d, i) => (
-                            <option key={d} value={i}>
-                              {d}
-                            </option>
-                          )
-                        )}
-                      </select>
+                  <div className="pb-3 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">Weekly Review Day</span>
+                        <select
+                          value={reviewDay}
+                          onChange={e => {
+                            const next = Number(e.target.value);
+                            setReviewDay(next);
+                            setPreferredWeeklyReviewDay(next);
+                          }}
+                          className="rounded-xl px-3 py-1.5 text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD]"
+                        >
+                          {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map(
+                            (d, i) => (
+                              <option key={d} value={i}>
+                                {d}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </div>
+                      {onResetDismissedInsights && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onResetDismissedInsights();
+                            setResetDone(true);
+                            window.setTimeout(() => setResetDone(false), 2000);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE]"
+                        >
+                          <RotateCcw size={12} className="text-[#76ABAE]" />
+                          {resetDone ? "Dismissed Reset ✓" : "Reset Dismissed Insights"}
+                        </button>
+                      )}
                     </div>
-                    {onResetDismissedInsights && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onResetDismissedInsights();
-                          setResetDone(true);
-                          window.setTimeout(() => setResetDone(false), 2000);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[#F7F3EC] dark:bg-[#26303D] border border-[var(--divider)] text-[#303841] dark:text-[#EFE8DD] hover:border-[#76ABAE]"
-                      >
-                        <RotateCcw size={12} className="text-[#76ABAE]" />
-                        {resetDone ? "Dismissed Reset ✓" : "Reset Dismissed Insights"}
-                      </button>
+
+                    {onUpdateReviewCalendarPrefs && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--divider)]">
+                        <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={showReviewEvents}
+                            onChange={e => onUpdateReviewCalendarPrefs({ showReviewEvents: e.target.checked })}
+                            className="rounded accent-[var(--accent-primary)]"
+                          />
+                          Show Review Events on Calendar
+                        </label>
+                        {showReviewEvents && (
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs text-[var(--text-secondary)]">Review Time</span>
+                            <div className="w-36">
+                              <CustomTimePicker
+                                value={reviewEventTime}
+                                onChange={val => onUpdateReviewCalendarPrefs({ reviewEventTime: val })}
+                                clearable
+                                placeholder="All Day"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}

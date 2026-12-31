@@ -1927,6 +1927,454 @@ export function isWeeklyReviewDue(date = new Date()): boolean {
   return date.getDay() === getPreferredWeeklyReviewDay();
 }
 
+export function isMonthlyReviewDue(date = new Date()): boolean {
+  const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  return date.getDate() === lastDay;
+}
+
+const REVIEW_COMPLETED_KEY = "osp_reviews_completed_v1";
+const REVIEW_BANNER_DISMISSED_KEY = "osp_review_banner_dismissed_v1";
+
+export function isReviewCompleted(kind: "weekly" | "monthly", periodKey: string): boolean {
+  try {
+    const raw = localStorage.getItem(REVIEW_COMPLETED_KEY);
+    if (!raw) return false;
+    const map = JSON.parse(raw) as Record<string, boolean>;
+    return Boolean(map[`${kind}:${periodKey}`]);
+  } catch {
+    return false;
+  }
+}
+
+export function markReviewCompleted(
+  kind: "weekly" | "monthly",
+  periodKey: string,
+  completed = true
+): void {
+  try {
+    const raw = localStorage.getItem(REVIEW_COMPLETED_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    const k = `${kind}:${periodKey}`;
+    if (completed) map[k] = true;
+    else delete map[k];
+    localStorage.setItem(REVIEW_COMPLETED_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isReviewBannerDismissedToday(
+  kind: "weekly" | "monthly",
+  date = new Date()
+): boolean {
+  try {
+    const todayKey = toDateKey(date);
+    const raw = localStorage.getItem(REVIEW_BANNER_DISMISSED_KEY);
+    if (!raw) return false;
+    const map = JSON.parse(raw) as Record<string, string>;
+    return map[kind] === todayKey;
+  } catch {
+    return false;
+  }
+}
+
+export function dismissReviewBannerToday(
+  kind: "weekly" | "monthly",
+  date = new Date()
+): void {
+  try {
+    const todayKey = toDateKey(date);
+    const raw = localStorage.getItem(REVIEW_BANNER_DISMISSED_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    map[kind] = todayKey;
+    localStorage.setItem(REVIEW_BANNER_DISMISSED_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+// ─── E2. Health & Fitness Trends + Automated Review Highlights ────────────────
+
+export interface DailyHealthTrendPoint {
+  dateStr: string;
+  label: string;
+  shortDay: string;
+  consumedCalories: number;
+  burnedCalories: number;
+  netCalories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  hasMeals: boolean;
+  workoutTypes: string[];
+  workoutMinutes: number;
+  sleepHours: number | null;
+  sleepQuality: number | null;
+}
+
+export interface WorkoutSplitSummary {
+  lift: number;
+  cardio: number;
+  stretch: number;
+  sport: number;
+  totalSessions: number;
+  totalMinutes: number;
+  totalCaloriesBurned: number;
+  label: string;
+}
+
+export interface PeriodHealthTrends {
+  days: DailyHealthTrendPoint[];
+  calorieTarget: number;
+  proteinTarget: number;
+  avgCalories: number;
+  avgProtein: number;
+  avgCarbs: number;
+  avgFat: number;
+  totalBurnedCalories: number;
+  proteinHitDays: number;
+  mealLoggedDays: number;
+  workoutSplit: WorkoutSplitSummary;
+  sleepTargetHours: number;
+  avgSleepHours: number | null;
+  avgSleepQuality: number | null;
+  sleepLoggedDays: number;
+}
+
+export interface ReviewHighlightItem {
+  id: string;
+  domain: "Nutrition" | "Workouts" | "Budget" | "Habits" | "Sleep";
+  text: string;
+}
+
+export interface PeriodReviewHighlights {
+  wentWell: ReviewHighlightItem[];
+  needsImprovement: ReviewHighlightItem[];
+}
+
+function classifyWorkoutType(w: CalWorkout): "lift" | "cardio" | "stretch" | "sport" {
+  const raw = String(w.workoutType || w.name || "").toLowerCase();
+  if (raw.includes("cardio") || raw.includes("run") || raw.includes("bike") || raw.includes("walk") || raw.includes("swim") || raw.includes("row") || raw.includes("hiit")) {
+    return "cardio";
+  }
+  if (raw.includes("stretch") || raw.includes("mobility") || raw.includes("yoga") || raw.includes("recovery")) {
+    return "stretch";
+  }
+  if (raw.includes("sport") || raw.includes("soccer") || raw.includes("basket") || raw.includes("tennis") || raw.includes("golf") || raw.includes("climb")) {
+    return "sport";
+  }
+  return "lift";
+}
+
+function workoutDurationMinutes(w: CalWorkout): number {
+  const dur = Number((w as { durationMinutes?: number }).durationMinutes);
+  if (Number.isFinite(dur) && dur > 0) return dur;
+  if (w.startTime && w.endTime) {
+    const parseMins = (t: string) => {
+      const [hh, mm] = t.split(":").map(Number);
+      if (!Number.isFinite(hh) || !Number.isFinite(mm)) return 0;
+      return hh * 60 + mm;
+    };
+    const diff = parseMins(w.endTime) - parseMins(w.startTime);
+    if (diff > 0 && diff < 600) return diff;
+  }
+  return 45;
+}
+
+export function computePeriodHealthTrends(
+  dataset: InsightsDataset,
+  startDateStr: string,
+  endDateStr: string,
+  sleepTargetHours = 7.5
+): PeriodHealthTrends {
+  const calorieTarget = dataset.nutritionGoals?.calories || 2200;
+  const proteinTarget = dataset.nutritionGoals?.protein || 150;
+
+  const days: DailyHealthTrendPoint[] = [];
+  const startParts = startDateStr.split("-").map(Number);
+  const endParts = endDateStr.split("-").map(Number);
+  const cursor = new Date(startParts[0], startParts[1] - 1, startParts[2], 0, 0, 0, 0);
+  const endDate = new Date(endParts[0], endParts[1] - 1, endParts[2], 0, 0, 0, 0);
+
+  let calSum = 0;
+  let proSum = 0;
+  let carbSum = 0;
+  let fatSum = 0;
+  let mealLoggedDays = 0;
+  let proteinHitDays = 0;
+  let totalBurnedCalories = 0;
+
+  let lift = 0;
+  let cardio = 0;
+  let stretch = 0;
+  let sport = 0;
+  let totalMinutes = 0;
+
+  let sleepHoursSum = 0;
+  let sleepQualitySum = 0;
+  let sleepQualityCount = 0;
+  let sleepLoggedDays = 0;
+
+  let guard = 0;
+  while (cursor <= endDate && guard < 40) {
+    guard++;
+    const dateStr = toDateKey(cursor);
+    const dow = cursor.getDay();
+    const shortDay = DAY_NAMES_SHORT[dow];
+    const label = `${MONTH_NAMES_SHORT[cursor.getMonth()]} ${cursor.getDate()}`;
+
+    const dayTotals = getDailyNutritionTotals(dateStr, dataset.calMeals, dataset.alcoholLogs ?? []);
+    const hasMeals =
+      dataset.calMeals.some(m => m.date === dateStr) ||
+      dayTotals.alcoholCalories > 0;
+    const consumedCalories = Math.round(dayTotals.totalConsumedCalories);
+
+    const dayWorkouts = dataset.calWorkouts.filter(w => w.date === dateStr);
+    let burnedCalories = 0;
+    let workoutMinutes = 0;
+    const workoutTypes: string[] = [];
+    for (const w of dayWorkouts) {
+      const cat = classifyWorkoutType(w);
+      if (cat === "lift") lift++;
+      else if (cat === "cardio") cardio++;
+      else if (cat === "stretch") stretch++;
+      else sport++;
+      workoutTypes.push(cat);
+      const mins = workoutDurationMinutes(w);
+      workoutMinutes += mins;
+      totalMinutes += mins;
+      const kcal = Number(w.caloriesBurned);
+      const estBurn = Number.isFinite(kcal) && kcal > 0 ? kcal : Math.round(mins * (cat === "cardio" ? 9 : cat === "stretch" ? 3 : 6));
+      burnedCalories += estBurn;
+    }
+    totalBurnedCalories += burnedCalories;
+
+    if (hasMeals) {
+      mealLoggedDays++;
+      calSum += consumedCalories;
+      proSum += dayTotals.protein;
+      carbSum += dayTotals.carbs;
+      fatSum += dayTotals.fat;
+      if (proteinTarget > 0 && dayTotals.protein >= proteinTarget * 0.9) {
+        proteinHitDays++;
+      }
+    }
+
+    const sleepLog = (dataset.sleepLogs ?? []).find(s => s.date === dateStr);
+    const sleepHours = sleepLog && Number.isFinite(sleepLog.hours) && sleepLog.hours > 0 ? sleepLog.hours : null;
+    const sleepQuality = sleepLog && Number.isFinite(sleepLog.quality) && sleepLog.quality > 0 ? sleepLog.quality : null;
+    if (sleepHours !== null) {
+      sleepLoggedDays++;
+      sleepHoursSum += sleepHours;
+    }
+    if (sleepQuality !== null) {
+      sleepQualityCount++;
+      sleepQualitySum += sleepQuality;
+    }
+
+    days.push({
+      dateStr,
+      label,
+      shortDay,
+      consumedCalories,
+      burnedCalories,
+      netCalories: consumedCalories - burnedCalories,
+      protein: Math.round(dayTotals.protein),
+      carbs: Math.round(dayTotals.carbs),
+      fat: Math.round(dayTotals.fat),
+      hasMeals,
+      workoutTypes,
+      workoutMinutes,
+      sleepHours,
+      sleepQuality,
+    });
+
+    cursor.setDate(cursor.getDate() + 1);
+  }
+
+  const totalSessions = lift + cardio + stretch + sport;
+  const splitParts: string[] = [];
+  if (lift > 0) splitParts.push(`${lift} Lift`);
+  if (cardio > 0) splitParts.push(`${cardio} Cardio`);
+  if (stretch > 0) splitParts.push(`${stretch} Stretch`);
+  if (sport > 0) splitParts.push(`${sport} Sport`);
+
+  return {
+    days,
+    calorieTarget,
+    proteinTarget,
+    avgCalories: mealLoggedDays > 0 ? Math.round(calSum / mealLoggedDays) : 0,
+    avgProtein: mealLoggedDays > 0 ? Math.round(proSum / mealLoggedDays) : 0,
+    avgCarbs: mealLoggedDays > 0 ? Math.round(carbSum / mealLoggedDays) : 0,
+    avgFat: mealLoggedDays > 0 ? Math.round(fatSum / mealLoggedDays) : 0,
+    totalBurnedCalories,
+    proteinHitDays,
+    mealLoggedDays,
+    workoutSplit: {
+      lift,
+      cardio,
+      stretch,
+      sport,
+      totalSessions,
+      totalMinutes,
+      totalCaloriesBurned: totalBurnedCalories,
+      label: splitParts.length > 0 ? splitParts.join(" · ") : "No sessions logged",
+    },
+    sleepTargetHours,
+    avgSleepHours: sleepLoggedDays > 0 ? Number((sleepHoursSum / sleepLoggedDays).toFixed(1)) : null,
+    avgSleepQuality: sleepQualityCount > 0 ? Number((sleepQualitySum / sleepQualityCount).toFixed(1)) : null,
+    sleepLoggedDays,
+  };
+}
+
+export function computePeriodReviewHighlights(
+  _dataset: InsightsDataset,
+  health: PeriodHealthTrends,
+  opts: {
+    periodLabel: string;
+    isMonthly?: boolean;
+    habitCompletionPct?: number;
+    monthlyOverview?: MonthlyOverviewResult;
+  }
+): PeriodReviewHighlights {
+  const wentWell: ReviewHighlightItem[] = [];
+  const needsImprovement: ReviewHighlightItem[] = [];
+
+  // Nutrition
+  if (health.mealLoggedDays > 0) {
+    const proRatio = health.proteinTarget > 0 ? health.avgProtein / health.proteinTarget : 0;
+    if (proRatio >= 0.9) {
+      wentWell.push({
+        id: "pro-hit",
+        domain: "Nutrition",
+        text: `Hit protein goal ${health.proteinHitDays}/${health.mealLoggedDays} logged days (avg ${health.avgProtein}g / ${health.proteinTarget}g).`,
+      });
+    } else {
+      const gap = Math.max(1, health.proteinTarget - health.avgProtein);
+      needsImprovement.push({
+        id: "pro-low",
+        domain: "Nutrition",
+        text: `Protein averaged ${health.avgProtein}g vs. ${health.proteinTarget}g target (${gap}g short/day).`,
+      });
+    }
+
+    if (health.calorieTarget > 0) {
+      const calDiff = health.avgCalories - health.calorieTarget;
+      if (Math.abs(calDiff) <= health.calorieTarget * 0.1) {
+        wentWell.push({
+          id: "cal-on-target",
+          domain: "Nutrition",
+          text: `Calories stayed close to target (avg ${health.avgCalories.toLocaleString()} / ${health.calorieTarget.toLocaleString()} kcal).`,
+        });
+      } else if (calDiff > health.calorieTarget * 0.12) {
+        needsImprovement.push({
+          id: "cal-high",
+          domain: "Nutrition",
+          text: `Calories averaged ${Math.round(calDiff).toLocaleString()} kcal above daily target.`,
+        });
+      }
+    }
+  } else {
+    needsImprovement.push({
+      id: "no-meals",
+      domain: "Nutrition",
+      text: `No meals logged in ${opts.periodLabel} yet — log a few days to unlock nutrition trends.`,
+    });
+  }
+
+  // Workouts
+  const ws = health.workoutSplit;
+  const targetSessions = opts.isMonthly ? 12 : 3;
+  if (ws.totalSessions >= targetSessions) {
+    wentWell.push({
+      id: "wo-hit",
+      domain: "Workouts",
+      text: `Completed ${ws.totalSessions} sessions (${ws.label}) · ${ws.totalMinutes} active min.`,
+    });
+  } else if (ws.totalSessions > 0) {
+    needsImprovement.push({
+      id: "wo-short",
+      domain: "Workouts",
+      text: `${ws.totalSessions} workout${ws.totalSessions === 1 ? "" : "s"} logged (${ws.label}) — below your ${targetSessions}-session pace.`,
+    });
+  } else {
+    needsImprovement.push({
+      id: "wo-none",
+      domain: "Workouts",
+      text: `No workouts logged in ${opts.periodLabel}.`,
+    });
+  }
+  if (ws.totalSessions >= 3 && ws.stretch === 0) {
+    needsImprovement.push({
+      id: "wo-no-stretch",
+      domain: "Workouts",
+      text: `0 Stretch/mobility sessions logged — consider adding 1 short recovery session.`,
+    });
+  }
+
+  // Sleep
+  if (health.avgSleepHours !== null) {
+    if (health.avgSleepHours >= health.sleepTargetHours - 0.25) {
+      wentWell.push({
+        id: "sleep-hit",
+        domain: "Sleep",
+        text: `Averaged ${health.avgSleepHours}h sleep across ${health.sleepLoggedDays} logged night${health.sleepLoggedDays === 1 ? "" : "s"} (target ${health.sleepTargetHours}h).`,
+      });
+    } else {
+      needsImprovement.push({
+        id: "sleep-low",
+        domain: "Sleep",
+        text: `Sleep averaged ${health.avgSleepHours}h vs. ${health.sleepTargetHours}h target.`,
+      });
+    }
+  }
+
+  // Habits (weekly)
+  if (typeof opts.habitCompletionPct === "number" && !opts.isMonthly) {
+    if (opts.habitCompletionPct >= 75) {
+      wentWell.push({
+        id: "habit-hit",
+        domain: "Habits",
+        text: `Strong habit consistency at ${opts.habitCompletionPct}% completion.`,
+      });
+    } else if (opts.habitCompletionPct > 0) {
+      needsImprovement.push({
+        id: "habit-low",
+        domain: "Habits",
+        text: `Habit completion was ${opts.habitCompletionPct}% — pick 1–2 habits to protect on busy days.`,
+      });
+    }
+  }
+
+  // Budget (monthly)
+  if (opts.monthlyOverview) {
+    const mo = opts.monthlyOverview;
+    if (mo.pillars.saving > 0) {
+      wentWell.push({
+        id: "budget-pos",
+        domain: "Budget",
+        text: `Positive monthly net of +$${Math.round(mo.pillars.saving).toLocaleString()}.`,
+      });
+    } else if (mo.pillars.saving < 0) {
+      needsImprovement.push({
+        id: "budget-neg",
+        domain: "Budget",
+        text: `Monthly net is -$${Math.abs(Math.round(mo.pillars.saving)).toLocaleString()} (spending exceeded income).`,
+      });
+    }
+    const overCat = mo.topCategories.find(c => c.allocated > 0 && c.pct > 100);
+    if (overCat) {
+      needsImprovement.push({
+        id: `cat-over-${overCat.id}`,
+        domain: "Budget",
+        text: `${overCat.name} exceeded budget by $${Math.round(overCat.spent - overCat.allocated).toLocaleString()} (${overCat.pct}%).`,
+      });
+    }
+  }
+
+  return { wentWell, needsImprovement };
+}
+
 // ─── F. Goals & Habits Analytics ──────────────────────────────────────────────
 
 export interface GoalDailyTrendPoint {

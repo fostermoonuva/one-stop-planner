@@ -61,6 +61,7 @@ import {
 } from "../lib/recurrence";
 import { getStatementForDueMonth, type CreditStatementStatus } from "../lib/creditStatements";
 import { getUSHolidaysForRange } from "../lib/usHolidays";
+import { getReviewEventsForRange } from "../lib/reviewEvents";
 import { getDailyNutritionTotals, type AlcoholLog } from "../lib/nutritionEngine";
 import { formatUsdExact } from "./BudgetView";
 import type { CalMeal } from "../app/App";
@@ -79,6 +80,9 @@ export interface CalendarViewProps {
   onToggleTask: (taskId: string, occurrenceDate?: string) => void;
   onToggleSubtask?: (taskId: string, subtaskId: string) => void;
   onOpenDetail: (kind: DetailKind, id: string) => void;
+  onOpenReview?: (type: "weekly" | "monthly", targetDate?: string) => void;
+  showReviewEvents?: boolean;
+  reviewEventTime?: string;
   onModal: (m: ModalKind) => void;
   externalCalendarFeeds?: ExternalCalendarFeed[];
   onAddExternalFeed?: (feed: ExternalCalendarFeed) => void;
@@ -164,8 +168,8 @@ function getDayWorkload(
   let totalMinutes = 0;
   let countedEvents = 0;
   events.forEach(e => {
-    // Exclude virtual US holidays from workload/busyness completely
-    if (e.isHoliday) return;
+    // Exclude virtual US holidays & linked review events from workload/busyness completely
+    if (e.isHoliday || e.linkedReview) return;
     countedEvents++;
     // User-created all-day events count toward busyness (full-day 8h weight)
     if (e.allDay || !e.startTime) {
@@ -264,6 +268,9 @@ export function CalendarView({
   onToggleTask,
   onToggleSubtask,
   onOpenDetail,
+  onOpenReview,
+  showReviewEvents = true,
+  reviewEventTime = "",
   onModal,
   externalCalendarFeeds = [],
   onAddExternalFeed,
@@ -494,6 +501,13 @@ export function CalendarView({
         map.set(h.date, list);
       });
     }
+    if (showReviewEvents) {
+      getReviewEventsForRange(startStr, endStr, { showReviewEvents, reviewEventTime }).forEach(r => {
+        const list = map.get(r.startDate) ?? [];
+        list.push({ ...r, parentId: r.id, occurrenceDate: r.startDate, isRecurringInstance: false });
+        map.set(r.startDate, list);
+      });
+    }
     expandEventsForRange(calEvents, startStr, endStr).forEach(ev => {
       const list = map.get(ev.occurrenceDate) ?? [];
       list.push(ev);
@@ -550,8 +564,17 @@ export function CalendarView({
         isRecurringInstance: false,
       }))
     : [];
+  const dayReviewEvents: ExpandedCalEvent[] = showReviewEvents
+    ? getReviewEventsForRange(selectedDateStr, selectedDateStr, { showReviewEvents, reviewEventTime }).map(r => ({
+        ...r,
+        parentId: r.id,
+        occurrenceDate: r.startDate,
+        isRecurringInstance: false,
+      }))
+    : [];
   const rawDayEvents = [
     ...dayHolidayEvents,
+    ...dayReviewEvents,
     ...expandEventsForRange(calEvents, selectedDateStr, selectedDateStr),
   ];
   const dayEvents = showEventsLayer ? rawDayEvents : [];
@@ -1168,17 +1191,40 @@ export function CalendarView({
 
                       <div className="flex flex-col gap-0.5 w-full overflow-hidden">
                         {dayAllDayEv.slice(0, 2).map(ev => {
-                          const c = ev.isHoliday ? (ev.holidayCategory === "federal" ? "#D99B43" : "#76ABAE") : gColor(groups, ev.groupId);
+                          const c = ev.linkedReview
+                            ? "#3B6FD8"
+                            : ev.isHoliday
+                            ? (ev.holidayCategory === "federal" ? "#D99B43" : "#76ABAE")
+                            : gColor(groups, ev.groupId);
                           return (
                             <span
                               key={`ad-${ev.id}-${dayKey}`}
+                              onClick={ev.linkedReview ? e => {
+                                e.stopPropagation();
+                                onOpenReview?.(ev.linkedReview!.type, ev.linkedReview!.date);
+                              } : undefined}
                               className="w-full text-[9px] font-semibold px-1.5 py-0.5 rounded leading-tight truncate"
                               style={{ backgroundColor: `${c}22`, color: c }}
                             >
-                              {ev.title}
+                              {ev.title}{ev.linkedReview?.isCompleted ? " ✓" : ""}
                             </span>
                           );
                         })}
+                        {dayEvList
+                          .filter(ev => ev.linkedReview && !ev.allDay && Boolean(ev.startTime))
+                          .slice(0, 1)
+                          .map(ev => (
+                            <span
+                              key={`rev-m-${ev.id}-${dayKey}`}
+                              onClick={e => {
+                                e.stopPropagation();
+                                onOpenReview?.(ev.linkedReview!.type, ev.linkedReview!.date);
+                              }}
+                              className="w-full text-[9px] font-semibold px-1.5 py-0.5 rounded leading-tight truncate bg-[var(--accent-tint)] text-[var(--accent-tint-fg)]"
+                            >
+                              {ev.title}{ev.linkedReview?.isCompleted ? " ✓" : ""}
+                            </span>
+                          ))}
                         {dayBillsList.slice(0, 1).map(({ account, status, remaining }) => {
                           const bg =
                             status === "paid"
@@ -1516,14 +1562,15 @@ export function CalendarView({
                         ))}
 
                         {allDayEvs.map(ev => {
-                          const c = gColor(groups, ev.groupId);
+                          const c = ev.linkedReview ? "#3B6FD8" : gColor(groups, ev.groupId);
                           return (
                             <button
                               key={`ad-${ev.id}-${key}`}
                               type="button"
                               onClick={e => {
                                 e.stopPropagation();
-                                onOpenDetail("event", ev.parentId);
+                                if (ev.linkedReview) onOpenReview?.(ev.linkedReview.type, ev.linkedReview.date);
+                                else onOpenDetail("event", ev.parentId);
                               }}
                               className="w-full text-left px-2.5 py-1 rounded-full border transition-colors min-w-0 flex items-center gap-1.5"
                               style={{
@@ -1536,20 +1583,23 @@ export function CalendarView({
                                 className="w-1.5 h-1.5 rounded-full flex-shrink-0"
                                 style={{ backgroundColor: c }}
                               />
-                              <span className="text-[11px] font-semibold truncate">{ev.title}</span>
+                              <span className="text-[11px] font-semibold truncate">
+                                {ev.title}{ev.linkedReview?.isCompleted ? " ✓" : ""}
+                              </span>
                             </button>
                           );
                         })}
 
                         {timedEvs.map(ev => {
-                          const c = ev.externalColor || gColor(groups, ev.groupId);
+                          const c = ev.linkedReview ? "#3B6FD8" : (ev.externalColor || gColor(groups, ev.groupId));
                           return (
                             <button
                               key={`ev-${ev.id}-${key}`}
                               type="button"
                               onClick={e => {
                                 e.stopPropagation();
-                                onOpenDetail("event", ev.parentId);
+                                if (ev.linkedReview) onOpenReview?.(ev.linkedReview.type, ev.linkedReview.date);
+                                else onOpenDetail("event", ev.parentId);
                               }}
                               className={`w-full text-left px-2.5 py-1.5 rounded-xl bg-[#F7F3EC] dark:bg-[#26303D] border ${
                                 ev.isExternal ? "border-dashed border-[#4D6D82]/60" : "border-[var(--divider)]"
@@ -1560,6 +1610,9 @@ export function CalendarView({
                                 <span>{m2d(t2m(ev.startTime))}</span>
                                 {ev.isExternal && (
                                   <span className="text-[9px] uppercase tracking-wider opacity-75">Ext</span>
+                                )}
+                                {ev.linkedReview?.isCompleted && (
+                                  <span className="text-[9px] font-semibold text-[#76ABAE]">Reviewed ✓</span>
                                 )}
                               </p>
                               <p className="text-xs font-semibold text-[#303841] dark:text-[#EFE8DD] truncate">
@@ -1763,7 +1816,9 @@ export function CalendarView({
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {allDayEvents.map(ev => {
-                    const c = ev.isHoliday
+                    const c = ev.linkedReview
+                      ? "#3B6FD8"
+                      : ev.isHoliday
                       ? ev.holidayCategory === "federal"
                         ? "#D99B43"
                         : "#76ABAE"
@@ -1772,7 +1827,10 @@ export function CalendarView({
                       <button
                         key={`day-ad-${ev.id}`}
                         type="button"
-                        onClick={() => onOpenDetail("event", ev.parentId)}
+                        onClick={() => {
+                          if (ev.linkedReview) onOpenReview?.(ev.linkedReview.type, ev.linkedReview.date);
+                          else onOpenDetail("event", ev.parentId);
+                        }}
                         className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full border text-left transition-all hover:opacity-90 active:scale-[0.98]"
                         style={{
                           backgroundColor: `${c}1A`,
@@ -1787,6 +1845,9 @@ export function CalendarView({
                         <span className="text-xs font-bold text-[#303841] dark:text-[#EFE8DD]">
                           {ev.title}
                         </span>
+                        {ev.linkedReview?.isCompleted && (
+                          <span className="text-[10px] font-semibold text-[#76ABAE]">Reviewed ✓</span>
+                        )}
                         {ev.location && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5B6570] dark:text-[#9AA5B1]">
                             <MapPin size={10} />
@@ -2232,12 +2293,19 @@ export function CalendarView({
                   <DayTimeline
                     items={timelineItems}
                     nowMin={isToday(selectedDate) ? nowMinutes : undefined}
-                    onItemClick={(id, type) =>
+                    onItemClick={(id, type) => {
+                      if (type === "event") {
+                        const rev = dayReviewEvents.find(r => r.id === id);
+                        if (rev?.linkedReview) {
+                          onOpenReview?.(rev.linkedReview.type, rev.linkedReview.date);
+                          return;
+                        }
+                      }
                       onOpenDetail(
                         type === "event" ? "event" : type === "workout" ? "workout" : "task",
                         id
-                      )
-                    }
+                      );
+                    }}
                   />
                 </div>
               </div>
