@@ -30,7 +30,6 @@ import { RecurrenceScopeModal } from "../components/ui/RecurrenceScopeModal";
 import {
   eventOccursOnDate,
   taskOccursOnDate,
-  isTaskCompletedOnDate,
   normalizeTaskRepeatRule,
   formatRepeatSummary,
   type EventRepeatRule,
@@ -2740,22 +2739,51 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
   const handleToggleTask = (rawId: string, occurrenceDate?: string) => {
     const taskId = rawId.includes("__") ? rawId.split("__")[0] : rawId;
-    const parent = calTasks.find(t => t.id === taskId);
-    if (!parent) return;
-    const rule = normalizeTaskRepeatRule(parent);
-    if (!rule) {
-      const updated: CalTask = { ...parent, done: !parent.done };
-      setCalTasks(prev => prev.map(t => (t.id === taskId ? updated : t)));
-      void syncTaskRow(userId, updated);
-      return;
-    }
     const targetDate = occurrenceDate || dKey(selectedDate);
-    const currentlyDone = isTaskCompletedOnDate(parent, targetDate);
-    setTaskScopePending({
-      taskId,
-      occurrenceDate: targetDate,
-      isCompleting: !currentlyDone,
-    });
+    let updatedRef: CalTask | null = null;
+    setCalTasks(prev =>
+      prev.map(t => {
+        if (t.id !== taskId) return t;
+        const rule = normalizeTaskRepeatRule(t);
+        if (!rule) {
+          const next: CalTask = { ...t, done: !t.done };
+          updatedRef = next;
+          return next;
+        }
+        // Google Calendar-style: immediately toggle ONLY this occurrenceDate in completedDates
+        const existing = new Set(t.completedDates ?? []);
+        if (existing.has(targetDate)) existing.delete(targetDate);
+        else existing.add(targetDate);
+        const next: CalTask = {
+          ...t,
+          done: false,
+          completedDates: Array.from(existing).sort(),
+        };
+        updatedRef = next;
+        return next;
+      })
+    );
+    if (updatedRef) {
+      void syncTaskRow(userId, updatedRef);
+    }
+  };
+
+  const handleToggleSubtask = (taskId: string, subtaskId: string) => {
+    let updatedRef: CalTask | null = null;
+    setCalTasks(prev =>
+      prev.map(t => {
+        if (t.id !== taskId) return t;
+        const nextSubtasks = (t.subtasks ?? []).map(st =>
+          st.id === subtaskId ? { ...st, done: !st.done } : st
+        );
+        const next: CalTask = applySubtaskCompletion({ ...t, subtasks: nextSubtasks });
+        updatedRef = next;
+        return next;
+      })
+    );
+    if (updatedRef) {
+      void syncTaskRow(userId, updatedRef);
+    }
   };
 
   const applyTaskScopeChoice = (choice: "single" | "all") => {
@@ -2772,7 +2800,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
       else existing.delete(occurrenceDate);
       updated = {
         ...parent,
-        done: false, // Never leak global done onto other occurrences
+        done: false,
         completedDates: Array.from(existing).sort(),
       };
     } else {
@@ -2796,20 +2824,45 @@ export default function App({ userId, username, onSignOut }: AppProps) {
     );
   };
 
-  const handleMoveTasksToToday = (taskIds: string[]) => {
+  const handleMoveTasksToToday = (taskIds: string[], occurrenceDate?: string) => {
     if (taskIds.length === 0) return;
     const todayStr = dKey(todayDate());
     const idSet = new Set(taskIds);
-    const updatedTasks: CalTask[] = [];
-    setCalTasks(prev =>
-      prev.map(t => {
+    const toSync: CalTask[] = [];
+    const newStandalone: CalTask[] = [];
+
+    setCalTasks(prev => {
+      const mapped = prev.map(t => {
         if (!idSet.has(t.id)) return t;
+        const rule = normalizeTaskRepeatRule(t);
+        if (rule) {
+          // Recurring task: exclude original occurrenceDate & detach a standalone Today copy
+          const exclDate = occurrenceDate || dKey(selectedDate);
+          const nextExcluded = Array.from(new Set([...(t.excludedDates ?? []), exclDate])).sort();
+          const updatedParent: CalTask = { ...t, excludedDates: nextExcluded };
+          const detached: CalTask = {
+            ...t,
+            id: generateUuid(),
+            dueDate: todayStr,
+            dueTime: "",
+            done: false,
+            repeat: null,
+            repeatDays: [],
+            completedDates: [],
+            excludedDates: [],
+          };
+          toSync.push(updatedParent);
+          newStandalone.push(detached);
+          return updatedParent;
+        }
         const next: CalTask = { ...t, dueDate: todayStr, dueTime: "" };
-        updatedTasks.push(next);
+        toSync.push(next);
         return next;
-      })
-    );
-    for (const ut of updatedTasks) {
+      });
+      return [...mapped, ...newStandalone];
+    });
+
+    for (const ut of [...toSync, ...newStandalone]) {
       void syncTaskRow(userId, ut).then(({ error }) => {
         if (error) showToast(`Task sync failed: ${error}`);
       });
@@ -3350,6 +3403,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               calWorkouts={calWorkouts}
               groups={groups}
               onToggleTask={handleToggleTask}
+              onToggleSubtask={handleToggleSubtask}
               onOpenDetail={openDetail}
               onModal={openModal}
               externalCalendarFeeds={externalCalendarFeeds}

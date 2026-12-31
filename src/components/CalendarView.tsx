@@ -76,6 +76,7 @@ export interface CalendarViewProps {
   calWorkouts: CalWorkout[];
   groups: Group[];
   onToggleTask: (taskId: string, occurrenceDate?: string) => void;
+  onToggleSubtask?: (taskId: string, subtaskId: string) => void;
   onOpenDetail: (kind: DetailKind, id: string) => void;
   onModal: (m: ModalKind) => void;
   externalCalendarFeeds?: ExternalCalendarFeed[];
@@ -260,6 +261,7 @@ export function CalendarView({
   calWorkouts,
   groups,
   onToggleTask,
+  onToggleSubtask,
   onOpenDetail,
   onModal,
   externalCalendarFeeds = [],
@@ -1934,11 +1936,11 @@ export function CalendarView({
                     const st = subtaskStats(t.subtasks);
                     const isDone = isTaskCompletedOnDate(t, selectedDateStr);
                     return (
-                      <div
-                        key={t.id}
-                        onClick={() => onOpenDetail("task", t.id)}
-                        className="py-2.5 flex items-center gap-3 cursor-pointer group"
-                      >
+                      <div key={t.id} className="py-2.5 space-y-1.5">
+                        <div
+                          onClick={() => onOpenDetail("task", t.id)}
+                          className="flex items-center gap-3 cursor-pointer group"
+                        >
                         <button
                           type="button"
                           onClick={e => {
@@ -2000,6 +2002,42 @@ export function CalendarView({
                           >
                             <Timer size={12} />
                           </button>
+                        )}
+                        </div>
+                        {/* Indented interactive subtasks */}
+                        {t.subtasks && t.subtasks.length > 0 && (
+                          <div className="pl-8 space-y-1">
+                            {t.subtasks.map(sub => (
+                              <button
+                                key={sub.id}
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  onToggleSubtask?.(t.id, sub.id);
+                                }}
+                                className="w-full flex items-center gap-2 py-0.5 text-left group/sub"
+                              >
+                                <span
+                                  className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 transition-colors ${
+                                    sub.done
+                                      ? "bg-[#76ABAE] border-[#76ABAE] text-white"
+                                      : "border-[var(--divider)] group-hover/sub:border-[#76ABAE]"
+                                  }`}
+                                >
+                                  {sub.done && <Check size={10} strokeWidth={2.5} />}
+                                </span>
+                                <span
+                                  className={`text-xs ${
+                                    sub.done
+                                      ? "line-through text-[var(--text-secondary)]"
+                                      : "text-[var(--text-primary)]"
+                                  }`}
+                                >
+                                  {sub.title}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
                         )}
                       </div>
                     );

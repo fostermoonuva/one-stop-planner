@@ -53,7 +53,7 @@ export function RecurrenceScopeModal({
       : "All occurrences";
 
   return (
-    <ModalPortal onClose={onCancel}>
+    <ModalPortal onClose={onCancel} zIndexClass="z-[150]">
       <div
         className="w-full max-w-sm rounded-2xl bg-[var(--modal-bg)] border border-[var(--divider)] p-6 space-y-4 shadow-2xl"
         onClick={e => e.stopPropagation()}
