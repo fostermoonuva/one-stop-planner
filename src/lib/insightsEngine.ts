@@ -997,7 +997,7 @@ export function detectCrossDomainTrends(
     legacyCats
   );
   const monthExpenses = dataset.budgetTransactions.filter(
-    t => t.date.startsWith(monthKey) && t.type === "expense"
+    t => t.date.startsWith(monthKey) && t.type === "expense" && !t.excludeFromBudget
   );
 
   let fastestPacingCat: { name: string; spentPct: number; gap: number; spent: number; cap: number } | null = null;
@@ -1368,7 +1368,7 @@ export function getDailyBrief(
     dataset.budgetCategories ?? []
   );
   const monthExpenses = dataset.budgetTransactions.filter(
-    t => t.date.startsWith(monthKey) && t.type === "expense"
+    t => t.date.startsWith(monthKey) && t.type === "expense" && !t.excludeFromBudget
   );
 
   let totalBudget = 0;
@@ -1432,7 +1432,7 @@ export function getDailyBrief(
   const habitsTotal = todaysGoals.length;
 
   const spentToday = dataset.budgetTransactions
-    .filter(t => t.date === todayStr && t.type === "expense")
+    .filter(t => t.date === todayStr && t.type === "expense" && !t.excludeFromBudget)
     .reduce((s, t) => s + t.amount, 0);
 
   // Cross-domain trends (excluding dismissed)
@@ -1638,7 +1638,7 @@ export function getWeeklyOverview(
   const avgDailyCalories = mealLoggedDays > 0 ? Math.round(calSum / mealLoggedDays) : 0;
 
   const totalSpent = dataset.budgetTransactions
-    .filter(t => t.date >= startDateStr && t.date <= endDateStr && t.type === "expense")
+    .filter(t => t.date >= startDateStr && t.date <= endDateStr && t.type === "expense" && !t.excludeFromBudget)
     .reduce((s, t) => s + t.amount, 0);
 
   let habitScheduledSlots = 0;
@@ -1774,6 +1774,7 @@ export function getMonthlyOverview(
       if (isToSav && !isFromSav) savingsTransfers += amt;
       else if (isFromSav && !isToSav) savingsTransfers -= amt;
     } else if (t.type === "expense") {
+      if (t.excludeFromBudget) continue;
       if (isTaxTx(t)) taxes += amt;
       else spending += amt;
     }
@@ -1791,7 +1792,7 @@ export function getMonthlyOverview(
 
   const categorySpendMap = new Map<string, number>();
   for (const tx of monthTx) {
-    if (tx.type === "expense") {
+    if (tx.type === "expense" && !tx.excludeFromBudget) {
       const key = tx.categoryId || "__uncategorized__";
       categorySpendMap.set(key, (categorySpendMap.get(key) ?? 0) + tx.amount);
     }

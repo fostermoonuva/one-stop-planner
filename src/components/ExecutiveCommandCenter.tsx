@@ -533,7 +533,7 @@ export default function ExecutiveCommandCenter({
   const categorySpending = activeBudgetCategories
     .map(cat => {
       const spent = monthBudgetTransactions
-        .filter(t => t.categoryId === cat.id && t.type === "expense" && !isTaxExpense(t))
+        .filter(t => t.categoryId === cat.id && t.type === "expense" && !t.excludeFromBudget && !isTaxExpense(t))
         .reduce((sum, t) => sum + t.amount, 0);
       const remaining = Math.max(0, cat.monthlyCap - spent);
       const percent =
@@ -555,7 +555,7 @@ export default function ExecutiveCommandCenter({
 
   const totalBudget = activeBudgetCategories.reduce((sum, cat) => sum + cat.monthlyCap, 0);
   const totalSpent = monthBudgetTransactions
-    .filter(t => t.type === "expense" && !isTaxExpense(t))
+    .filter(t => t.type === "expense" && !t.excludeFromBudget && !isTaxExpense(t))
     .reduce((sum, t) => sum + t.amount, 0);
   const totalRemaining = totalBudget - totalSpent;
 

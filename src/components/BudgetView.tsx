@@ -83,6 +83,11 @@ export interface BudgetTransaction {
   flowType: FlowType;
   transferSubtype?: TransferSubtype;
   recurringId?: string | null;
+  excludeFromBudget?: boolean;
+}
+
+function isOffBudgetExpense(t: BudgetTransaction): boolean {
+  return t.type === "expense" && Boolean(t.excludeFromBudget);
 }
 
 export interface TransactionItem {
@@ -333,7 +338,7 @@ const getMonthTransactions = (transactions: BudgetTransaction[], monthKey: strin
 
 const getCategoryTotal = (transactions: BudgetTransaction[], categoryId: string, monthKey: string) => {
   return getMonthTransactions(transactions, monthKey)
-    .filter(t => t.categoryId === categoryId && t.type === "expense")
+    .filter(t => t.categoryId === categoryId && t.type === "expense" && !t.excludeFromBudget)
     .reduce((sum, t) => sum + t.amount, 0);
 };
 
@@ -354,7 +359,7 @@ const getDaysElapsed = (monthKey: string) => {
 const calculateDailySpendingRate = (transactions: BudgetTransaction[], monthKey: string, monthlyCats: MonthlyBudgetCategory[], categories: Category[]) => {
   const monthTrans = getMonthTransactions(transactions, monthKey);
   const totalSpent = monthTrans
-    .filter(t => t.type === "expense")
+    .filter(t => t.type === "expense" && !t.excludeFromBudget)
     .reduce((sum, t) => sum + t.amount, 0);
   
   const daysElapsed = getDaysElapsed(monthKey);
@@ -500,9 +505,10 @@ export default function BudgetView({
   } | null>(null);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [txCategoryFilter, setTxCategoryFilter] = useState<string>("all");
-  const [txKindFilter, setTxKindFilter] = useState<"all" | "bills" | "discretionary" | "income" | "transfers">("all");
+  const [txKindFilter, setTxKindFilter] = useState<"all" | "bills" | "discretionary" | "off_budget" | "income" | "transfers">("all");
   const [postingRecurringKey, setPostingRecurringKey] = useState<string | null>(null);
   const [newTransactionTransferSubtype, setNewTransactionTransferSubtype] = useState<TransferSubtype>("standard");
+  const [newTransactionExcludeFromBudget, setNewTransactionExcludeFromBudget] = useState(false);
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
   
   const [newGroupSetName, setNewGroupSetName] = useState("");
@@ -610,7 +616,10 @@ export default function BudgetView({
   }, [monthTransactions, accounts, surplusCarryovers, currentMonthKey]);
 
   const totalExpenses = monthTransactions
-    .filter(t => t.type === "expense")
+    .filter(t => t.type === "expense" && !t.excludeFromBudget)
+    .reduce((sum, t) => sum + t.amount, 0);
+  const offBudgetTotal = monthTransactions
+    .filter(t => isOffBudgetExpense(t))
     .reduce((sum, t) => sum + t.amount, 0);
   const totalIncome = monthTransactions
     .filter(t => t.type === "income")
@@ -628,16 +637,19 @@ export default function BudgetView({
     const recIds = new Set(recurringTransactions.map(r => r.id));
 
     return sortedTransactions.filter(t => {
-      if (txKindFilter === "bills") {
+      if (txKindFilter === "off_budget") {
+        if (!isOffBudgetExpense(t)) return false;
+      } else if (txKindFilter === "bills") {
         const isBill =
           t.type === "expense" &&
+          !t.excludeFromBudget &&
           ((t.categoryId && fixedCatIdSet.has(t.categoryId)) || Boolean(t.recurringId && recIds.has(t.recurringId)));
         if (!isBill) return false;
       } else if (txKindFilter === "discretionary") {
         const isBill =
           t.type === "expense" &&
           ((t.categoryId && fixedCatIdSet.has(t.categoryId)) || Boolean(t.recurringId && recIds.has(t.recurringId)));
-        if (t.type !== "expense" || isBill) return false;
+        if (t.type !== "expense" || t.excludeFromBudget || isBill) return false;
       } else if (txKindFilter === "income") {
         if (t.type !== "income") return false;
       } else if (txKindFilter === "transfers") {
@@ -658,7 +670,7 @@ export default function BudgetView({
 
   const uncategorizedExpenseTotal = useMemo(() => {
     return monthTransactions
-      .filter(t => t.type === "expense" && !t.categoryId)
+      .filter(t => t.type === "expense" && !t.excludeFromBudget && !t.categoryId)
       .reduce((sum, t) => sum + t.amount, 0);
   }, [monthTransactions]);
 
@@ -887,6 +899,7 @@ export default function BudgetView({
             inv += amt;
           }
         } else if (t.type === "expense") {
+          if (t.excludeFromBudget) continue;
           if (isTaxTransaction(t)) {
             tax += amt;
           } else {
@@ -962,6 +975,7 @@ export default function BudgetView({
         continue;
       }
       if (t.type === "expense") {
+        if (t.excludeFromBudget) continue;
         if (isTaxTransaction(t)) {
           actualTax += amt;
         } else if (t.categoryId && fixedCatIds.has(t.categoryId)) {
@@ -1459,6 +1473,7 @@ export default function BudgetView({
           paymentMethod: "credit",
           isCreditPaid: false,
           flowType: newTransactionFlowType,
+          excludeFromBudget: newTransactionExcludeFromBudget || undefined,
         });
       } else {
         // Normal expense/income transaction
@@ -1473,6 +1488,7 @@ export default function BudgetView({
           paymentMethod: newTransactionPaymentMethod,
           isCreditPaid: newTransactionPaymentMethod !== "credit",
           flowType: newTransactionFlowType,
+          excludeFromBudget: newTransactionType === "expense" ? (newTransactionExcludeFromBudget || undefined) : undefined,
         });
       }
     }
@@ -1488,6 +1504,7 @@ export default function BudgetView({
     setNewTransactionToAccount("");
     setNewTransactionPaymentMethod("debit");
     setNewTransactionFlowType("spending");
+    setNewTransactionExcludeFromBudget(false);
     setNewTransactionStep(1); // Reset to step 1
     setShowAddTransaction(false);
   };
@@ -1674,6 +1691,7 @@ export default function BudgetView({
         paymentMethod: isCreditExpense ? "credit" : acc?.type === "cash" ? "cash" : "debit",
         isCreditPaid: !isCreditExpense,
         flowType: normalized.type === "income" ? "income" : "spending",
+        excludeFromBudget: normalized.type === "expense" ? Boolean(normalized.excludeFromBudget) : false,
       };
     }
 
@@ -2641,6 +2659,7 @@ export default function BudgetView({
                 { id: "all", label: "All" },
                 { id: "bills", label: "Bills" },
                 { id: "discretionary", label: "Discretionary" },
+                { id: "off_budget", label: "Off-Budget" },
                 { id: "income", label: "Income" },
                 { id: "transfers", label: "Transfers / Credit" },
               ] as const
@@ -2659,6 +2678,16 @@ export default function BudgetView({
               </button>
             ))}
           </div>
+
+          {offBudgetTotal > 0 && (
+            <button
+              type="button"
+              onClick={() => setTxKindFilter(prev => (prev === "off_budget" ? "all" : "off_budget"))}
+              className="mb-3 text-left text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] tabular-nums transition-colors"
+            >
+              Off-budget expenses this month: <span className="font-semibold">{formatUsdExact(offBudgetTotal)}</span> (excluded from Monthly Net)
+            </button>
+          )}
 
           {filteredTransactions.length === 0 ? (
             <div className="py-10 flex flex-col items-start gap-2.5">
@@ -2725,12 +2754,16 @@ export default function BudgetView({
                             <span
                               className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
                               style={
-                                (category?.categoryType ?? "flexible") === "fixed" || Boolean(t.recurringId)
+                                t.excludeFromBudget
+                                  ? { backgroundColor: "rgba(91,101,112,0.16)", color: "#5B6570" }
+                                  : (category?.categoryType ?? "flexible") === "fixed" || Boolean(t.recurringId)
                                   ? { backgroundColor: "rgba(77,109,130,0.16)", color: "#4D6D82" }
                                   : { backgroundColor: "rgba(59, 111, 216,0.12)", color: "#3B6FD8" }
                               }
                             >
-                              {(category?.categoryType ?? "flexible") === "fixed" || Boolean(t.recurringId)
+                              {t.excludeFromBudget
+                                ? "Off-Budget"
+                                : (category?.categoryType ?? "flexible") === "fixed" || Boolean(t.recurringId)
                                 ? "Bill"
                                 : "Discretionary"}
                             </span>
@@ -3481,6 +3514,23 @@ export default function BudgetView({
                         ))}
                       </div>
                     </div>
+
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl border border-[var(--divider)] bg-[var(--surface)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newTransactionExcludeFromBudget}
+                        onChange={e => setNewTransactionExcludeFromBudget(e.target.checked)}
+                        className="mt-0.5 rounded accent-[var(--accent-primary)]"
+                      />
+                      <span className="text-xs leading-relaxed">
+                        <span className="font-semibold text-[var(--text-primary)] block">
+                          Exclude from monthly budget
+                        </span>
+                        <span className="text-[11px] text-[var(--text-secondary)]">
+                          Deducts from account balance, but won&apos;t count toward monthly spending, category limits, or Monthly Net.
+                        </span>
+                      </span>
+                    </label>
                   </>
                 )}
 
@@ -4004,11 +4054,16 @@ export default function BudgetView({
                           <p className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium group-hover:text-[#76ABAE] transition-colors truncate">
                             {isTransfer ? "Transfer" : isCreditPayment ? "Credit Payment" : t.description || (isExpense ? "Expense" : "Income")}
                           </p>
-                          <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs tabular-nums">
-                            {t.date}
+                          <p className="text-[#5B6570] dark:text-[#9AA5B1] text-xs tabular-nums flex items-center gap-1.5 flex-wrap">
+                            <span>{t.date}</span>
                             {(t.type === "expense" || t.type === "income") && (
-                              <span className="ml-2">
+                              <span>
                                 · {category ? category.name : "Uncategorized"}
+                              </span>
+                            )}
+                            {isExpense && t.excludeFromBudget && (
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#5B6570]/16 text-[#5B6570] dark:text-[#9AA5B1]">
+                                Off-Budget
                               </span>
                             )}
                           </p>
@@ -4456,6 +4511,30 @@ export default function BudgetView({
                           ))}
                         </select>
                       </div>
+                    )}
+
+                    {isExpense && (
+                      <label className="flex items-start gap-2.5 p-3 rounded-xl border border-[var(--divider)] bg-[var(--surface)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editingTransaction.excludeFromBudget)}
+                          onChange={e =>
+                            setEditingTransaction({
+                              ...editingTransaction,
+                              excludeFromBudget: e.target.checked,
+                            })
+                          }
+                          className="mt-0.5 rounded accent-[var(--accent-primary)]"
+                        />
+                        <span className="text-xs leading-relaxed">
+                          <span className="font-semibold text-[var(--text-primary)] block">
+                            Exclude from monthly budget
+                          </span>
+                          <span className="text-[11px] text-[var(--text-secondary)]">
+                            Deducts from account balance, but won&apos;t count toward monthly spending, category limits, or Monthly Net.
+                          </span>
+                        </span>
+                      </label>
                     )}
                   </>
                 )}
