@@ -50,6 +50,7 @@ export interface Category {
   type: "expense" | "income";
   categoryType?: "fixed" | "flexible";
   icon?: string;
+  excludeFromBudget?: boolean;
 }
 
 export interface BudgetCategory extends Category {
@@ -86,8 +87,15 @@ export interface BudgetTransaction {
   excludeFromBudget?: boolean;
 }
 
-function isOffBudgetExpense(t: BudgetTransaction): boolean {
-  return t.type === "expense" && Boolean(t.excludeFromBudget);
+export function isTransactionExcludedFromMonthlyBudget(
+  tx: BudgetTransaction,
+  monthCategories: { id: string; excludeFromBudget?: boolean }[]
+): boolean {
+  if (tx.type !== "expense") return false;
+  if (tx.excludeFromBudget) return true;
+  if (!tx.categoryId) return false;
+  const cat = monthCategories.find(c => c.id === tx.categoryId);
+  return Boolean(cat?.excludeFromBudget);
 }
 
 export interface TransactionItem {
@@ -101,7 +109,7 @@ export interface TransactionItem {
 export interface CategoryGroupSet {
   id: string;
   name: string;
-  categories: { name: string; color: string; monthlyCap: number; categoryType?: "fixed" | "flexible" }[];
+  categories: { name: string; color: string; monthlyCap: number; categoryType?: "fixed" | "flexible"; excludeFromBudget?: boolean }[];
 }
 
 export interface IncomeMilestone {
@@ -342,6 +350,13 @@ const getCategoryTotal = (transactions: BudgetTransaction[], categoryId: string,
     .reduce((sum, t) => sum + t.amount, 0);
 };
 
+/** Raw total including off-budget items (used for Off-Budget / Sinking Fund category progress bars). */
+const getRawCategoryTotal = (transactions: BudgetTransaction[], categoryId: string, monthKey: string) => {
+  return getMonthTransactions(transactions, monthKey)
+    .filter(t => t.categoryId === categoryId && t.type === "expense")
+    .reduce((sum, t) => sum + t.amount, 0);
+};
+
 const getDaysInMonth = (monthKey: string) => {
   const [year, month] = monthKey.split("-").map(Number);
   return new Date(year, month, 0).getDate();
@@ -359,7 +374,7 @@ const getDaysElapsed = (monthKey: string) => {
 const calculateDailySpendingRate = (transactions: BudgetTransaction[], monthKey: string, monthlyCats: MonthlyBudgetCategory[], categories: Category[]) => {
   const monthTrans = getMonthTransactions(transactions, monthKey);
   const totalSpent = monthTrans
-    .filter(t => t.type === "expense" && !t.excludeFromBudget)
+    .filter(t => !isTransactionExcludedFromMonthlyBudget(t, categories) && t.type === "expense")
     .reduce((sum, t) => sum + t.amount, 0);
   
   const daysElapsed = getDaysElapsed(monthKey);
@@ -372,7 +387,7 @@ const calculateDailySpendingRate = (transactions: BudgetTransaction[], monthKey:
   
   const totalBudget = monthlyCats.reduce((sum, mc) => {
     const cat = categories.find(c => c.id === mc.categoryId);
-    return sum + (cat && cat.type === "expense" ? mc.allocatedAmount : 0);
+    return sum + (cat && cat.type === "expense" && !cat.excludeFromBudget ? mc.allocatedAmount : 0);
   }, 0);
   
   return { current: dailyRate, projected: projectedMonthly, totalBudget };
@@ -485,6 +500,7 @@ export default function BudgetView({
     frequency: "monthly",
   });
   const [newCategoryType, setNewCategoryType] = useState<"fixed" | "flexible">("flexible");
+  const [newCategoryExcludeFromBudget, setNewCategoryExcludeFromBudget] = useState(false);
   const [showAddCategory, setShowAddCategory] = useState(false);
   const [showAddTransaction, setShowAddTransaction] = useState(false);
   const [showAccounts, setShowAccounts] = useState(false);
@@ -562,9 +578,9 @@ export default function BudgetView({
       .filter(t => t.type === "income")
       .reduce((sum, t) => sum + t.amount, 0);
     
-    // 2. Spending: Total expenses (all flow types that represent spending)
+    // 2. Spending: Total on-budget expenses (excluding off-budget transactions & categories)
     const spending = monthTransactions
-      .filter(t => t.type === "expense")
+      .filter(t => t.type === "expense" && !isTransactionExcludedFromMonthlyBudget(t, categories))
       .reduce((sum, t) => sum + t.amount, 0);
     
     // 3. Invest: Total amount transferred into investment/brokerage accounts
@@ -616,10 +632,10 @@ export default function BudgetView({
   }, [monthTransactions, accounts, surplusCarryovers, currentMonthKey]);
 
   const totalExpenses = monthTransactions
-    .filter(t => t.type === "expense" && !t.excludeFromBudget)
+    .filter(t => t.type === "expense" && !isTransactionExcludedFromMonthlyBudget(t, categories))
     .reduce((sum, t) => sum + t.amount, 0);
   const offBudgetTotal = monthTransactions
-    .filter(t => isOffBudgetExpense(t))
+    .filter(t => isTransactionExcludedFromMonthlyBudget(t, categories))
     .reduce((sum, t) => sum + t.amount, 0);
   const totalIncome = monthTransactions
     .filter(t => t.type === "income")
@@ -637,19 +653,20 @@ export default function BudgetView({
     const recIds = new Set(recurringTransactions.map(r => r.id));
 
     return sortedTransactions.filter(t => {
+      const isOffBudget = isTransactionExcludedFromMonthlyBudget(t, categories);
       if (txKindFilter === "off_budget") {
-        if (!isOffBudgetExpense(t)) return false;
+        if (!isOffBudget) return false;
       } else if (txKindFilter === "bills") {
         const isBill =
           t.type === "expense" &&
-          !t.excludeFromBudget &&
+          !isOffBudget &&
           ((t.categoryId && fixedCatIdSet.has(t.categoryId)) || Boolean(t.recurringId && recIds.has(t.recurringId)));
         if (!isBill) return false;
       } else if (txKindFilter === "discretionary") {
         const isBill =
           t.type === "expense" &&
           ((t.categoryId && fixedCatIdSet.has(t.categoryId)) || Boolean(t.recurringId && recIds.has(t.recurringId)));
-        if (t.type !== "expense" || t.excludeFromBudget || isBill) return false;
+        if (t.type !== "expense" || isOffBudget || isBill) return false;
       } else if (txKindFilter === "income") {
         if (t.type !== "income") return false;
       } else if (txKindFilter === "transfers") {
@@ -899,7 +916,7 @@ export default function BudgetView({
             inv += amt;
           }
         } else if (t.type === "expense") {
-          if (t.excludeFromBudget) continue;
+          if (isTransactionExcludedFromMonthlyBudget(t, categories)) continue;
           if (isTaxTransaction(t)) {
             tax += amt;
           } else {
@@ -933,8 +950,9 @@ export default function BudgetView({
   const prevMonthActualDeficit = prevEffectiveNetForMonth < 0 ? Math.abs(prevEffectiveNetForMonth) : 0;
 
   const pillars = useMemo(() => {
-    const fixedCats = currentMonthCategories.filter(c => (c.categoryType ?? "flexible") === "fixed");
-    const flexCats = currentMonthCategories.filter(c => (c.categoryType ?? "flexible") !== "fixed");
+    const offBudgetCats = currentMonthCategories.filter(c => Boolean(c.excludeFromBudget));
+    const fixedCats = currentMonthCategories.filter(c => !c.excludeFromBudget && (c.categoryType ?? "flexible") === "fixed");
+    const flexCats = currentMonthCategories.filter(c => !c.excludeFromBudget && (c.categoryType ?? "flexible") !== "fixed");
 
     const expectedFixed = fixedCats.reduce((s, c) => s + c.monthlyCap, 0);
     const expectedFlexible = flexCats.reduce((s, c) => s + c.monthlyCap, 0);
@@ -975,7 +993,7 @@ export default function BudgetView({
         continue;
       }
       if (t.type === "expense") {
-        if (t.excludeFromBudget) continue;
+        if (isTransactionExcludedFromMonthlyBudget(t, categories)) continue;
         if (isTaxTransaction(t)) {
           actualTax += amt;
         } else if (t.categoryId && fixedCatIds.has(t.categoryId)) {
@@ -1003,6 +1021,7 @@ export default function BudgetView({
     const netDelta = actualNet - expectedNet;
 
     return {
+      offBudgetCats,
       fixedCats,
       flexCats,
       expectedIncome,
@@ -1371,9 +1390,11 @@ export default function BudgetView({
       color: newCategoryColor,
       type: "expense",
       categoryType: newCategoryType,
+      excludeFromBudget: newCategoryExcludeFromBudget || undefined,
     });
     setNewCategoryName("");
     setNewCategoryType("flexible");
+    setNewCategoryExcludeFromBudget(false);
     setShowAddCategory(false);
   };
 
@@ -1544,6 +1565,7 @@ export default function BudgetView({
         color: cat.color,
         monthlyCap: cat.monthlyCap,
         categoryType: cat.categoryType ?? "flexible",
+        excludeFromBudget: cat.excludeFromBudget || undefined,
       })),
     });
     setNewGroupSetName("");
@@ -2483,7 +2505,7 @@ export default function BudgetView({
                     </div>
                     <div className="flex items-center gap-2.5 flex-shrink-0">
                       <span className="text-xs font-semibold tabular-nums text-[#5B6570] dark:text-[#9AA5B1]">
-                        ${uncategorizedExpenseTotal.toFixed(2)}
+                        {formatUsdExact(uncategorizedExpenseTotal)}
                       </span>
                       <button
                         type="button"
@@ -2492,6 +2514,77 @@ export default function BudgetView({
                       >
                         View
                       </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Off-Budget / Sinking Funds Group */}
+                {pillars.offBudgetCats.length > 0 && (
+                  <div className="pt-4 border-t border-[var(--divider)] space-y-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] pb-1">
+                      Off-Budget / Sinking Funds
+                    </p>
+                    <div className="divide-y divide-[var(--divider)]">
+                      {pillars.offBudgetCats.map(cat => {
+                        const spent = getRawCategoryTotal(transactions, cat.id, currentMonthKey);
+                        const percent = cat.monthlyCap > 0 ? Math.min((spent / cat.monthlyCap) * 100, 100) : 0;
+                        const isExpanded = expandedCatId === cat.id;
+                        const catTxs = sortedTransactions.filter(t => t.categoryId === cat.id && t.type === "expense");
+                        return (
+                          <div key={cat.monthlyId} className="py-3">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedCatId(isExpanded ? null : cat.id)}
+                              className="w-full text-left space-y-1.5 group"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }} />
+                                  <span className="text-[var(--text-primary)] text-sm font-medium truncate group-hover:text-[#76ABAE] transition-colors">
+                                    {cat.name}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#5B6570]/16 text-[#5B6570] dark:text-[#9AA5B1] flex-shrink-0">
+                                    Off-Budget
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 flex-shrink-0">
+                                  <span className="text-xs font-semibold tabular-nums text-[var(--text-primary)]">
+                                    {formatUsdExact(spent)} / {formatUsdExact(cat.monthlyCap)}
+                                  </span>
+                                  {isExpanded ? <ChevronUp size={13} className="text-[var(--text-secondary)]" /> : <ChevronDown size={13} className="text-[var(--text-secondary)]" />}
+                                </div>
+                              </div>
+                              {cat.monthlyCap > 0 && (
+                                <div className="h-1.5 rounded-full bg-[var(--divider)] overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full transition-all"
+                                    style={{ width: `${percent}%`, backgroundColor: cat.color }}
+                                  />
+                                </div>
+                              )}
+                            </button>
+                            {isExpanded && (
+                              <div className="mt-2.5 pl-4 space-y-1.5 divide-y divide-[var(--divider)]/60">
+                                {catTxs.length === 0 ? (
+                                  <p className="text-[11px] text-[var(--text-secondary)] py-1">No transactions logged yet.</p>
+                                ) : (
+                                  catTxs.map(t => (
+                                    <button
+                                      key={t.id}
+                                      type="button"
+                                      onClick={() => openEditTransaction(t)}
+                                      className="w-full py-1.5 flex items-center justify-between gap-2 text-xs text-left hover:text-[#76ABAE]"
+                                    >
+                                      <span className="truncate">{t.description || cat.name}</span>
+                                      <span className="tabular-nums font-semibold">{formatUsdExact(t.amount)}</span>
+                                    </button>
+                                  ))
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -2750,24 +2843,24 @@ export default function BudgetView({
                               Uncategorized
                             </span>
                           )}
-                          {isExpense && (
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
-                              style={
-                                t.excludeFromBudget
-                                  ? { backgroundColor: "rgba(91,101,112,0.16)", color: "#5B6570" }
-                                  : (category?.categoryType ?? "flexible") === "fixed" || Boolean(t.recurringId)
-                                  ? { backgroundColor: "rgba(77,109,130,0.16)", color: "#4D6D82" }
-                                  : { backgroundColor: "rgba(59, 111, 216,0.12)", color: "#3B6FD8" }
-                              }
-                            >
-                              {t.excludeFromBudget
-                                ? "Off-Budget"
-                                : (category?.categoryType ?? "flexible") === "fixed" || Boolean(t.recurringId)
-                                ? "Bill"
-                                : "Discretionary"}
-                            </span>
-                          )}
+                          {isExpense && (() => {
+                            const rowOffBudget = isTransactionExcludedFromMonthlyBudget(t, categories);
+                            const rowIsBill = (category?.categoryType ?? "flexible") === "fixed" || Boolean(t.recurringId);
+                            return (
+                              <span
+                                className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                                style={
+                                  rowOffBudget
+                                    ? { backgroundColor: "rgba(91,101,112,0.16)", color: "#5B6570" }
+                                    : rowIsBill
+                                    ? { backgroundColor: "rgba(77,109,130,0.16)", color: "#4D6D82" }
+                                    : { backgroundColor: "rgba(59, 111, 216,0.12)", color: "#3B6FD8" }
+                                }
+                              >
+                                {rowOffBudget ? "Off-Budget" : rowIsBill ? "Bill" : "Discretionary"}
+                              </span>
+                            );
+                          })()}
                           {!isTransfer && account && (
                             <span className="text-[11px] text-[#5B6570] dark:text-[#9AA5B1]">
                               {paymentMethodIcons[t.paymentMethod]} {account.name}
@@ -3315,6 +3408,22 @@ export default function BudgetView({
                 ))}
               </div>
             </div>
+            <label className="flex items-start gap-2.5 p-3 rounded-xl border border-[var(--divider)] bg-[var(--surface)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={newCategoryExcludeFromBudget}
+                onChange={e => setNewCategoryExcludeFromBudget(e.target.checked)}
+                className="mt-0.5 rounded accent-[var(--accent-primary)]"
+              />
+              <span className="text-xs leading-relaxed">
+                <span className="font-semibold text-[var(--text-primary)] block">
+                  Exclude from monthly budget
+                </span>
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Tracks spending under this category, but excludes its budget and expenses from Monthly Net, Safe-to-Spend, and Rollover.
+                </span>
+              </span>
+            </label>
             <button onClick={handleAddCategory} className="w-full py-3.5 rounded-full text-white font-bold text-sm bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] transition-all duration-200 active:scale-[0.98]">Add Category</button>
           </div>
         </div>
@@ -3515,22 +3624,33 @@ export default function BudgetView({
                       </div>
                     </div>
 
-                    <label className="flex items-start gap-2.5 p-3 rounded-xl border border-[var(--divider)] bg-[var(--surface)] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={newTransactionExcludeFromBudget}
-                        onChange={e => setNewTransactionExcludeFromBudget(e.target.checked)}
-                        className="mt-0.5 rounded accent-[var(--accent-primary)]"
-                      />
-                      <span className="text-xs leading-relaxed">
-                        <span className="font-semibold text-[var(--text-primary)] block">
-                          Exclude from monthly budget
-                        </span>
-                        <span className="text-[11px] text-[var(--text-secondary)]">
-                          Deducts from account balance, but won&apos;t count toward monthly spending, category limits, or Monthly Net.
-                        </span>
-                      </span>
-                    </label>
+                    {(() => {
+                      const selCat = newTransactionCategory
+                        ? categories.find(c => c.id === newTransactionCategory)
+                        : undefined;
+                      const lockedByCat = Boolean(selCat?.excludeFromBudget);
+                      return (
+                        <label className={`flex items-start gap-2.5 p-3 rounded-xl border border-[var(--divider)] bg-[var(--surface)] ${lockedByCat ? "opacity-80" : "cursor-pointer"}`}>
+                          <input
+                            type="checkbox"
+                            checked={lockedByCat || newTransactionExcludeFromBudget}
+                            disabled={lockedByCat}
+                            onChange={e => setNewTransactionExcludeFromBudget(e.target.checked)}
+                            className="mt-0.5 rounded accent-[var(--accent-primary)]"
+                          />
+                          <span className="text-xs leading-relaxed">
+                            <span className="font-semibold text-[var(--text-primary)] block">
+                              Exclude from monthly budget
+                            </span>
+                            <span className="text-[11px] text-[var(--text-secondary)]">
+                              {lockedByCat
+                                ? `Automatically excluded from monthly budget because '${selCat?.name}' is an off-budget category.`
+                                : "Deducts from account balance, but won't count toward monthly spending, category limits, or Monthly Net."}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })()}
                   </>
                 )}
 
@@ -3790,23 +3910,47 @@ export default function BudgetView({
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-[#303841] dark:text-[#EFE8DD] text-sm font-medium">{cat.name}</p>
                             {onUpdateCategory && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const nextType = (cat.categoryType ?? "flexible") === "fixed" ? "flexible" : "fixed";
-                                  onUpdateCategory({
-                                    id: cat.id,
-                                    name: cat.name,
-                                    color: cat.color,
-                                    type: cat.type,
-                                    categoryType: nextType,
-                                    icon: cat.icon,
-                                  });
-                                }}
-                                className="px-2 py-0.5 rounded-full text-[10px] font-bold border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#5B6570] dark:text-[#9AA5B1] hover:border-[#76ABAE] hover:text-[#76ABAE]"
-                              >
-                                {(cat.categoryType ?? "flexible") === "fixed" ? "Bill" : "Discretionary"}
-                              </button>
+                              <div className="flex items-center gap-1.5 flex-shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onUpdateCategory({
+                                      id: cat.id,
+                                      name: cat.name,
+                                      color: cat.color,
+                                      type: cat.type,
+                                      categoryType: cat.categoryType ?? "flexible",
+                                      icon: cat.icon,
+                                      excludeFromBudget: !cat.excludeFromBudget,
+                                    });
+                                  }}
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${
+                                    cat.excludeFromBudget
+                                      ? "bg-[#5B6570]/20 border-[#5B6570]/50 text-[#303841] dark:text-[#EFE8DD]"
+                                      : "border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#5B6570] dark:text-[#9AA5B1]"
+                                  }`}
+                                >
+                                  {cat.excludeFromBudget ? "Off-Budget" : "On-Budget"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextType = (cat.categoryType ?? "flexible") === "fixed" ? "flexible" : "fixed";
+                                    onUpdateCategory({
+                                      id: cat.id,
+                                      name: cat.name,
+                                      color: cat.color,
+                                      type: cat.type,
+                                      categoryType: nextType,
+                                      icon: cat.icon,
+                                      excludeFromBudget: cat.excludeFromBudget,
+                                    });
+                                  }}
+                                  className="px-2 py-0.5 rounded-full text-[10px] font-bold border border-[var(--divider)] bg-[#F7F3EC] dark:bg-[#26303D] text-[#5B6570] dark:text-[#9AA5B1] hover:border-[#76ABAE] hover:text-[#76ABAE]"
+                                >
+                                  {(cat.categoryType ?? "flexible") === "fixed" ? "Bill" : "Discretionary"}
+                                </button>
+                              </div>
                             )}
                           </div>
                           <input 
@@ -4061,7 +4205,7 @@ export default function BudgetView({
                                 · {category ? category.name : "Uncategorized"}
                               </span>
                             )}
-                            {isExpense && t.excludeFromBudget && (
+                            {isExpense && isTransactionExcludedFromMonthlyBudget(t, categories) && (
                               <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#5B6570]/16 text-[#5B6570] dark:text-[#9AA5B1]">
                                 Off-Budget
                               </span>
@@ -4513,29 +4657,38 @@ export default function BudgetView({
                       </div>
                     )}
 
-                    {isExpense && (
-                      <label className="flex items-start gap-2.5 p-3 rounded-xl border border-[var(--divider)] bg-[var(--surface)] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(editingTransaction.excludeFromBudget)}
-                          onChange={e =>
-                            setEditingTransaction({
-                              ...editingTransaction,
-                              excludeFromBudget: e.target.checked,
-                            })
-                          }
-                          className="mt-0.5 rounded accent-[var(--accent-primary)]"
-                        />
-                        <span className="text-xs leading-relaxed">
-                          <span className="font-semibold text-[var(--text-primary)] block">
-                            Exclude from monthly budget
+                    {isExpense && (() => {
+                      const editCat = editingTransaction.categoryId
+                        ? categories.find(c => c.id === editingTransaction.categoryId)
+                        : undefined;
+                      const lockedByCat = Boolean(editCat?.excludeFromBudget);
+                      return (
+                        <label className={`flex items-start gap-2.5 p-3 rounded-xl border border-[var(--divider)] bg-[var(--surface)] ${lockedByCat ? "opacity-80" : "cursor-pointer"}`}>
+                          <input
+                            type="checkbox"
+                            checked={lockedByCat || Boolean(editingTransaction.excludeFromBudget)}
+                            disabled={lockedByCat}
+                            onChange={e =>
+                              setEditingTransaction({
+                                ...editingTransaction,
+                                excludeFromBudget: e.target.checked,
+                              })
+                            }
+                            className="mt-0.5 rounded accent-[var(--accent-primary)]"
+                          />
+                          <span className="text-xs leading-relaxed">
+                            <span className="font-semibold text-[var(--text-primary)] block">
+                              Exclude from monthly budget
+                            </span>
+                            <span className="text-[11px] text-[var(--text-secondary)]">
+                              {lockedByCat
+                                ? `Automatically excluded from monthly budget because '${editCat?.name}' is an off-budget category.`
+                                : "Deducts from account balance, but won't count toward monthly spending, category limits, or Monthly Net."}
+                            </span>
                           </span>
-                          <span className="text-[11px] text-[var(--text-secondary)]">
-                            Deducts from account balance, but won&apos;t count toward monthly spending, category limits, or Monthly Net.
-                          </span>
-                        </span>
-                      </label>
-                    )}
+                        </label>
+                      );
+                    })()}
                   </>
                 )}
               </div>

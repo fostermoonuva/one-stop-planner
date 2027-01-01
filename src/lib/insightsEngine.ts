@@ -1775,6 +1775,7 @@ export function getMonthlyOverview(
       else if (isFromSav && !isToSav) savingsTransfers -= amt;
     } else if (t.type === "expense") {
       if (t.excludeFromBudget) continue;
+      if (t.categoryId && dataset.categories?.find(c => c.id === t.categoryId)?.excludeFromBudget) continue;
       if (isTaxTx(t)) taxes += amt;
       else spending += amt;
     }
@@ -1792,7 +1793,7 @@ export function getMonthlyOverview(
 
   const categorySpendMap = new Map<string, number>();
   for (const tx of monthTx) {
-    if (tx.type === "expense" && !tx.excludeFromBudget) {
+    if (tx.type === "expense" && !tx.excludeFromBudget && !dataset.categories?.find(c => c.id === tx.categoryId)?.excludeFromBudget) {
       const key = tx.categoryId || "__uncategorized__";
       categorySpendMap.set(key, (categorySpendMap.get(key) ?? 0) + tx.amount);
     }

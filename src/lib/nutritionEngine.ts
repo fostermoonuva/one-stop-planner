@@ -457,6 +457,7 @@ export function computeFoodBudgetStatus(
 
   for (const tx of budgetTransactions) {
     if (tx.type !== "expense" || tx.excludeFromBudget || !tx.date?.startsWith(monthKey)) continue;
+    if (tx.categoryId && categories.find(c => c.id === tx.categoryId)?.excludeFromBudget) continue;
     const txCat = tx.categoryId ? catById.get(tx.categoryId) : undefined;
     const descMatch = isFoodBudgetCategoryName(tx.description);
     const alcDescMatch = isAlcoholBudgetCategoryName(tx.description);

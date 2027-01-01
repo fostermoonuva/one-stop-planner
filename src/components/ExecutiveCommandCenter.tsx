@@ -481,6 +481,11 @@ export default function ExecutiveCommandCenter({
 
   // ── Budget Calculations (synced with BudgetView active month resolution) ────
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const offBudgetCatIds = new Set(
+    (categories ?? []).filter(c => Boolean(c.excludeFromBudget)).map(c => c.id)
+  );
+  const isTxOffBudget = (t: BudgetTransaction) =>
+    t.type === "expense" && (Boolean(t.excludeFromBudget) || Boolean(t.categoryId && offBudgetCatIds.has(t.categoryId)));
   const monthBudgetTransactions = budgetTransactions.filter(t => t.date.startsWith(currentMonth));
 
   const formatUsdWhole = (val: number) => {
@@ -533,7 +538,7 @@ export default function ExecutiveCommandCenter({
   const categorySpending = activeBudgetCategories
     .map(cat => {
       const spent = monthBudgetTransactions
-        .filter(t => t.categoryId === cat.id && t.type === "expense" && !t.excludeFromBudget && !isTaxExpense(t))
+        .filter(t => t.categoryId === cat.id && t.type === "expense" && !isTxOffBudget(t) && !isTaxExpense(t))
         .reduce((sum, t) => sum + t.amount, 0);
       const remaining = Math.max(0, cat.monthlyCap - spent);
       const percent =
@@ -555,7 +560,7 @@ export default function ExecutiveCommandCenter({
 
   const totalBudget = activeBudgetCategories.reduce((sum, cat) => sum + cat.monthlyCap, 0);
   const totalSpent = monthBudgetTransactions
-    .filter(t => t.type === "expense" && !t.excludeFromBudget && !isTaxExpense(t))
+    .filter(t => t.type === "expense" && !isTxOffBudget(t) && !isTaxExpense(t))
     .reduce((sum, t) => sum + t.amount, 0);
   const totalRemaining = totalBudget - totalSpent;
 
