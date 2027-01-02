@@ -22,6 +22,7 @@ import { NutritionView, type NutritionViewProps } from "./NutritionView";
 import { NutritionInsightsView } from "./NutritionInsightsView";
 import { SleepSection } from "./SleepSection";
 import { BodyProfilePanel } from "./BodyProfilePanel";
+import { getWeightGoalETA } from "../lib/goalProjections";
 import { CustomDatePicker } from "./ui/CustomDatePicker";
 import { ModalPortal } from "./ModalPortal";
 import type { BudgetCategory, BudgetTransaction, Category, MonthlyBudgetCategory } from "./BudgetView";
@@ -882,6 +883,23 @@ export function HealthView(props: HealthViewProps) {
                           {weightDelta > 0 ? `+${weightDelta}` : weightDelta} lbs vs 7d ago
                         </span>
                       )}
+                      {(() => {
+                        const eta = getWeightGoalETA(weightLogs, bodyProfile);
+                        if (!eta) return null;
+                        return (
+                          <span
+                            className={`text-xs w-full ${
+                              eta.status === "reached"
+                                ? "font-semibold text-[#76ABAE]"
+                                : eta.status === "off_pace"
+                                ? "text-[#D99B43]"
+                                : "text-[var(--text-secondary)]"
+                            }`}
+                          >
+                            {eta.label}
+                          </span>
+                        );
+                      })()}
                     </div>
                   ) : (
                     <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1]">

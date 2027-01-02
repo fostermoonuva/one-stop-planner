@@ -1457,6 +1457,7 @@ export function ActiveWorkoutOverlay({
   activeWorkout,
   setActiveWorkout,
   calWorkouts,
+  sleepLogs = [],
   customExercises,
   customStretches,
   onCreateCustomExercise,
@@ -1474,6 +1475,7 @@ export function ActiveWorkoutOverlay({
   activeWorkout: ActiveWO;
   setActiveWorkout: Dispatch<SetStateAction<ActiveWO | null>>;
   calWorkouts: CalWorkout[];
+  sleepLogs?: { date: string; hours: number; quality?: number }[];
   customExercises: LibraryExercise[];
   customStretches: LibraryStretch[];
   onCreateCustomExercise: (e: LibraryExercise) => void;
@@ -1491,6 +1493,7 @@ export function ActiveWorkoutOverlay({
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmFinishOpen, setConfirmFinishOpen] = useState(false);
+  const [readinessDismissed, setReadinessDismissed] = useState(false);
 
   // True background scroll lock while Active Workout is open (releases immediately on minimize/finish/cancel)
   useEffect(() => {
@@ -2008,6 +2011,50 @@ export function ActiveWorkoutOverlay({
         className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 pb-36"
         style={{ scrollbarWidth: "none", WebkitOverflowScrolling: "touch", touchAction: "pan-y" }}
       >
+        {!readinessDismissed && (() => {
+          const today = new Date();
+          const fmt = (d: Date) =>
+            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          const todayStr = fmt(today);
+          const yest = new Date(today);
+          yest.setDate(yest.getDate() - 1);
+          const yestStr = fmt(yest);
+          const lastSleep =
+            sleepLogs.find(s => s.date === todayStr) ??
+            sleepLogs.find(s => s.date === yestStr);
+          const lowSleep = lastSleep && (lastSleep.hours < 6.5 || (lastSleep.quality != null && lastSleep.quality <= 2));
+
+          const cutoff = new Date(today);
+          cutoff.setDate(cutoff.getDate() - 7);
+          const cutoffStr = fmt(cutoff);
+          const tightStretch = calWorkouts
+            .filter(w => {
+              if (w.date < cutoffStr || w.workoutType !== "stretch") return false;
+              const lowEntry = (w.stretches ?? []).find(st => (st.feelScore ?? 5) <= 2);
+              return Boolean(lowEntry);
+            })
+            .sort((a, b) => b.date.localeCompare(a.date))[0];
+          const tightEntry = tightStretch?.stretches?.find(st => (st.feelScore ?? 5) <= 2);
+
+          if (!lowSleep && !tightStretch) return null;
+          return (
+            <div className="mb-3 px-3.5 py-2.5 rounded-xl border border-[#D99B43]/35 bg-[#D99B43]/12 flex items-center justify-between gap-3 text-xs text-[#EFE8DD]">
+              <p className="min-w-0 flex-1 tabular-nums">
+                {lowSleep
+                  ? `${lastSleep.hours}h sleep logged — consider keeping intensity moderate today.`
+                  : `${tightEntry?.name || tightStretch?.name || "Stretch area"} rated ${tightEntry?.feelScore ?? 2}/5 recently — add a quick warmup.`}
+              </p>
+              <button
+                type="button"
+                onClick={() => setReadinessDismissed(true)}
+                aria-label="Dismiss readiness note"
+                className="p-1 text-[#9AA5B1] hover:text-[#EFE8DD] flex-shrink-0"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          );
+        })()}
         {workoutType === "lift" && (
           <LiftTracker
             exercises={activeWorkout.exercises}

@@ -9,6 +9,13 @@ import {
 import { DEFAULT_HYDRATION_GOAL_CUPS, type HydrationLog, type SleepLog } from "../lib/healthTypes";
 import { getDailyNutritionTotals, type AlcoholLog } from "../lib/nutritionEngine";
 import { getSubtasksDueOnDate, isTaskCompletedOnDate } from "../lib/recurrence";
+import { evaluateHabitAutoRule, type HabitAutoEvalContext } from "../lib/habitAutoRules";
+import {
+  getSlotSuggestions,
+  getUsualMealSuggestion,
+  getUsualWorkoutSuggestion,
+} from "../lib/smartDefaults";
+import type { WorkoutType } from "../lib/exerciseLibrary";
 import { partitionPendingTasks, formatOverdueLabel } from "../lib/taskUtils";
 import type { DailyReflection } from "../lib/insightsEngine";
 import { TimeBlockPopover } from "./TimeBlockPopover";
@@ -17,7 +24,7 @@ import { CompassStarLogo } from "./CompassStarLogo";
 import { getUSHolidaysForRange } from "../lib/usHolidays";
 import type {
   CalEvent, CalTask, CalMeal, CalWorkout, CalGoal, GoalLog,
-  Group, ActiveWO, Subtask, DetailKind, ModalKind, Screen,
+  Group, ActiveWO, Subtask, DetailKind, ModalKind, Screen, WorkoutTemplate,
 } from "../app/App";
 import type {
   BudgetCategory,
@@ -82,6 +89,12 @@ export interface ExecutiveCommandCenterProps {
   onMoveTasksToToday?: (taskIds: string[]) => void;
   onToggleTask?: (taskId: string, occurrenceDate?: string) => void;
   onToggleSubtask?: (taskId: string, subtaskId: string) => void;
+  onAddEvent?: (e: CalEvent) => void;
+  onDeleteEvent?: (id: string) => void;
+  onAddMeals?: (entries: CalMeal[]) => void;
+  onDeleteMeal?: (id: string) => void;
+  workoutTemplates?: WorkoutTemplate[];
+  onStartWorkoutFromTemplate?: (tpl: WorkoutTemplate | null, fallbackName: string, fallbackType?: WorkoutType) => void;
   nutritionGoals?: NutritionGoals;
   alcoholLogs?: AlcoholLog[];
   introComplete?: boolean;
@@ -226,6 +239,12 @@ export default function ExecutiveCommandCenter({
   onMoveTasksToToday,
   onToggleTask,
   onToggleSubtask,
+  onAddEvent,
+  onDeleteEvent,
+  onAddMeals,
+  onDeleteMeal,
+  workoutTemplates = [],
+  onStartWorkoutFromTemplate,
   nutritionGoals = DEFAULT_NUTRITION_GOALS,
   alcoholLogs = [],
   introComplete = true,
@@ -245,11 +264,50 @@ export default function ExecutiveCommandCenter({
   const [quickSleepQuality, setQuickSleepQuality] = useState<1 | 2 | 3 | 4 | 5>(4);
   const [quickMood, setQuickMood] = useState<1 | 2 | 3 | 4 | 5>(4);
   const [quickHighlight, setQuickHighlight] = useState("");
+  const [smartUndo, setSmartUndo] = useState<{ label: string; onUndo: () => void } | null>(null);
+  const [dismissedSmartIds, setDismissedSmartIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem("osp_smart_actions_dismissed");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as { date?: string; ids?: string[] };
+      const todayKeyLocal = dKey(new Date());
+      return parsed.date === todayKeyLocal && Array.isArray(parsed.ids) ? parsed.ids : [];
+    } catch {
+      return [];
+    }
+  });
+  const dismissSmartAction = (id: string) => {
+    setDismissedSmartIds(prev => {
+      const next = [...prev, id];
+      try {
+        localStorage.setItem(
+          "osp_smart_actions_dismissed",
+          JSON.stringify({ date: dKey(new Date()), ids: next })
+        );
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  };
   const now = new Date();
   const NowMin = now.getHours() * 60 + now.getMinutes();
 
   // ── Today's items ────────────────────────────────────────────────────────────
   const selectedDateStr = dKey(selectedDate);
+  const habitAutoCtx: HabitAutoEvalContext = {
+    calWorkouts,
+    calMeals,
+    alcoholLogs,
+    hydrationLogs,
+    sleepLogs,
+    budgetTransactions,
+    categories,
+    nutritionGoals,
+  };
+  const isGoalDoneOnDate = (g: CalGoal, dateStr: string) =>
+    goalLogs.some(l => l.goalId === g.id && l.date === dateStr) ||
+    Boolean(evaluateHabitAutoRule(g.autoRule, dateStr, habitAutoCtx)?.met);
   const eventsOnDay   = calEvents.filter(e => !e.isHoliday && eventApplies(e, selectedDate));
   const todaysHolidays = showUSHolidays
     ? getUSHolidaysForRange(selectedDateStr, selectedDateStr, includeHolidayObservances)
@@ -274,9 +332,7 @@ export default function ExecutiveCommandCenter({
   const tasksPct = totalTasks === 0 ? 0 : Math.round((completedTasks / totalTasks) * 100);
 
   const activeGoals = todaysGoals.length;
-  const completedGoals = todaysGoals.filter(g =>
-    goalLogs.some(l => l.goalId === g.id && l.date === dKey(selectedDate))
-  ).length;
+  const completedGoals = todaysGoals.filter(g => isGoalDoneOnDate(g, selectedDateStr)).length;
   const goalsPct = activeGoals === 0 ? 0 : Math.round((completedGoals / activeGoals) * 100);
 
   const eventCount = eventsOnDay.length + workoutsOnDay.length;
@@ -768,6 +824,139 @@ export default function ExecutiveCommandCenter({
     ? `Workout: ${dailyBrief.workoutWindow.label}`
     : activeTrends[0]?.title ?? `${dailyBrief.loadRating} load · ${dailyScore}% score`;
 
+  const renderSmartActionPills = () => {
+    const todayKeyLocal = dKey(new Date());
+    const usualMeal = onAddMeals ? getUsualMealSuggestion(calMeals, todayKeyLocal, now) : null;
+    const usualWorkout = onStartWorkoutFromTemplate
+      ? getUsualWorkoutSuggestion(calWorkouts, workoutTemplates, todayKeyLocal, now)
+      : null;
+    const slotSuggestions = onAddEvent
+      ? getSlotSuggestions({
+          calEvents,
+          calWorkouts,
+          calGoals,
+          goalLogs,
+          todayStr: todayKeyLocal,
+          selectedDate,
+        })
+      : [];
+
+    const pills: { id: string; label: string; onClick: () => void }[] = [];
+
+    if (usualMeal && !dismissedSmartIds.includes(`meal-${usualMeal.slot}`)) {
+      pills.push({
+        id: `meal-${usualMeal.slot}`,
+        label: `Log Usual ${usualMeal.slotLabel} (${usualMeal.name} · ${usualMeal.totalCalories} kcal)`,
+        onClick: () => {
+          const timeNow = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+          const created = usualMeal.items.map((it, idx) => ({
+            ...it,
+            id: `usual-${Date.now()}-${idx}`,
+            date: todayKeyLocal,
+            time: timeNow,
+            mealType: usualMeal.slot,
+          }));
+          onAddMeals?.(created);
+          setSmartUndo({
+            label: `Logged ${usualMeal.slotLabel} (${usualMeal.totalCalories} kcal)`,
+            onUndo: () => {
+              created.forEach(m => onDeleteMeal?.(m.id));
+              setSmartUndo(null);
+            },
+          });
+        },
+      });
+    }
+
+    if (usualWorkout && !dismissedSmartIds.includes(`wo-${todayKeyLocal}`) && !activeWorkout) {
+      pills.push({
+        id: `wo-${todayKeyLocal}`,
+        label: `Start ${usualWorkout.title}`,
+        onClick: () => {
+          onStartWorkoutFromTemplate?.(
+            usualWorkout.template,
+            usualWorkout.title,
+            usualWorkout.workoutType
+          );
+        },
+      });
+    } else if (slotSuggestions[0] && !dismissedSmartIds.includes(slotSuggestions[0].id)) {
+      const slot = slotSuggestions[0];
+      pills.push({
+        id: slot.id,
+        label: `Block ${slot.label} for ${slot.title}`,
+        onClick: () => {
+          const eventId = `slot-${Date.now()}`;
+          onAddEvent?.({
+            id: eventId,
+            title: slot.title,
+            startDate: slot.date,
+            endDate: slot.date,
+            startTime: slot.startTime,
+            endTime: slot.endTime,
+            allDay: false,
+            groupId: "",
+            notes: slot.type === "workout" ? "Auto-slotted workout window" : "Auto-slotted flexible goal",
+            repeatDays: [],
+          });
+          setSmartUndo({
+            label: `Scheduled ${slot.title} at ${slot.label}`,
+            onUndo: () => {
+              onDeleteEvent?.(eventId);
+              setSmartUndo(null);
+            },
+          });
+        },
+      });
+    }
+
+    const visiblePills = pills.slice(0, 2);
+    if (visiblePills.length === 0 && !smartUndo) return null;
+
+    return (
+      <div className="space-y-1.5">
+        {smartUndo && (
+          <div className="px-3 py-1.5 rounded-lg border border-[#76ABAE]/40 bg-[#76ABAE]/12 flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]">
+            <span className="truncate">{smartUndo.label}</span>
+            <button
+              type="button"
+              onClick={smartUndo.onUndo}
+              className="font-semibold text-[#76ABAE] hover:underline flex-shrink-0"
+            >
+              Undo
+            </button>
+          </div>
+        )}
+        {visiblePills.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {visiblePills.map(p => (
+              <div
+                key={p.id}
+                className="inline-flex items-center rounded-lg border border-[var(--divider)] bg-[var(--surface)] overflow-hidden text-xs"
+              >
+                <button
+                  type="button"
+                  onClick={p.onClick}
+                  className="px-2.5 py-1.5 font-medium text-[var(--text-primary)] hover:text-[var(--accent-tint-fg)] transition-colors text-left"
+                >
+                  {p.label}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => dismissSmartAction(p.id)}
+                  aria-label={`Dismiss ${p.label}`}
+                  className="px-1.5 py-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] border-l border-[var(--divider)]"
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -838,6 +1027,7 @@ export default function ExecutiveCommandCenter({
 
         {/* Time-Aware Check-In (Morning Sleep / Evening Mood) & Review Ready Banners */}
         {renderReviewReadyBanners()}
+        {renderSmartActionPills()}
         {renderTimeAwareCheckIn()}
 
         {/* 2. Instant One-Tap Water (Other actions live inside the bottom + sheet) */}
@@ -1046,7 +1236,7 @@ export default function ExecutiveCommandCenter({
               </p>
               <div className="divide-y divide-[var(--divider)]">
                 {todaysGoals.map(g => {
-                  const done = goalLogs.some(l => l.goalId === g.id && l.date === dKey(selectedDate));
+                  const done = isGoalDoneOnDate(g, selectedDateStr);
 
   return (
                     <button
@@ -1529,6 +1719,9 @@ export default function ExecutiveCommandCenter({
           <div className="lg:col-span-7 xl:col-span-8 lg:pr-8 divide-y divide-[var(--divider)]">
             {renderReviewReadyBanners() && (
               <div className="pt-4 pb-2">{renderReviewReadyBanners()}</div>
+            )}
+            {renderSmartActionPills() && (
+              <div className="pt-2 pb-1">{renderSmartActionPills()}</div>
             )}
             {renderTimeAwareCheckIn() && (
               <div className="pt-4 pb-2">{renderTimeAwareCheckIn()}</div>

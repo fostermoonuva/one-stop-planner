@@ -42,6 +42,12 @@ import { MobileQuickLogSheet } from "../components/MobileQuickLogSheet";
 import { AppTutorialModal } from "../components/AppTutorialModal";
 import type { ParsedQuickCapture } from "../lib/quickCaptureParser";
 import {
+  HABIT_AUTO_RULE_OPTIONS,
+  type HabitAutoRule,
+  type HabitAutoRuleType,
+  type HabitAutoEvalContext,
+} from "../lib/habitAutoRules";
+import {
   loadReviewCalendarPrefs,
   saveReviewCalendarPrefs,
   type LinkedReviewMeta,
@@ -282,6 +288,7 @@ export interface CalGoal {
   milestones?: GoalMilestone[];
   targetDate?: string;
   budgetLink?: GoalBudgetLink;
+  autoRule?: HabitAutoRule;
 }
 export interface GoalLog    { id: string; goalId: string; date: string; }
 export interface ActiveWO {
@@ -722,6 +729,16 @@ function GoalFormBody({
   const [amount, setAmount] = useState(String(initialGoal?.amount ?? 1));
   const [unit, setUnit] = useState<GoalUnit>(initialGoal?.unit ?? "times");
   const [groupId, setGroupId] = useState(initialGoal?.groupId ?? "");
+  const [autoRuleType, setAutoRuleType] = useState<HabitAutoRuleType>(
+    initialGoal?.autoRule?.type ?? "manual"
+  );
+  const [autoRuleThreshold, setAutoRuleThreshold] = useState<string>(() => {
+    if (initialGoal?.autoRule?.threshold != null) return String(initialGoal.autoRule.threshold);
+    return "";
+  });
+  const [autoRuleModality, setAutoRuleModality] = useState<"any" | "lift" | "cardio" | "stretch" | "sport">(
+    initialGoal?.autoRule?.workoutModality ?? "any"
+  );
 
   // Target / Milestone fields
   const [targetMode, setTargetMode] = useState<GoalTargetMode>(initialGoal?.targetMode ?? "numeric");
@@ -758,6 +775,23 @@ function GoalFormBody({
   const handleSave = () => {
     if (!canSubmit) return;
     if (goalType === "habit") {
+      const builtAutoRule: HabitAutoRule | undefined =
+        autoRuleType === "manual"
+          ? undefined
+          : {
+              type: autoRuleType,
+              threshold:
+                autoRuleType === "protein_target"
+                  ? Number(autoRuleThreshold) || 90
+                  : autoRuleType === "calorie_target"
+                  ? Number(autoRuleThreshold) || 100
+                  : autoRuleType === "hydration_target"
+                  ? Number(autoRuleThreshold) || 8
+                  : autoRuleType === "sleep_hours"
+                  ? Number(autoRuleThreshold) || 7
+                  : undefined,
+              workoutModality: autoRuleType === "workout_logged" ? autoRuleModality : undefined,
+            };
       onSave({
         id: initialGoal?.id ?? uid(),
         title: title.trim(),
@@ -768,6 +802,7 @@ function GoalFormBody({
         amount: Math.max(1, Number(amount) || 1),
         unit,
         groupId,
+        autoRule: builtAutoRule,
       });
     } else {
       onSave({
@@ -923,6 +958,73 @@ function GoalFormBody({
                 ))}
               </div>
             </div>
+          </div>
+
+          <div className="space-y-2.5 pt-1 border-t border-[var(--divider)]">
+            <p className="mb-1" style={labelSty}>Auto-Complete Rule (Zero-Tap)</p>
+            <select
+              value={autoRuleType}
+              onChange={e => {
+                const next = e.target.value as HabitAutoRuleType;
+                setAutoRuleType(next);
+                if (next === "protein_target") setAutoRuleThreshold("90");
+                else if (next === "calorie_target") setAutoRuleThreshold("100");
+                else if (next === "hydration_target") setAutoRuleThreshold("8");
+                else if (next === "sleep_hours") setAutoRuleThreshold("7");
+              }}
+              className={inputCls}
+              style={inputSty}
+            >
+              {HABIT_AUTO_RULE_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            {autoRuleType === "workout_logged" && (
+              <div className="flex flex-wrap gap-1.5">
+                {(["any", "lift", "cardio", "stretch", "sport"] as const).map(mod => (
+                  <button
+                    key={mod}
+                    type="button"
+                    onClick={() => setAutoRuleModality(mod)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border capitalize ${
+                      autoRuleModality === mod
+                        ? "border-[var(--accent-primary)] bg-[var(--accent-tint)] text-[var(--accent-tint-fg)]"
+                        : "border-[var(--divider)] text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    {mod}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {(autoRuleType === "protein_target" ||
+              autoRuleType === "calorie_target" ||
+              autoRuleType === "hydration_target" ||
+              autoRuleType === "sleep_hours") && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step={autoRuleType === "sleep_hours" ? "0.5" : "1"}
+                  min="1"
+                  value={autoRuleThreshold}
+                  onChange={e => setAutoRuleThreshold(e.target.value)}
+                  className="w-24 rounded-lg px-3 py-2 text-sm tabular-nums border border-[var(--divider)] bg-[var(--surface)] text-[var(--text-primary)] outline-none"
+                />
+                <span className="text-xs text-[var(--text-secondary)]">
+                  {autoRuleType === "protein_target"
+                    ? "% of daily protein target"
+                    : autoRuleType === "calorie_target"
+                    ? "% of daily calorie target (max)"
+                    : autoRuleType === "hydration_target"
+                    ? "cups of water"
+                    : "hours of sleep"}
+                </span>
+              </div>
+            )}
           </div>
         </>
       ) : (
@@ -2722,6 +2824,36 @@ export default function App({ userId, username, onSignOut }: AppProps) {
       if (error) showToast(`Task sync failed: ${error}`);
     });
   };
+  const upsertUserFood = (food: FoodItem) => {
+    const norm = food.name.trim().toLowerCase();
+    const nowIso = new Date().toISOString();
+    setUserFoods(prev => {
+      const idx = prev.findIndex(f => f.name.trim().toLowerCase() === norm || f.id === food.id);
+      if (idx >= 0) {
+        const existing = prev[idx];
+        const updated: FoodItem = {
+          ...existing,
+          lastUsedAt: nowIso,
+          useCount: (existing.useCount ?? 1) + 1,
+        };
+        return [updated, ...prev.slice(0, idx), ...prev.slice(idx + 1)];
+      }
+      return [{ ...food, isCustom: true, lastUsedAt: nowIso, useCount: 1 }, ...prev];
+    });
+  };
+
+  const upsertSavedMeal = (meal: SavedMeal) => {
+    const norm = meal.name.trim().toLowerCase();
+    setSavedMeals(prev => {
+      const idx = prev.findIndex(m => m.name.trim().toLowerCase() === norm);
+      if (idx >= 0) {
+        const updated: SavedMeal = { ...meal, id: prev[idx].id };
+        return [updated, ...prev.slice(0, idx), ...prev.slice(idx + 1)];
+      }
+      return [meal, ...prev];
+    });
+  };
+
   const handleAddGoal = (g: CalGoal) => {
     setCalGoals(p => [...p, g]);
     setScreen("goals");
@@ -3159,6 +3291,16 @@ export default function App({ userId, username, onSignOut }: AppProps) {
   const activeInsights = detectCrossDomainTrends(insightsDataset).filter(
     t => !dismissedInsightIds.includes(t.id)
   );
+  const habitAutoCtx: HabitAutoEvalContext = {
+    calWorkouts,
+    calMeals,
+    alcoholLogs,
+    hydrationLogs,
+    sleepLogs,
+    budgetTransactions,
+    categories,
+    nutritionGoals,
+  };
   const hasNewInsights = activeInsights.length > 0;
 
   return (
@@ -3358,7 +3500,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
 
         <div className="w-full max-w-[1680px] mx-auto px-4 sm:px-8 xl:px-12 py-4 lg:py-8 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-10">
           <div key={screen} className="animate-view-fade">
-          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} alcoholLogs={alcoholLogs} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={(tab) => { if (tab) openReview(tab === "coach" ? "weekly" : tab); else setScreen("insights"); }} onOpenReview={openReview} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} onMoveTasksToToday={handleMoveTasksToToday} onToggleTask={handleToggleTask} onToggleSubtask={handleToggleSubtask} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
+          {screen === "home"   && <ExecutiveCommandCenter {...sharedProps} calMeals={calMeals} alcoholLogs={alcoholLogs} activeWorkout={activeWorkout} setCalTasks={setCalTasks} goalLogs={goalLogs} toggleGoalLog={toggleGoalLog} onDetail={openDetail} onModal={openModal} onNavigate={setScreen} username={displayName} budgetCategories={budgetCategories} budgetTransactions={budgetTransactions} monthlyBudgetCategories={monthlyBudgetCategories} categories={categories} accounts={accounts} dismissedInsightIds={dismissedInsightIds} onDismissInsight={handleDismissInsight} onOpenInsights={(tab) => { if (tab) openReview(tab === "coach" ? "weekly" : tab); else setScreen("insights"); }} onOpenReview={openReview} onRolloverTasksToTomorrow={handleRolloverTasksToTomorrow} onMoveTasksToToday={handleMoveTasksToToday} onToggleTask={handleToggleTask} onToggleSubtask={handleToggleSubtask} onAddEvent={handleAddEvent} onDeleteEvent={deleteEvent} onAddMeals={entries => setCalMeals(p => [...p, ...entries])} onDeleteMeal={deleteMeal} workoutTemplates={workoutTemplates} onStartWorkoutFromTemplate={(tpl, name, wt) => startWorkout(name, wt || "lift", tpl ?? undefined)} nutritionGoals={nutritionGoals} sleepLogs={sleepLogs} onSaveSleepLog={handleSaveSleepLog} hydrationLogs={hydrationLogs} onUpdateHydration={handleUpdateHydration} dailyReflections={dailyReflections} onSaveReflection={handleSaveReflection} onTimeBlockTask={handleTimeBlockTask} onStartFocus={setFocusTarget} showUSHolidays={showUSHolidays} includeHolidayObservances={includeHolidayObservances} />}
           {(screen === "nutrition" || screen === "fitness") && (
             <HealthView
               initialTab={screen === "fitness" ? "workouts" : "overview"}
@@ -3368,10 +3510,10 @@ export default function App({ userId, username, onSignOut }: AppProps) {
               nutritionGoals={nutritionGoals}
               onUpdateNutritionGoals={setNutritionGoals}
               userFoods={userFoods}
-              onAddUserFood={food => setUserFoods(p => [food, ...p])}
+              onAddUserFood={upsertUserFood}
               onDeleteUserFood={id => setUserFoods(p => p.filter(f => f.id !== id))}
               savedMeals={savedMeals}
-              onAddSavedMeal={meal => setSavedMeals(p => [meal, ...p])}
+              onAddSavedMeal={upsertSavedMeal}
               onDeleteSavedMeal={id => setSavedMeals(p => p.filter(m => m.id !== id))}
               onAddMeals={entries => setCalMeals(p => [...p, ...entries])}
               onUpdateMeal={updateMeal}
@@ -3467,6 +3609,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
                   calEvents={calEvents}
                   onModal={openModal}
                   toggleGoalLog={toggleGoalLog}
+                  habitAutoCtx={habitAutoCtx}
                   onUpdateGoal={updateGoal}
                   onDetail={openDetail}
                   accounts={accounts}
@@ -3594,6 +3737,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             activeWorkout={activeWorkout}
             setActiveWorkout={setActiveWorkout}
             calWorkouts={calWorkouts}
+            sleepLogs={sleepLogs}
             customExercises={customExercises}
             customStretches={customStretches}
             onCreateCustomExercise={entry => setCustomExercises(prev => [entry, ...prev])}
@@ -3670,7 +3814,7 @@ export default function App({ userId, username, onSignOut }: AppProps) {
             userFoods={userFoods}
             savedMeals={savedMeals}
             initialOnlineQuery={foodModalInitialQuery}
-            onAddUserFood={food => setUserFoods(p => [food, ...p])}
+            onAddUserFood={upsertUserFood}
             onAddMeals={entries => setCalMeals(p => [...p, ...entries])}
             onClose={() => {
               setFoodModalInitialQuery(undefined);

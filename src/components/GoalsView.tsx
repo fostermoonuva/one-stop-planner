@@ -33,6 +33,8 @@ import {
   getGoalWindowStats,
 } from "../lib/insightsEngine";
 import { GoalsInsightsView } from "./GoalsInsightsView";
+import { evaluateHabitAutoRule, formatHabitAutoRuleBadge, type HabitAutoEvalContext } from "../lib/habitAutoRules";
+import { computeMonthlyNetHistory, getFinancialGoalETA } from "../lib/goalProjections";
 
 type GoalsSubTab = "goals" | "insights";
 
@@ -49,6 +51,7 @@ export interface GoalsViewProps {
   budgetTransactions?: BudgetTransaction[];
   onStartFocus?: (target: FocusSessionTarget) => void;
   embedded?: boolean;
+  habitAutoCtx?: HabitAutoEvalContext;
 }
 
 function getGoalAccent(groups: Group[], groupId: string): string {
@@ -122,6 +125,7 @@ export function GoalsView({
   budgetTransactions = [],
   onStartFocus,
   embedded = false,
+  habitAutoCtx,
 }: GoalsViewProps) {
   const computeSyncedValue = (goal: CalGoal): { synced: boolean; label: string; value?: number } => {
     const link = goal.budgetLink;
@@ -529,6 +533,16 @@ export function GoalsView({
                               }}
                             />
                           </div>
+                          {!isMilestoneMode && !prog.isComplete && (Boolean(goal.budgetLink) || (goal.targetUnit ?? "").includes("$")) && (() => {
+                            const netHistory = computeMonthlyNetHistory(budgetTransactions ?? []);
+                            const eta = getFinancialGoalETA(curVal, tgtVal, netHistory, goal.targetDate);
+                            if (!eta) return null;
+                            return (
+                              <p className={`text-[11px] tabular-nums pt-0.5 ${eta.status === "paused" || eta.status === "off_pace" ? "text-[#D99B43]" : "text-[var(--text-secondary)]"}`}>
+                                {eta.label}
+                              </p>
+                            );
+                          })()}
                         </div>
                       </div>
 
@@ -665,7 +679,11 @@ export function GoalsView({
                 // ══ REPEATING HABIT GOAL CARD ══
                 const isFlex = isFlexibleWeeklyGoal(goal);
                 const scheduledToday = goalApplies(goal, today);
-                const todayLogged = goalLogs.some(l => l.goalId === goal.id && l.date === todayKey);
+                const autoEval = evaluateHabitAutoRule(goal.autoRule, todayKey, habitAutoCtx);
+                const autoBadge = formatHabitAutoRuleBadge(goal.autoRule);
+                const todayLogged =
+                  goalLogs.some(l => l.goalId === goal.id && l.date === todayKey) ||
+                  Boolean(autoEval?.met);
                 const streak = getGoalHabitStreak(goal, goalLogs, today);
                 const weekStats = getGoalWindowStats(goal, goalLogs, 7, today);
                 const flexProg = isFlex ? getFlexibleWeeklyProgress(goal, goalLogs, today) : null;
@@ -690,6 +708,18 @@ export function GoalsView({
                           {isFlex ? " (flexible)" : ""}
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          {autoBadge && (
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
+                                autoEval?.met
+                                  ? "bg-[#76ABAE]/18 border-[#76ABAE]/40 text-[#76ABAE]"
+                                  : "bg-[var(--surface)] border-[var(--divider)] text-[var(--text-secondary)]"
+                              }`}
+                              title={autoEval?.detail}
+                            >
+                              {autoBadge}{autoEval?.detail ? ` · ${autoEval.detail}` : ""}
+                            </span>
+                          )}
                           {groupLabel && groupLabel !== "None" && (
                             <span
                               className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#EFE8DD] dark:bg-[#1B222C] border border-[var(--divider)]"

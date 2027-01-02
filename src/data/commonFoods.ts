@@ -49,6 +49,8 @@ export interface FoodItem {
   carbs: number;
   fat: number;
   isCustom?: boolean;
+  lastUsedAt?: string;
+  useCount?: number;
 }
 
 export interface SavedMealItem {

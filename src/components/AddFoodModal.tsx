@@ -47,6 +47,7 @@ export interface AddFoodModalProps {
   calMeals: CalMeal[];
   userFoods: FoodItem[];
   savedMeals: SavedMeal[];
+  nutritionGoals?: { calories: number; protein: number };
   onAddUserFood: (food: FoodItem) => void;
   onAddMeals: (entries: CalMeal[]) => void;
   onAddSavedMeal?: (meal: SavedMeal) => void;
@@ -63,6 +64,7 @@ export function AddFoodModal({
   calMeals,
   userFoods,
   savedMeals,
+  nutritionGoals,
   onAddUserFood,
   onAddMeals,
   onAddSavedMeal,
@@ -81,7 +83,7 @@ export function AddFoodModal({
   const [qdAssumptions, setQdAssumptions] = useState("");
   const [qdItems, setQdItems] = useState<QuickDescribeItem[]>([]);
   const [qdLogMode, setQdLogMode] = useState<"individual" | "combined">("individual");
-  const [qdSaveMeal, setQdSaveMeal] = useState(false);
+  const [qdSaveMeal, setQdSaveMeal] = useState(true);
   const [qdLogAlcohol, setQdLogAlcohol] = useState(true);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [mealType, setMealType] = useState<MealType>(() => initialMealType ?? getDefaultMealTypeByTime());
@@ -90,6 +92,20 @@ export function AddFoodModal({
 
   const [search, setSearch] = useState("");
   const [categoryFilter] = useState<FoodCategory | "All">("All");
+  const [fitsTodayOnly, setFitsTodayOnly] = useState(false);
+
+  // Remaining macros for today (used by Fits Today filter & guardrail badges)
+  const dayMacros = useMemo(() => {
+    const todayMeals = calMeals.filter(m => m.date === date);
+    const loggedCal = todayMeals.reduce((s, m) => s + (Number(m.calories) || 0), 0);
+    const loggedPro = todayMeals.reduce((s, m) => s + (Number(m.protein) || 0), 0);
+    const calTarget = nutritionGoals?.calories || 2200;
+    const proTarget = nutritionGoals?.protein || 150;
+    return {
+      remainingCalories: Math.max(0, calTarget - loggedCal),
+      remainingProtein: Math.max(0, proTarget - loggedPro),
+    };
+  }, [calMeals, date, nutritionGoals]);
 
   // Pending food staged for Servings Multiplier preview
   const [stagedFood, setStagedFood] = useState<FoodItem | null>(null);
@@ -226,8 +242,19 @@ export function AddFoodModal({
       .slice(0, 15);
   }, [calMeals]);
 
-  const logFoodItem = (food: FoodItem, mult = 1, saveToMyFoods = false) => {
-    if (saveToMyFoods && !userFoods.some(f => f.id === food.id)) {
+  const logFoodItem = (food: FoodItem, mult = 1, _saveToMyFoods = false) => {
+    const isExactCommon = COMMON_FOODS.some(
+      c =>
+        c.id === food.id &&
+        c.calories === food.calories &&
+        c.protein === food.protein &&
+        c.carbs === food.carbs &&
+        c.fat === food.fat
+    );
+    const alreadyInUser = userFoods.some(
+      f => f.id === food.id || f.name.trim().toLowerCase() === food.name.trim().toLowerCase()
+    );
+    if (!isExactCommon || alreadyInUser) {
       onAddUserFood({ ...food, isCustom: true });
     }
     const scaled = scaleMacros(food, mult);
@@ -649,7 +676,22 @@ export function AddFoodModal({
                 onAddMeals(entries);
               }
 
-              if (qdSaveMeal && onAddSavedMeal) {
+              // Auto-save every checked Quick Describe item into My Foods (deduplicated in upsertUserFood)
+              for (const it of checkedItems) {
+                onAddUserFood({
+                  id: uid(),
+                  name: it.name,
+                  category: "Snacks & Drinks",
+                  servingUnit: it.servingLabel || "1 serving",
+                  calories: it.calories,
+                  protein: it.protein,
+                  carbs: it.carbs,
+                  fat: it.fat,
+                  isCustom: true,
+                });
+              }
+
+              if (qdSaveMeal && checkedItems.length >= 2 && onAddSavedMeal) {
                 onAddSavedMeal({
                   id: uid(),
                   name: qdTitle || qdDesc.trim().slice(0, 40) || "Quick Described Meal",
@@ -897,16 +939,27 @@ export function AddFoodModal({
                         ))}
                       </div>
 
-                      {onAddSavedMeal && (
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#303841] dark:text-[#EFE8DD]">
-                          <input
-                            type="checkbox"
-                            checked={qdSaveMeal}
-                            onChange={e => setQdSaveMeal(e.target.checked)}
-                            className="accent-[#76ABAE]"
-                          />
-                          Also save to Saved Meals
-                        </label>
+                      {onAddSavedMeal && checkedItems.length >= 2 && (
+                        <div className="space-y-1.5 w-full">
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-[#303841] dark:text-[#EFE8DD]">
+                            <input
+                              type="checkbox"
+                              checked={qdSaveMeal}
+                              onChange={e => setQdSaveMeal(e.target.checked)}
+                              className="accent-[#76ABAE]"
+                            />
+                            Save combo to Saved Meals
+                          </label>
+                          {qdSaveMeal && (
+                            <input
+                              type="text"
+                              value={qdTitle}
+                              onChange={e => setQdTitle(e.target.value)}
+                              placeholder={qdDesc.trim().slice(0, 40) || "Saved meal name"}
+                              className="w-full rounded-lg px-2.5 py-1.5 text-xs border border-[var(--divider)] bg-[var(--surface)] text-[var(--text-primary)] outline-none"
+                            />
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -1006,46 +1059,71 @@ export function AddFoodModal({
 
                   {savedMeals.length > 0 && (
                     <section className="space-y-1 pt-2 border-t border-[var(--divider)]">
-                      <p className="text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1] pb-1">
-                        Saved Meals
-                      </p>
+                      <div className="flex items-center justify-between gap-2 pb-1">
+                        <p className="text-xs font-semibold text-[#5B6570] dark:text-[#9AA5B1]">
+                          Saved Meals
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setFitsTodayOnly(f => !f)}
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
+                            fitsTodayOnly
+                              ? "border-[#76ABAE] bg-[#76ABAE]/18 text-[#76ABAE]"
+                              : "border-[var(--divider)] text-[#5B6570] dark:text-[#9AA5B1]"
+                          }`}
+                        >
+                          Fits Today
+                        </button>
+                      </div>
                       <div className="divide-y divide-[var(--divider)]">
-                        {savedMeals.map(meal => {
-                          const totals = meal.items.reduce(
-                            (acc, it) => {
-                              const s = scaleMacros(
-                                {
-                                  calories: it.baseCalories,
-                                  protein: it.baseProtein,
-                                  carbs: it.baseCarbs,
-                                  fat: it.baseFat,
-                                },
-                                it.servings
-                              );
-                              return { cal: acc.cal + s.calories, pro: acc.pro + s.protein };
-                            },
-                            { cal: 0, pro: 0 }
-                          );
-                          return (
-                            <div key={`sm-${meal.id}`} className="py-2.5 flex items-center justify-between gap-3">
-                              <div className="min-w-0 flex-1">
-                                <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] whitespace-normal break-words leading-snug">
-                                  {meal.name}
-                                </p>
-                                <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] whitespace-normal break-words mt-0.5 tabular-nums">
-                                  {totals.cal} kcal · {totals.pro}g P · {meal.items.map(i => `${i.servings}× ${i.name}`).join(", ")}
-                                </p>
+                        {savedMeals
+                          .map(meal => {
+                            const totals = meal.items.reduce(
+                              (acc, it) => {
+                                const s = scaleMacros(
+                                  {
+                                    calories: it.baseCalories,
+                                    protein: it.baseProtein,
+                                    carbs: it.baseCarbs,
+                                    fat: it.baseFat,
+                                  },
+                                  it.servings
+                                );
+                                return { cal: acc.cal + s.calories, pro: acc.pro + s.protein };
+                              },
+                              { cal: 0, pro: 0 }
+                            );
+                            return { meal, totals };
+                          })
+                          .filter(({ totals }) => !fitsTodayOnly || totals.cal <= dayMacros.remainingCalories + 100)
+                          .sort((a, b) => (fitsTodayOnly ? b.totals.pro - a.totals.pro : 0))
+                          .map(({ meal, totals }) => {
+                            const fitsProtein = totals.pro >= 20 && totals.pro <= dayMacros.remainingProtein + 10 && totals.cal <= dayMacros.remainingCalories + 100;
+                            return (
+                              <div key={`sm-${meal.id}`} className="py-2.5 flex items-center justify-between gap-3">
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-sm font-medium text-[#303841] dark:text-[#EFE8DD] whitespace-normal break-words leading-snug">
+                                    {meal.name}
+                                    {fitsProtein && (
+                                      <span className="ml-1.5 text-[10px] font-semibold text-[#76ABAE]">
+                                        · Fits remaining protein
+                                      </span>
+                                    )}
+                                  </p>
+                                  <p className="text-xs text-[#5B6570] dark:text-[#9AA5B1] whitespace-normal break-words mt-0.5 tabular-nums">
+                                    {totals.cal} kcal · {totals.pro}g P · {meal.items.map(i => `${i.servings}× ${i.name}`).join(", ")}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => logSavedMeal(meal)}
+                                  className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--accent-primary)] text-white active:scale-[0.96] flex-shrink-0"
+                                >
+                                  + Add
+                                </button>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => logSavedMeal(meal)}
-                                className="px-3 py-1 rounded-full text-xs font-semibold bg-[var(--accent-primary)] text-white active:scale-[0.96] flex-shrink-0"
-                              >
-                                + Add
-                              </button>
-                            </div>
-                          );
-                        })}
+                            );
+                          })}
                       </div>
                     </section>
                   )}

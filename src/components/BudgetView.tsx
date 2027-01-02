@@ -3625,6 +3625,42 @@ export default function BudgetView({
                     </div>
 
                     {(() => {
+                      const amt = Number(newTransactionAmount);
+                      const selCat = newTransactionCategory
+                        ? categories.find(c => c.id === newTransactionCategory)
+                        : undefined;
+                      const selMonthCat = selCat
+                        ? currentMonthCategories.find(c => c.id === selCat.id)
+                        : undefined;
+                      const isOffBudget = Boolean(newTransactionExcludeFromBudget || selCat?.excludeFromBudget);
+                      if (!Number.isFinite(amt) || amt <= 0 || !selCat || !selMonthCat || isOffBudget) return null;
+                      const spentBefore = getCategoryTotal(transactions, selCat.id, currentMonthKey);
+                      const spentAfter = spentBefore + amt;
+                      const cap = selMonthCat.monthlyCap;
+                      const pct = cap > 0 ? Math.round((spentAfter / cap) * 100) : 0;
+                      const isOver = cap > 0 && spentAfter > cap;
+                      const afterDaily = monthElapsedInfo.daysLeft > 0
+                        ? Math.max(0, (safeToSpendPerDay * monthElapsedInfo.daysLeft - amt) / monthElapsedInfo.daysLeft)
+                        : 0;
+                      return (
+                        <div className="px-3 py-2 rounded-xl border border-[var(--divider)] bg-[var(--surface)] text-[11px] tabular-nums space-y-0.5">
+                          <p className={isOver ? "font-semibold text-[var(--warning)]" : "text-[var(--text-primary)]"}>
+                            {isOver
+                              ? `Pushes ${selCat.name} ${formatUsdExact(spentAfter - cap)} over budget (${formatUsdExact(spentAfter)} / ${formatUsdExact(cap)})`
+                              : cap > 0
+                              ? `Pushes ${selCat.name} to ${pct}% (${formatUsdExact(spentAfter)} / ${formatUsdExact(cap)}) · ${monthElapsedInfo.daysLeft}d left`
+                              : `${selCat.name} total becomes ${formatUsdExact(spentAfter)}`}
+                          </p>
+                          {safeToSpendPerDay > 0 && monthElapsedInfo.daysLeft > 0 && (
+                            <p className="text-[var(--text-secondary)]">
+                              Safe-to-Spend: {formatUsdExact(safeToSpendPerDay)} → {formatUsdExact(afterDaily)}/day
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {(() => {
                       const selCat = newTransactionCategory
                         ? categories.find(c => c.id === newTransactionCategory)
                         : undefined;
